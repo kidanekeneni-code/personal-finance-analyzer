@@ -120,7 +120,8 @@ data class DashboardUiState(
     val overallBudgetSpent: Double = 0.0,
     val topCategoryBudgets: List<CategoryBudgetProgress> = emptyList(),
     val categories: List<CategoryEntity> = emptyList(),
-    val hasAnyTransactions: Boolean = false
+    val hasAnyTransactions: Boolean = false,
+    val pendingSmsCount: Int = 0
 )
 
 class DashboardViewModel(

@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -36,12 +35,12 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -66,9 +65,13 @@ import com.keneni.finance.data.local.entity.CategoryEntity
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.ui.components.CategoryIconBadge
 import com.keneni.finance.ui.components.FinanceCard
+import com.keneni.finance.ui.components.RichPathPrimaryFab
 import com.keneni.finance.ui.preview.SamplePreviewData
 import com.keneni.finance.ui.theme.LocalFinanceColors
+import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
+import com.keneni.finance.ui.theme.RichPathCardElevated
+import com.keneni.finance.ui.theme.RichPathCardPrimary
 import com.keneni.finance.ui.util.CategoryIcons
 import com.keneni.finance.ui.viewmodel.CategoriesUiState
 import com.keneni.finance.ui.viewmodel.CategoriesViewModel
@@ -94,6 +97,7 @@ fun CategoriesScreen(
     onDeleteCustomCategory: (CategoryEntity) -> Unit
 ) {
     val financeColors = LocalFinanceColors.current
+    val tokens = LocalRichPathTokens.current
     var showCreateSheet by remember { mutableStateOf(false) }
     var editingCategory by remember { mutableStateOf<CategoryEntity?>(null) }
     var deletingCategory by remember { mutableStateOf<CategoryEntity?>(null) }
@@ -143,15 +147,11 @@ fun CategoriesScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
-            FloatingActionButton(
+            RichPathPrimaryFab(
                 onClick = { showCreateSheet = true },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = RoundedCornerShape(18.dp),
+                contentDescription = "Add custom category",
                 modifier = Modifier.testTag("categories_add_fab")
-            ) {
-                Icon(imageVector = Icons.Rounded.Add, contentDescription = "Add custom category")
-            }
+            )
         }
     ) { innerPadding ->
         Box(
@@ -164,11 +164,16 @@ fun CategoriesScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 720.dp),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                contentPadding = PaddingValues(
+                    start = tokens.spacing.md,
+                    end = tokens.spacing.md,
+                    top = tokens.spacing.md,
+                    bottom = tokens.spacing.bottomFabClearance
+                ),
+                verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm)
             ) {
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.xxs)) {
                         Text(
                             text = "Categories",
                             style = MaterialTheme.typography.headlineMedium,
@@ -294,7 +299,8 @@ private fun CategoryTabPill(
         onClick = onClick,
         modifier = modifier.height(48.dp),
         shape = RoundedCornerShape(14.dp),
-        color = if (selected) activeContainer else MaterialTheme.colorScheme.surface,
+        color = if (selected) activeContainer
+        else if (financeColors.isDark) RichPathCardPrimary else MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             width = if (selected) 1.5.dp else 1.dp,
             color = if (selected) activeColor else financeColors.cardBorder
@@ -334,7 +340,7 @@ private fun CategoryEditorSheet(
     var selectedColorHex by remember(existingCategory) {
         mutableLongStateOf(
             existingCategory?.colorHex
-                ?: if (initialType == TransactionType.INCOME) 0xFF22C55E else 0xFFF97316
+                ?: if (initialType == TransactionType.INCOME) 0xFF55D69A else 0xFFFF6B00
         )
     }
     var nameError by remember { mutableStateOf<String?>(null) }
@@ -342,7 +348,7 @@ private fun CategoryEditorSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (financeColors.isDark) RichPathCardPrimary else MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -415,6 +421,10 @@ private fun CategoryEditorSheet(
                 supportingText = nameError?.let { err -> { Text(err) } },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = if (financeColors.isDark) RichPathCardElevated else Color.Transparent,
+                    unfocusedContainerColor = if (financeColors.isDark) RichPathCardElevated else Color.Transparent
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("category_name_input")
@@ -476,7 +486,7 @@ private fun CategoryEditorSheet(
                             onClick = { selectedIconKey = option.key },
                             shape = RoundedCornerShape(12.dp),
                             color = if (isSelected) activeColor.copy(alpha = 0.22f)
-                            else MaterialTheme.colorScheme.surfaceVariant,
+                            else if (financeColors.isDark) RichPathCardElevated else MaterialTheme.colorScheme.surfaceVariant,
                             border = BorderStroke(
                                 width = if (isSelected) 1.5.dp else 1.dp,
                                 color = if (isSelected) activeColor else financeColors.cardBorder
@@ -515,6 +525,10 @@ private fun CategoryEditorSheet(
                     )
                 },
                 shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)

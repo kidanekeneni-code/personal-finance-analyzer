@@ -4,7 +4,6 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,6 +67,7 @@ import com.keneni.finance.R
 import com.keneni.finance.data.preferences.SupportedCurrencies
 import com.keneni.finance.ui.components.FinanceCard
 import com.keneni.finance.ui.theme.LocalFinanceColors
+import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
 import com.keneni.finance.ui.viewmodel.AppSettingsViewModel
 import com.keneni.finance.ui.viewmodel.SettingsUiState
@@ -197,6 +197,7 @@ fun SettingsScreen(
     onClearAllData: () -> Unit
 ) {
     val financeColors = LocalFinanceColors.current
+    val tokens = LocalRichPathTokens.current
     var showCurrencyDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showClearDataDialog by remember { mutableStateOf(false) }
@@ -256,7 +257,7 @@ fun SettingsScreen(
             title = { Text("Privacy & Offline-First") },
             text = {
                 Text(
-                    "Personal Finance Analyzer (Phase 1) operates 100% offline on your device.\n\n" +
+                    "Personal Finance Analyzer operates 100% offline on your device.\n\n" +
                         "• All transactions, categories, and budgets are stored strictly in your local Room/SQLite database.\n" +
                         "• No bank connections, no cloud sync, no account login, and no SMS permissions are requested or used.\n" +
                         "• Exports and backups use Android's system file picker so you stay in complete control of your files."
@@ -310,11 +311,16 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 720.dp),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 36.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                contentPadding = PaddingValues(
+                    start = tokens.spacing.md,
+                    end = tokens.spacing.md,
+                    top = tokens.spacing.md,
+                    bottom = 36.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(tokens.spacing.md)
             ) {
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.xxs)) {
                         Text(
                             text = "Settings",
                             style = MaterialTheme.typography.headlineMedium,
@@ -346,7 +352,7 @@ fun SettingsScreen(
                             onClick = { showCurrencyDialog = true },
                             modifier = Modifier.testTag("settings_currency_row")
                         )
-                        HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.6f))
+                        HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.7f))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -370,7 +376,7 @@ fun SettingsScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = if (uiState.isDarkTheme) "Obsidian dark mode active" else "Light alabaster mode active",
+                                    text = if (uiState.isDarkTheme) "RichPath dark mode active" else "Light alabaster mode active",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -400,7 +406,7 @@ fun SettingsScreen(
                             onClick = onExportCsv,
                             modifier = Modifier.testTag("settings_export_csv_row")
                         )
-                        HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.6f))
+                        HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.7f))
                         SettingsRow(
                             icon = Icons.Rounded.Backup,
                             title = "Backup Data (JSON)",
@@ -408,7 +414,7 @@ fun SettingsScreen(
                             onClick = onBackupJson,
                             modifier = Modifier.testTag("settings_backup_json_row")
                         )
-                        HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.6f))
+                        HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.7f))
                         SettingsRow(
                             icon = Icons.Rounded.Restore,
                             title = "Restore Backup (JSON)",
@@ -416,7 +422,7 @@ fun SettingsScreen(
                             onClick = onRestoreJson,
                             modifier = Modifier.testTag("settings_restore_json_row")
                         )
-                        HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.6f))
+                        HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.7f))
                         SettingsRow(
                             icon = Icons.Rounded.School,
                             title = "Load Student Demo Data",
@@ -424,7 +430,7 @@ fun SettingsScreen(
                             onClick = onLoadStudentDemo,
                             modifier = Modifier.testTag("settings_load_demo_row")
                         )
-                        HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.6f))
+                        HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.7f))
                         SettingsRow(
                             icon = Icons.Rounded.DeleteForever,
                             title = "Clear All Data",
@@ -453,7 +459,7 @@ fun SettingsScreen(
                             onClick = { showPrivacyDialog = true },
                             modifier = Modifier.testTag("settings_privacy_row")
                         )
-                        HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.6f))
+                        HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.7f))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -481,7 +487,7 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Version ${BuildConfig.VERSION_NAME} (Phase 1) • ${BuildConfig.APPLICATION_ID}",
+                                    text = "Version ${BuildConfig.VERSION_NAME} • ${BuildConfig.APPLICATION_ID}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

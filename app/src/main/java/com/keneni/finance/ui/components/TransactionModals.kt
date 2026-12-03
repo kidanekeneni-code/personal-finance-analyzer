@@ -2,7 +2,6 @@ package com.keneni.finance.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,13 +31,13 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,6 +62,8 @@ import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
 import com.keneni.finance.ui.theme.LocalFinanceColors
+import com.keneni.finance.ui.theme.RichPathCardElevated
+import com.keneni.finance.ui.theme.RichPathCardPrimary
 import com.keneni.finance.ui.util.CategoryIcons
 import com.keneni.finance.ui.util.FinanceFormatters
 import java.time.Instant
@@ -149,7 +150,7 @@ fun TransactionEditorSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (financeColors.isDark) RichPathCardPrimary else MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -221,6 +222,10 @@ fun TransactionEditorSheet(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = if (financeColors.isDark) RichPathCardElevated else Color.Transparent,
+                    unfocusedContainerColor = if (financeColors.isDark) RichPathCardElevated else Color.Transparent
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("tx_amount_input")
@@ -239,6 +244,10 @@ fun TransactionEditorSheet(
                 },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = if (financeColors.isDark) RichPathCardElevated else Color.Transparent,
+                    unfocusedContainerColor = if (financeColors.isDark) RichPathCardElevated else Color.Transparent
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("tx_title_input")
@@ -256,36 +265,14 @@ fun TransactionEditorSheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     typeCategories.forEach { cat ->
-                        val isSelected = cat.id == selectedCategoryId
                         val catColor = Color(cat.colorHex)
-                        Surface(
+                        RichPathCategoryChip(
+                            label = cat.name,
+                            selected = cat.id == selectedCategoryId,
                             onClick = { selectedCategoryId = cat.id },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isSelected) catColor.copy(alpha = 0.2f)
-                            else MaterialTheme.colorScheme.surfaceVariant,
-                            border = BorderStroke(
-                                width = if (isSelected) 1.5.dp else 1.dp,
-                                color = if (isSelected) catColor else financeColors.cardBorder
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = CategoryIcons.iconFor(cat.iconKey),
-                                    contentDescription = null,
-                                    tint = catColor,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = cat.name,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
+                            accentColor = catColor,
+                            icon = CategoryIcons.iconFor(cat.iconKey)
+                        )
                     }
                 }
             }
@@ -294,7 +281,7 @@ fun TransactionEditorSheet(
             Surface(
                 onClick = { showDatePicker = true },
                 shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
+                color = if (financeColors.isDark) RichPathCardElevated else MaterialTheme.colorScheme.surfaceVariant,
                 border = BorderStroke(1.dp, financeColors.cardBorder),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -340,13 +327,14 @@ fun TransactionEditorSheet(
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CategoryIcons.paymentMethods.forEach { method ->
-                        FilterChip(
+                        RichPathCategoryChip(
+                            label = method,
                             selected = paymentMethod == method,
                             onClick = { paymentMethod = method },
-                            label = { Text(method, style = MaterialTheme.typography.labelMedium) }
+                            accentColor = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
@@ -361,6 +349,10 @@ fun TransactionEditorSheet(
                 minLines = 2,
                 maxLines = 3,
                 shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = if (financeColors.isDark) RichPathCardElevated else Color.Transparent,
+                    unfocusedContainerColor = if (financeColors.isDark) RichPathCardElevated else Color.Transparent
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("tx_note_input")
@@ -393,6 +385,10 @@ fun TransactionEditorSheet(
                     )
                 },
                 shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
@@ -421,7 +417,8 @@ private fun TypeToggleButton(
         onClick = onClick,
         modifier = modifier.height(48.dp),
         shape = RoundedCornerShape(14.dp),
-        color = if (selected) activeContainer else MaterialTheme.colorScheme.surfaceVariant,
+        color = if (selected) activeContainer
+        else if (financeColors.isDark) RichPathCardElevated else MaterialTheme.colorScheme.surfaceVariant,
         border = BorderStroke(
             width = if (selected) 1.5.dp else 1.dp,
             color = if (selected) activeColor else financeColors.cardBorder
@@ -480,7 +477,7 @@ fun TransactionDetailSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (financeColors.isDark) RichPathCardPrimary else MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -585,6 +582,10 @@ fun TransactionDetailSheet(
                 Button(
                     onClick = onEdit,
                     shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)

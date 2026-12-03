@@ -1,32 +1,26 @@
 package com.keneni.finance.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,7 +28,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,12 +49,17 @@ import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
 import com.keneni.finance.ui.components.EmptyStateCard
 import com.keneni.finance.ui.components.FinanceCard
+import com.keneni.finance.ui.components.GlassMicroCard
+import com.keneni.finance.ui.components.RichPathCategoryChip
+import com.keneni.finance.ui.components.RichPathPrimaryFab
 import com.keneni.finance.ui.components.TransactionDetailSheet
 import com.keneni.finance.ui.components.TransactionEditorSheet
 import com.keneni.finance.ui.components.TransactionRowItem
 import com.keneni.finance.ui.preview.SamplePreviewData
 import com.keneni.finance.ui.theme.LocalFinanceColors
+import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
+import com.keneni.finance.ui.theme.RichPathCardPrimary
 import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.viewmodel.DateFilterOption
 import com.keneni.finance.ui.viewmodel.TransactionsFilterState
@@ -97,6 +95,7 @@ fun TransactionsScreen(
     onDeleteTransaction: (Long) -> Unit
 ) {
     val financeColors = LocalFinanceColors.current
+    val tokens = LocalRichPathTokens.current
     var showAddSheet by remember { mutableStateOf(false) }
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var selectedDetailItem by remember { mutableStateOf<TransactionWithCategory?>(null) }
@@ -144,18 +143,11 @@ fun TransactionsScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
-            FloatingActionButton(
+            RichPathPrimaryFab(
                 onClick = { showAddSheet = true },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = RoundedCornerShape(18.dp),
+                contentDescription = stringResource(R.string.cd_quick_add),
                 modifier = Modifier.testTag("transactions_add_fab")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = stringResource(R.string.cd_quick_add)
-                )
-            }
+            )
         }
     ) { innerPadding ->
         Box(
@@ -168,7 +160,12 @@ fun TransactionsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 720.dp),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
+                contentPadding = PaddingValues(
+                    start = tokens.spacing.md,
+                    end = tokens.spacing.md,
+                    top = tokens.spacing.md,
+                    bottom = tokens.spacing.bottomFabClearance
+                ),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 // Title Row
@@ -224,10 +221,12 @@ fun TransactionsScreen(
                             }
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(tokens.radii.microCard),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surface,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                            focusedContainerColor = if (financeColors.isDark) RichPathCardPrimary else MaterialTheme.colorScheme.surface,
+                            unfocusedContainerColor = if (financeColors.isDark) RichPathCardPrimary else MaterialTheme.colorScheme.surface,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = financeColors.cardBorder
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -235,7 +234,7 @@ fun TransactionsScreen(
                     )
                 }
 
-                // Filter Chips Row
+                // Dark Category / Type Filter Chips Row
                 item {
                     Row(
                         modifier = Modifier
@@ -244,38 +243,35 @@ fun TransactionsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        FilterChip(
+                        RichPathCategoryChip(
+                            label = "All",
                             selected = uiState.filter.typeFilter == null,
                             onClick = { onTypeFilterChange(null) },
-                            label = { Text("All") },
+                            accentColor = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.testTag("filter_type_all")
                         )
-                        FilterChip(
+                        RichPathCategoryChip(
+                            label = "Income",
                             selected = uiState.filter.typeFilter == TransactionType.INCOME,
                             onClick = { onTypeFilterChange(TransactionType.INCOME) },
-                            label = { Text("Income") },
+                            accentColor = financeColors.income,
                             modifier = Modifier.testTag("filter_type_income")
                         )
-                        FilterChip(
+                        RichPathCategoryChip(
+                            label = "Expenses",
                             selected = uiState.filter.typeFilter == TransactionType.EXPENSE,
                             onClick = { onTypeFilterChange(TransactionType.EXPENSE) },
-                            label = { Text("Expenses") },
+                            accentColor = financeColors.expense,
                             modifier = Modifier.testTag("filter_type_expense")
                         )
 
                         // Date filter dropdown chip
                         Box {
-                            FilterChip(
+                            RichPathCategoryChip(
+                                label = uiState.filter.dateFilter.label,
                                 selected = uiState.filter.dateFilter != DateFilterOption.ALL,
                                 onClick = { showDateDropdown = true },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.FilterList,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                label = { Text(uiState.filter.dateFilter.label) },
+                                icon = Icons.Rounded.FilterList,
                                 modifier = Modifier.testTag("filter_date_chip")
                             )
                             DropdownMenu(
@@ -298,10 +294,11 @@ fun TransactionsScreen(
                         Box {
                             val selectedCatName = uiState.categories
                                 .firstOrNull { it.id == uiState.filter.categoryIdFilter }?.name
-                            FilterChip(
+                            RichPathCategoryChip(
+                                label = selectedCatName ?: "Category",
                                 selected = selectedCatName != null,
                                 onClick = { showCategoryDropdown = true },
-                                label = { Text(selectedCatName ?: "Category") },
+                                icon = Icons.Rounded.Category,
                                 modifier = Modifier.testTag("filter_category_chip")
                             )
                             DropdownMenu(
@@ -329,50 +326,49 @@ fun TransactionsScreen(
                     }
                 }
 
-                // Filtered Totals Bar
+                // Filtered Totals Micro-Cards
                 item {
-                    Surface(
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, financeColors.cardBorder)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                        GlassMicroCard(
+                            accentColor = financeColors.income,
+                            contentPadding = 12.dp,
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Column {
-                                Text(
-                                    text = "Income",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = FinanceFormatters.formatMoney(
-                                        uiState.filteredIncomeTotal,
-                                        uiState.currencyCode
-                                    ),
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = financeColors.income
-                                )
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    text = "Expenses",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = FinanceFormatters.formatMoney(
-                                        uiState.filteredExpenseTotal,
-                                        uiState.currencyCode
-                                    ),
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = financeColors.expense
-                                )
-                            }
+                            Text(
+                                text = "Income",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = FinanceFormatters.formatMoney(
+                                    uiState.filteredIncomeTotal,
+                                    uiState.currencyCode
+                                ),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = financeColors.income
+                            )
+                        }
+                        GlassMicroCard(
+                            accentColor = financeColors.expense,
+                            contentPadding = 12.dp,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = "Expenses",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = FinanceFormatters.formatMoney(
+                                    uiState.filteredExpenseTotal,
+                                    uiState.currencyCode
+                                ),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = financeColors.expense
+                            )
                         }
                     }
                 }
@@ -413,7 +409,7 @@ fun TransactionsScreen(
                                         )
                                         if (index < items.lastIndex) {
                                             HorizontalDivider(
-                                                color = financeColors.cardBorder.copy(alpha = 0.6f)
+                                                color = financeColors.cardBorder.copy(alpha = 0.7f)
                                             )
                                         }
                                     }

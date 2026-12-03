@@ -1,7 +1,6 @@
 package com.keneni.finance.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Savings
@@ -34,7 +32,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -42,8 +39,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -69,10 +66,16 @@ import com.keneni.finance.data.local.entity.CategoryEntity
 import com.keneni.finance.ui.components.CategoryIconBadge
 import com.keneni.finance.ui.components.EmptyStateCard
 import com.keneni.finance.ui.components.FinanceCard
+import com.keneni.finance.ui.components.GlowingIndicatorDot
 import com.keneni.finance.ui.components.MonthSelectorBar
+import com.keneni.finance.ui.components.RichPathCategoryChip
+import com.keneni.finance.ui.components.RichPathPrimaryFab
 import com.keneni.finance.ui.preview.SamplePreviewData
 import com.keneni.finance.ui.theme.LocalFinanceColors
+import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
+import com.keneni.finance.ui.theme.RichPathCardElevated
+import com.keneni.finance.ui.theme.RichPathCardPrimary
 import com.keneni.finance.ui.util.CategoryIcons
 import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.viewmodel.BudgetsUiState
@@ -109,6 +112,7 @@ fun BudgetsScreen(
     onDeleteBudget: (budgetId: Long) -> Unit
 ) {
     val financeColors = LocalFinanceColors.current
+    val tokens = LocalRichPathTokens.current
     var editTarget by remember { mutableStateOf<BudgetEditTarget?>(null) }
     var budgetToDelete by remember { mutableStateOf<Pair<Long, String>?>(null) }
 
@@ -153,19 +157,15 @@ fun BudgetsScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
-            FloatingActionButton(
+            RichPathPrimaryFab(
                 onClick = {
                     val defaultCat = uiState.expenseCategories.firstOrNull()?.id
                         ?: BudgetEntity.OVERALL_BUDGET_CATEGORY_ID
                     editTarget = BudgetEditTarget(defaultCat, null)
                 },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = RoundedCornerShape(18.dp),
+                contentDescription = "Create budget",
                 modifier = Modifier.testTag("budgets_add_fab")
-            ) {
-                Icon(imageVector = Icons.Rounded.Add, contentDescription = "Create budget")
-            }
+            )
         }
     ) { innerPadding ->
         Box(
@@ -178,11 +178,16 @@ fun BudgetsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 720.dp),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                contentPadding = PaddingValues(
+                    start = tokens.spacing.md,
+                    end = tokens.spacing.md,
+                    top = tokens.spacing.md,
+                    bottom = tokens.spacing.bottomFabClearance
+                ),
+                verticalArrangement = Arrangement.spacedBy(tokens.spacing.md)
             ) {
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.xxs)) {
                         Text(
                             text = "Budgets",
                             style = MaterialTheme.typography.headlineMedium,
@@ -204,7 +209,7 @@ fun BudgetsScreen(
                     )
                 }
 
-                // Total Monthly Budget Overview Card
+                // Total Monthly Budget Overview Card (glowAccent)
                 item {
                     OverallBudgetCard(
                         uiState = uiState,
@@ -292,18 +297,24 @@ private fun OverallBudgetCard(
         else -> financeColors.income
     }
 
-    FinanceCard(contentPadding = 20.dp) {
+    FinanceCard(glowAccent = true, contentPadding = 20.dp) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column {
-                Text(
-                    text = "Total Monthly Budget",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    GlowingIndicatorDot(color = statusColor, size = 6.dp)
+                    Text(
+                        text = "Total Monthly Budget",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = if (hasOverall) {
@@ -318,6 +329,7 @@ private fun OverallBudgetCard(
             OutlinedButton(
                 onClick = onSetOrEditOverall,
                 shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
                 modifier = Modifier.testTag("budgets_edit_overall_button")
             ) {
                 Icon(
@@ -339,7 +351,7 @@ private fun OverallBudgetCard(
                 .height(10.dp)
                 .clip(RoundedCornerShape(6.dp)),
             color = statusColor,
-            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             strokeCap = StrokeCap.Round
         )
 
@@ -458,7 +470,7 @@ private fun CategoryBudgetCard(
                 .height(8.dp)
                 .clip(RoundedCornerShape(4.dp)),
             color = barColor,
-            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             strokeCap = StrokeCap.Round
         )
 
@@ -506,7 +518,7 @@ private fun BudgetEditorSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (financeColors.isDark) RichPathCardPrimary else MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -536,55 +548,21 @@ private fun BudgetEditorSheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val isOverallSelected = selectedCategoryId == BudgetEntity.OVERALL_BUDGET_CATEGORY_ID
-                    Surface(
+                    RichPathCategoryChip(
+                        label = "Total Monthly Budget",
+                        selected = isOverallSelected,
                         onClick = { selectedCategoryId = BudgetEntity.OVERALL_BUDGET_CATEGORY_ID },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isOverallSelected) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(
-                            width = if (isOverallSelected) 1.5.dp else 1.dp,
-                            color = if (isOverallSelected) MaterialTheme.colorScheme.primary else financeColors.cardBorder
-                        )
-                    ) {
-                        Text(
-                            text = "Total Monthly Budget",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-                        )
-                    }
+                        accentColor = MaterialTheme.colorScheme.primary
+                    )
 
                     expenseCategories.forEach { cat ->
-                        val isSelected = selectedCategoryId == cat.id
-                        val catColor = Color(cat.colorHex)
-                        Surface(
+                        RichPathCategoryChip(
+                            label = cat.name,
+                            selected = selectedCategoryId == cat.id,
                             onClick = { selectedCategoryId = cat.id },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isSelected) catColor.copy(alpha = 0.2f)
-                            else MaterialTheme.colorScheme.surfaceVariant,
-                            border = BorderStroke(
-                                width = if (isSelected) 1.5.dp else 1.dp,
-                                color = if (isSelected) catColor else financeColors.cardBorder
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = CategoryIcons.iconFor(cat.iconKey),
-                                    contentDescription = null,
-                                    tint = catColor,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = cat.name,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
+                            accentColor = Color(cat.colorHex),
+                            icon = CategoryIcons.iconFor(cat.iconKey)
+                        )
                     }
                 }
             }
@@ -604,6 +582,10 @@ private fun BudgetEditorSheet(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = if (financeColors.isDark) RichPathCardElevated else Color.Transparent,
+                    unfocusedContainerColor = if (financeColors.isDark) RichPathCardElevated else Color.Transparent
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("budget_limit_input")
@@ -619,6 +601,10 @@ private fun BudgetEditorSheet(
                     onSave(selectedCategoryId, amount)
                 },
                 shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)

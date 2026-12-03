@@ -1,5 +1,6 @@
 package com.keneni.finance.ui.navigation
 
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -38,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,6 +49,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +63,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.keneni.finance.ui.components.GlowingIndicatorDot
 import com.keneni.finance.ui.screens.AnalyticsRoute
 import com.keneni.finance.ui.screens.BudgetsRoute
 import com.keneni.finance.ui.screens.CategoriesRoute
@@ -66,6 +71,9 @@ import com.keneni.finance.ui.screens.DashboardRoute
 import com.keneni.finance.ui.screens.SettingsRoute
 import com.keneni.finance.ui.screens.TransactionsRoute
 import com.keneni.finance.ui.theme.LocalFinanceColors
+import com.keneni.finance.ui.theme.LocalRichPathTokens
+import com.keneni.finance.ui.theme.RichPathOrangePrimary
+import com.keneni.finance.ui.theme.RichPathSurface
 import com.keneni.finance.ui.viewmodel.AnalyticsViewModel
 import com.keneni.finance.ui.viewmodel.AppSettingsViewModel
 import com.keneni.finance.ui.viewmodel.BudgetsViewModel
@@ -165,6 +173,13 @@ fun FinanceAppShell(
                         NavigationRailItem(
                             selected = selected,
                             onClick = { navigateTo(dest) },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
                             icon = {
                                 Icon(
                                     imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
@@ -229,11 +244,30 @@ private fun FinanceBottomNavigationBar(
 ) {
     val financeColors = LocalFinanceColors.current
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = if (financeColors.isDark) RichPathSurface else MaterialTheme.colorScheme.surface,
         tonalElevation = 0.dp
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            HorizontalDivider(color = financeColors.cardBorder)
+            // Subtle top neon-orange edge highlight in dark mode
+            if (financeColors.isDark) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    financeColors.cardBorder,
+                                    RichPathOrangePrimary.copy(alpha = 0.45f),
+                                    financeColors.cardBorder
+                                )
+                            )
+                        )
+                )
+            } else {
+                HorizontalDivider(color = financeColors.cardBorder)
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -249,7 +283,7 @@ private fun FinanceBottomNavigationBar(
                             .weight(1f)
                             .clip(RoundedCornerShape(14.dp))
                             .clickable { onSelectDestination(dest) }
-                            .padding(vertical = 6.dp)
+                            .padding(vertical = 4.dp)
                             .testTag("bottom_nav_${dest.route}"),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -258,10 +292,14 @@ private fun FinanceBottomNavigationBar(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(
-                                    if (selected) MaterialTheme.colorScheme.primaryContainer
-                                    else MaterialTheme.colorScheme.surface
+                                    if (selected) {
+                                        if (financeColors.isDark) RichPathOrangePrimary.copy(alpha = 0.16f)
+                                        else MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        Color.Transparent
+                                    }
                                 )
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                                .padding(horizontal = 12.dp, vertical = 5.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -272,17 +310,28 @@ private fun FinanceBottomNavigationBar(
                                 modifier = Modifier.size(21.dp)
                             )
                         }
-                        Text(
-                            text = dest.shortLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                            ),
-                            color = if (selected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            if (selected) {
+                                GlowingIndicatorDot(
+                                    color = MaterialTheme.colorScheme.primary,
+                                    size = 4.dp
+                                )
+                            }
+                            Text(
+                                text = dest.shortLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                ),
+                                color = if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -297,11 +346,13 @@ private fun FinanceNavHost(
     settingsViewModel: AppSettingsViewModel,
     onNavigate: (FinanceDestination) -> Unit
 ) {
+    val fadeMs = LocalRichPathTokens.current.motion.fadeDurationMs
+
     NavHost(
         navController = navController,
         startDestination = FinanceDestination.DASHBOARD.route,
-        enterTransition = { fadeIn() },
-        exitTransition = { fadeOut() }
+        enterTransition = { fadeIn(animationSpec = tween(fadeMs)) },
+        exitTransition = { fadeOut(animationSpec = tween(fadeMs)) }
     ) {
         composable(FinanceDestination.DASHBOARD.route) {
             val vm: DashboardViewModel = viewModel(factory = viewModelFactory)

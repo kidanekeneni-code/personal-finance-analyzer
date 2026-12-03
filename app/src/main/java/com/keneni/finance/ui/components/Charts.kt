@@ -1,8 +1,5 @@
 package com.keneni.finance.ui.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -18,8 +15,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,7 +56,7 @@ fun ChartLegendRow(
     val financeColors = LocalFinanceColors.current
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         LegendDot(color = financeColors.income, label = "Income")
@@ -87,22 +82,15 @@ private fun LegendDot(color: Color, label: String) {
     }
 }
 
+/**
+ * Crisp bar chart with zero animation delay so financial figures read immediately and clearly.
+ */
 @Composable
 fun MonthlyCashflowBarChart(
     points: List<MonthlyChartPoint>,
     modifier: Modifier = Modifier
 ) {
     val financeColors = LocalFinanceColors.current
-    val progress = remember { Animatable(0f) }
-
-    LaunchedEffect(points) {
-        progress.snapTo(0f)
-        progress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing)
-        )
-    }
-
     val maxVal = max(
         points.maxOfOrNull { max(it.income, it.expense) } ?: 0.0,
         1.0
@@ -138,9 +126,9 @@ fun MonthlyCashflowBarChart(
 
             points.forEachIndexed { index, point ->
                 val centerX = groupWidth * index + groupWidth / 2f
-                val incomeHeight = ((point.income / maxVal).toFloat() * chartHeight * progress.value)
+                val incomeHeight = ((point.income / maxVal).toFloat() * chartHeight)
                     .coerceAtLeast(if (point.income > 0) 4.dp.toPx() else 0f)
-                val expenseHeight = ((point.expense / maxVal).toFloat() * chartHeight * progress.value)
+                val expenseHeight = ((point.expense / maxVal).toFloat() * chartHeight)
                     .coerceAtLeast(if (point.expense > 0) 4.dp.toPx() else 0f)
 
                 val baseY = topPad + chartHeight
@@ -164,7 +152,7 @@ fun MonthlyCashflowBarChart(
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceAround
@@ -180,6 +168,9 @@ fun MonthlyCashflowBarChart(
     }
 }
 
+/**
+ * Crisp category donut chart with immediate rendering and high-contrast center summary.
+ */
 @Composable
 fun CategoryDonutChart(
     slices: List<CategorySlice>,
@@ -188,28 +179,18 @@ fun CategoryDonutChart(
     centerLabel: String,
     modifier: Modifier = Modifier
 ) {
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant
-    val progress = remember { Animatable(0f) }
-
-    LaunchedEffect(slices) {
-        progress.snapTo(0f)
-        progress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing)
-        )
-    }
+    val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
 
     Box(
-        modifier = modifier.size(196.dp),
+        modifier = modifier.size(204.dp),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(184.dp)) {
+        Canvas(modifier = Modifier.size(190.dp)) {
             val strokeWidth = 24.dp.toPx()
             val inset = strokeWidth / 2f
             val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
             val topLeft = Offset(inset, inset)
 
-            // Background track
             drawArc(
                 color = trackColor,
                 startAngle = 0f,
@@ -225,11 +206,11 @@ fun CategoryDonutChart(
                 val gapDegrees = if (slices.size > 1) 2.5f else 0f
                 slices.forEach { slice ->
                     val rawSweep = (slice.amount / totalAmount).toFloat() * 360f
-                    val animatedSweep = (rawSweep - gapDegrees).coerceAtLeast(1f) * progress.value
+                    val sweep = (rawSweep - gapDegrees).coerceAtLeast(1f)
                     drawArc(
                         color = Color(slice.colorHex),
                         startAngle = startAngle,
-                        sweepAngle = animatedSweep,
+                        sweepAngle = sweep,
                         useCenter = false,
                         topLeft = topLeft,
                         size = arcSize,
@@ -256,13 +237,16 @@ fun CategoryDonutChart(
     }
 }
 
+/**
+ * Crisp 6-month income vs expense trend line chart with zero animation blur or delay.
+ */
 @Composable
 fun SpendingTrendLineChart(
     points: List<MonthlyChartPoint>,
     modifier: Modifier = Modifier
 ) {
     val financeColors = LocalFinanceColors.current
-    val surfaceColor = MaterialTheme.colorScheme.surface
+    val nodeInnerColor = financeColors.cardSurface
 
     val maxVal = max(
         points.maxOfOrNull { max(it.income, it.expense) } ?: 0.0,
@@ -273,7 +257,7 @@ fun SpendingTrendLineChart(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(164.dp)
+                .height(168.dp)
         ) {
             val topPad = 14.dp.toPx()
             val bottomPad = 12.dp.toPx()
@@ -281,7 +265,6 @@ fun SpendingTrendLineChart(
             val chartHeight = size.height - topPad - bottomPad
             val chartWidth = size.width - sidePad * 2
 
-            // Horizontal gridlines
             for (i in 0..3) {
                 val y = topPad + (chartHeight / 3f) * i
                 drawLine(
@@ -305,7 +288,24 @@ fun SpendingTrendLineChart(
             val incomeOffsets = points.mapIndexed { i, p -> pointOffset(i, p.income) }
             val expenseOffsets = points.mapIndexed { i, p -> pointOffset(i, p.expense) }
 
-            // Expense area subtle gradient
+            val incomeFill = Path().apply {
+                moveTo(incomeOffsets.first().x, topPad + chartHeight)
+                incomeOffsets.forEach { lineTo(it.x, it.y) }
+                lineTo(incomeOffsets.last().x, topPad + chartHeight)
+                close()
+            }
+            drawPath(
+                path = incomeFill,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        financeColors.income.copy(alpha = 0.14f),
+                        Color.Transparent
+                    ),
+                    startY = topPad,
+                    endY = topPad + chartHeight
+                )
+            )
+
             val expenseFill = Path().apply {
                 moveTo(expenseOffsets.first().x, topPad + chartHeight)
                 expenseOffsets.forEach { lineTo(it.x, it.y) }
@@ -316,7 +316,7 @@ fun SpendingTrendLineChart(
                 path = expenseFill,
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        financeColors.expense.copy(alpha = 0.22f),
+                        financeColors.expense.copy(alpha = 0.18f),
                         Color.Transparent
                     ),
                     startY = topPad,
@@ -324,7 +324,6 @@ fun SpendingTrendLineChart(
                 )
             )
 
-            // Income line
             val incomePath = Path().apply {
                 moveTo(incomeOffsets.first().x, incomeOffsets.first().y)
                 incomeOffsets.drop(1).forEach { lineTo(it.x, it.y) }
@@ -339,7 +338,6 @@ fun SpendingTrendLineChart(
                 )
             )
 
-            // Expense line
             val expensePath = Path().apply {
                 moveTo(expenseOffsets.first().x, expenseOffsets.first().y)
                 expenseOffsets.drop(1).forEach { lineTo(it.x, it.y) }
@@ -354,18 +352,17 @@ fun SpendingTrendLineChart(
                 )
             )
 
-            // Nodes
             incomeOffsets.forEach { offset ->
-                drawCircle(color = surfaceColor, radius = 5.dp.toPx(), center = offset)
+                drawCircle(color = nodeInnerColor, radius = 5.dp.toPx(), center = offset)
                 drawCircle(color = financeColors.income, radius = 3.5.dp.toPx(), center = offset)
             }
             expenseOffsets.forEach { offset ->
-                drawCircle(color = surfaceColor, radius = 5.dp.toPx(), center = offset)
+                drawCircle(color = nodeInnerColor, radius = 5.dp.toPx(), center = offset)
                 drawCircle(color = financeColors.expense, radius = 3.5.dp.toPx(), center = offset)
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween

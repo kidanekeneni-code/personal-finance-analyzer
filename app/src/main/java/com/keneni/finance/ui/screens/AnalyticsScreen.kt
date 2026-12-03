@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Insights
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -41,10 +40,14 @@ import com.keneni.finance.ui.components.CategoryIconBadge
 import com.keneni.finance.ui.components.ChartLegendRow
 import com.keneni.finance.ui.components.EmptyStateCard
 import com.keneni.finance.ui.components.FinanceCard
+import com.keneni.finance.ui.components.GlassMicroCard
+import com.keneni.finance.ui.components.GlowingIndicatorDot
 import com.keneni.finance.ui.components.MonthSelectorBar
+import com.keneni.finance.ui.components.RichPathCategoryChip
 import com.keneni.finance.ui.components.SpendingTrendLineChart
 import com.keneni.finance.ui.preview.SamplePreviewData
 import com.keneni.finance.ui.theme.LocalFinanceColors
+import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
 import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.viewmodel.AnalyticsUiState
@@ -73,6 +76,7 @@ fun AnalyticsScreen(
     onBreakdownTypeChange: (TransactionType) -> Unit
 ) {
     val financeColors = LocalFinanceColors.current
+    val tokens = LocalRichPathTokens.current
     val breakdownTotal = if (uiState.breakdownType == TransactionType.EXPENSE) {
         uiState.monthlyExpense
     } else {
@@ -89,11 +93,16 @@ fun AnalyticsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 720.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = PaddingValues(
+                start = tokens.spacing.md,
+                end = tokens.spacing.md,
+                top = tokens.spacing.md,
+                bottom = 32.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(tokens.spacing.md)
         ) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.xxs)) {
                     Text(
                         text = "Analytics",
                         style = MaterialTheme.typography.headlineMedium,
@@ -115,7 +124,7 @@ fun AnalyticsScreen(
                 )
             }
 
-            // Monthly Overview Metrics
+            // Monthly Overview HUD Micro-Cards
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -156,7 +165,7 @@ fun AnalyticsScreen(
                             .fillMaxWidth()
                             .height(14.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                     ) {
                         if (totalFlow > 0.0) {
                             if (incomeRatio > 0f) {
@@ -225,16 +234,18 @@ fun AnalyticsScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(
+                            RichPathCategoryChip(
+                                label = "Expense",
                                 selected = uiState.breakdownType == TransactionType.EXPENSE,
                                 onClick = { onBreakdownTypeChange(TransactionType.EXPENSE) },
-                                label = { Text("Expense") },
+                                accentColor = financeColors.expense,
                                 modifier = Modifier.testTag("analytics_breakdown_expense")
                             )
-                            FilterChip(
+                            RichPathCategoryChip(
+                                label = "Income",
                                 selected = uiState.breakdownType == TransactionType.INCOME,
                                 onClick = { onBreakdownTypeChange(TransactionType.INCOME) },
-                                label = { Text("Income") },
+                                accentColor = financeColors.income,
                                 modifier = Modifier.testTag("analytics_breakdown_income")
                             )
                         }
@@ -299,7 +310,7 @@ fun AnalyticsScreen(
                                                 .height(6.dp)
                                                 .clip(RoundedCornerShape(4.dp)),
                                             color = sliceColor,
-                                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                             strokeCap = StrokeCap.Round
                                         )
                                     }
@@ -310,7 +321,7 @@ fun AnalyticsScreen(
                 }
             }
 
-            // 6-Month Trends Line Chart
+            // 6-Month Trends Line Chart (zero animation)
             item {
                 FinanceCard {
                     Row(
@@ -384,12 +395,22 @@ private fun AnalyticsStatCard(
     accentColor: Color,
     modifier: Modifier = Modifier
 ) {
-    FinanceCard(modifier = modifier, contentPadding = 14.dp) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+    GlassMicroCard(
+        modifier = modifier,
+        accentColor = accentColor,
+        contentPadding = 14.dp
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            GlowingIndicatorDot(color = accentColor, size = 6.dp)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = value,
@@ -423,7 +444,7 @@ private fun ComparisonRow(
         else -> financeColors.expense
     }
     val badgeBg = when {
-        deltaPercent == null -> MaterialTheme.colorScheme.surfaceVariant
+        deltaPercent == null -> MaterialTheme.colorScheme.surfaceContainerHighest
         (deltaPercent >= 0 && positiveIsGood) || (deltaPercent < 0 && !positiveIsGood) -> financeColors.incomeContainer
         else -> financeColors.expenseContainer
     }

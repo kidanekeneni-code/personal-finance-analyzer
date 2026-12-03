@@ -11,26 +11,27 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 private val DarkColorScheme = darkColorScheme(
-    primary = AccentTealDark,
-    onPrimary = AccentOnTealDark,
-    primaryContainer = AccentTealContainerDark,
-    onPrimaryContainer = AccentTealDark,
-    secondary = AccentSecondaryDark,
-    onSecondary = Color(0xFF041C2C),
-    secondaryContainer = AccentSecondaryContainerDark,
-    onSecondaryContainer = AccentSecondaryDark,
-    background = ObsidianBackground,
-    onBackground = ObsidianOnBackground,
-    surface = ObsidianSurface,
-    onSurface = ObsidianOnBackground,
-    surfaceVariant = ObsidianSurfaceElevated,
-    onSurfaceVariant = ObsidianOnSurfaceVariant,
-    surfaceContainerLowest = ObsidianBackground,
-    surfaceContainerLow = ObsidianSurface,
-    surfaceContainer = ObsidianSurfaceElevated,
-    surfaceContainerHigh = ObsidianSurfaceHighest,
-    outline = ObsidianBorder,
-    outlineVariant = Color(0xFF1D2937),
+    primary = RichPathOrangePrimary,
+    onPrimary = RichPathOnOrange,
+    primaryContainer = RichPathOrangeContainerDark,
+    onPrimaryContainer = RichPathOrangeSecondary,
+    secondary = RichPathOrangeSecondary,
+    onSecondary = RichPathOnOrange,
+    secondaryContainer = RichPathOrangeContainerDark,
+    onSecondaryContainer = RichPathOrangeSecondary,
+    background = RichPathBackground,
+    onBackground = RichPathTextPrimary,
+    surface = RichPathSurface,
+    onSurface = RichPathTextPrimary,
+    surfaceVariant = RichPathCardElevated,
+    onSurfaceVariant = RichPathTextSecondary,
+    surfaceContainerLowest = RichPathBackground,
+    surfaceContainerLow = RichPathSurface,
+    surfaceContainer = RichPathCardPrimary,
+    surfaceContainerHigh = RichPathCardElevated,
+    surfaceContainerHighest = RichPathCardHighest,
+    outline = RichPathBorder,
+    outlineVariant = Color(0xFF1C1C1F),
     error = ExpenseRedDark,
     onError = Color(0xFFFFFFFF),
     errorContainer = ExpenseRedContainerDark,
@@ -79,8 +80,18 @@ fun PersonalFinanceTheme(
 ) {
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
     val financeColors = if (darkTheme) DarkFinanceColors else LightFinanceColors
+    val reducedMotion = rememberReducedMotion()
+    val tokens = RichPathTokens(
+        motion = RichPathMotion(
+            reducedMotion = reducedMotion,
+            fadeDurationMs = if (reducedMotion) 0 else 180
+        )
+    )
 
-    CompositionLocalProvider(LocalFinanceColors provides financeColors) {
+    CompositionLocalProvider(
+        LocalFinanceColors provides financeColors,
+        LocalRichPathTokens provides tokens
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = FinanceTypography,

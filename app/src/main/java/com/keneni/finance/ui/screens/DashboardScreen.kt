@@ -1,9 +1,10 @@
 package com.keneni.finance.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,26 +16,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.PieChart
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,15 +36,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -62,14 +50,18 @@ import com.keneni.finance.data.local.entity.TransactionWithCategory
 import com.keneni.finance.ui.components.ChartLegendRow
 import com.keneni.finance.ui.components.EmptyStateCard
 import com.keneni.finance.ui.components.FinanceCard
+import com.keneni.finance.ui.components.GlowingHeroBalanceCard
 import com.keneni.finance.ui.components.MonthSelectorBar
 import com.keneni.finance.ui.components.MonthlyCashflowBarChart
+import com.keneni.finance.ui.components.PendingSmsNoticeBanner
+import com.keneni.finance.ui.components.RichPathPrimaryFab
 import com.keneni.finance.ui.components.SectionHeader
 import com.keneni.finance.ui.components.TransactionDetailSheet
 import com.keneni.finance.ui.components.TransactionEditorSheet
 import com.keneni.finance.ui.components.TransactionRowItem
 import com.keneni.finance.ui.preview.SamplePreviewData
 import com.keneni.finance.ui.theme.LocalFinanceColors
+import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
 import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.viewmodel.CategoryBudgetProgress
@@ -110,6 +102,7 @@ fun DashboardScreen(
     onNavigateToBudgets: () -> Unit,
     onNavigateToAnalytics: () -> Unit
 ) {
+    val tokens = LocalRichPathTokens.current
     var showAddSheet by remember { mutableStateOf(false) }
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var selectedDetailItem by remember { mutableStateOf<TransactionWithCategory?>(null) }
@@ -150,18 +143,11 @@ fun DashboardScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
-            FloatingActionButton(
+            RichPathPrimaryFab(
                 onClick = { showAddSheet = true },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = RoundedCornerShape(18.dp),
+                contentDescription = stringResource(R.string.cd_quick_add),
                 modifier = Modifier.testTag("dashboard_quick_add_fab")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = stringResource(R.string.cd_quick_add)
-                )
-            }
+            )
         }
     ) { innerPadding ->
         Box(
@@ -174,12 +160,17 @@ fun DashboardScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 720.dp),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                contentPadding = PaddingValues(
+                    start = tokens.spacing.md,
+                    end = tokens.spacing.md,
+                    top = tokens.spacing.md,
+                    bottom = tokens.spacing.bottomFabClearance
+                ),
+                verticalArrangement = Arrangement.spacedBy(tokens.spacing.md)
             ) {
                 // Header
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.xxs)) {
                         Text(
                             text = stringResource(R.string.app_name),
                             style = MaterialTheme.typography.headlineMedium,
@@ -202,9 +193,9 @@ fun DashboardScreen(
                     )
                 }
 
-                // Hero Balance Card
+                // 3-Second Answer 1 & 2: Glowing Hero Balance Card + Income vs Expense HUD
                 item {
-                    HeroBalanceCard(
+                    GlowingHeroBalanceCard(
                         totalBalance = uiState.totalBalance,
                         monthlyIncome = uiState.incomeThisMonth,
                         monthlyExpense = uiState.expensesThisMonth,
@@ -212,9 +203,23 @@ fun DashboardScreen(
                     )
                 }
 
+                // 3-Second Answer 3: Pending SMS Notice (hidden completely when pendingSmsCount == 0)
+                if (uiState.pendingSmsCount > 0) {
+                    item {
+                        PendingSmsNoticeBanner(
+                            pendingCount = uiState.pendingSmsCount,
+                            onClick = onNavigateToTransactions
+                        )
+                    }
+                }
+
                 // Empty State Onboarding Helper (only when DB has no transactions yet)
                 item {
-                    AnimatedVisibility(visible = !uiState.hasAnyTransactions) {
+                    AnimatedVisibility(
+                        visible = !uiState.hasAnyTransactions,
+                        enter = if (tokens.motion.reducedMotion) EnterTransition.None else fadeIn(),
+                        exit = if (tokens.motion.reducedMotion) ExitTransition.None else fadeOut()
+                    ) {
                         EmptyStateCard(
                             icon = Icons.Rounded.AccountBalanceWallet,
                             title = "Start Tracking Your ETB",
@@ -227,7 +232,45 @@ fun DashboardScreen(
                     }
                 }
 
-                // Monthly Cashflow Chart
+                // 3-Second Answer 4: Recent 3-5 Transactions right below Hero
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.xs)) {
+                        SectionHeader(
+                            title = stringResource(R.string.label_recent_transactions),
+                            actionLabel = if (uiState.recentTransactions.isNotEmpty()) {
+                                stringResource(R.string.label_see_all)
+                            } else null,
+                            onActionClick = onNavigateToTransactions
+                        )
+
+                        if (uiState.recentTransactions.isEmpty()) {
+                            FinanceCard {
+                                Text(
+                                    text = "No transactions recorded yet.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else {
+                            FinanceCard(contentPadding = 12.dp) {
+                                uiState.recentTransactions.forEachIndexed { index, item ->
+                                    TransactionRowItem(
+                                        item = item,
+                                        currencyCode = uiState.currencyCode,
+                                        onClick = { selectedDetailItem = item }
+                                    )
+                                    if (index < uiState.recentTransactions.lastIndex) {
+                                        HorizontalDivider(
+                                            color = LocalFinanceColors.current.cardBorder.copy(alpha = 0.7f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Monthly Cashflow Chart (crisp, zero animation)
                 item {
                     FinanceCard(onClick = onNavigateToAnalytics) {
                         Row(
@@ -264,176 +307,6 @@ fun DashboardScreen(
                         onOpenBudgets = onNavigateToBudgets
                     )
                 }
-
-                // Recent Transactions
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SectionHeader(
-                            title = stringResource(R.string.label_recent_transactions),
-                            actionLabel = if (uiState.recentTransactions.isNotEmpty()) {
-                                stringResource(R.string.label_see_all)
-                            } else null,
-                            onActionClick = onNavigateToTransactions
-                        )
-
-                        if (uiState.recentTransactions.isEmpty()) {
-                            FinanceCard {
-                                Text(
-                                    text = "No transactions recorded yet.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        } else {
-                            FinanceCard(contentPadding = 12.dp) {
-                                uiState.recentTransactions.forEachIndexed { index, item ->
-                                    TransactionRowItem(
-                                        item = item,
-                                        currencyCode = uiState.currencyCode,
-                                        onClick = { selectedDetailItem = item }
-                                    )
-                                    if (index < uiState.recentTransactions.lastIndex) {
-                                        HorizontalDivider(
-                                            color = LocalFinanceColors.current.cardBorder.copy(alpha = 0.6f)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HeroBalanceCard(
-    totalBalance: Double,
-    monthlyIncome: Double,
-    monthlyExpense: Double,
-    currencyCode: String
-) {
-    val financeColors = LocalFinanceColors.current
-    val shape = RoundedCornerShape(24.dp)
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = shape,
-        border = BorderStroke(1.dp, financeColors.cardBorder),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Image(
-                painter = painterResource(id = R.drawable.img_hero_mesh_1796310312696),
-                contentDescription = stringResource(R.string.cd_hero_background),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize()
-            )
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xCC091018),
-                                Color(0xE60B131E)
-                            )
-                        )
-                    )
-            )
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(R.string.label_total_balance),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = financeColors.heroTextSecondary
-                    )
-                    Text(
-                        text = FinanceFormatters.formatMoney(totalBalance, currencyCode),
-                        style = MaterialTheme.typography.displaySmall,
-                        color = financeColors.heroTextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    HeroMetricPill(
-                        label = stringResource(R.string.label_income_this_month),
-                        amount = FinanceFormatters.formatMoney(monthlyIncome, currencyCode),
-                        accentColor = financeColors.income,
-                        icon = Icons.Rounded.ArrowDownward,
-                        modifier = Modifier.weight(1f)
-                    )
-                    HeroMetricPill(
-                        label = stringResource(R.string.label_expenses_this_month),
-                        amount = FinanceFormatters.formatMoney(monthlyExpense, currencyCode),
-                        accentColor = financeColors.expense,
-                        icon = Icons.Rounded.ArrowUpward,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HeroMetricPill(
-    label: String,
-    amount: String,
-    accentColor: Color,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        color = Color(0x88131D2A),
-        border = BorderStroke(1.dp, Color(0x33FFFFFF))
-    ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(accentColor.copy(alpha = 0.18f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFFCBD5E1)
-                )
-                Text(
-                    text = amount,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = accentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
         }
     }
@@ -517,7 +390,7 @@ private fun DashboardBudgetProgressCard(
                         .height(9.dp)
                         .clip(RoundedCornerShape(6.dp)),
                     color = barColor,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     strokeCap = StrokeCap.Round
                 )
             }
@@ -554,7 +427,7 @@ private fun DashboardBudgetProgressCard(
                                     .height(6.dp)
                                     .clip(RoundedCornerShape(4.dp)),
                                 color = catBarColor,
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                 strokeCap = StrokeCap.Round
                             )
                         }
@@ -581,7 +454,8 @@ private fun DashboardScreenDarkPreview() {
                 overallBudgetLimit = 5500.0,
                 overallBudgetSpent = 2420.0,
                 categories = SamplePreviewData.categories,
-                hasAnyTransactions = true
+                hasAnyTransactions = true,
+                pendingSmsCount = 0
             ),
             onPreviousMonth = {},
             onNextMonth = {},

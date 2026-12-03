@@ -4,22 +4,22 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-// Dark theme obsidian fintech palette
-val ObsidianBackground = Color(0xFF0A0F14)
-val ObsidianSurface = Color(0xFF111821)
-val ObsidianSurfaceElevated = Color(0xFF18222F)
-val ObsidianSurfaceHighest = Color(0xFF212E3E)
-val ObsidianBorder = Color(0xFF243242)
-val ObsidianOnBackground = Color(0xFFF1F5F9)
-val ObsidianOnSurfaceVariant = Color(0xFF94A3B8)
+// RichPath Futuristic Dark Finance Palette
+val RichPathBackground = Color(0xFF000000)
+val RichPathSurface = Color(0xFF080808)
+val RichPathCardPrimary = Color(0xFF141414)
+val RichPathCardElevated = Color(0xFF171717)
+val RichPathCardHighest = Color(0xFF202022)
+val RichPathBorder = Color(0xFF262629)
+val RichPathTextPrimary = Color(0xFFF2F2F2)
+val RichPathTextSecondary = Color(0xFF8E8E93)
 
-val AccentTealDark = Color(0xFF2DD4BF)
-val AccentTealContainerDark = Color(0xFF0D3B38)
-val AccentOnTealDark = Color(0xFF042F2E)
-val AccentSecondaryDark = Color(0xFF38BDF8)
-val AccentSecondaryContainerDark = Color(0xFF0C2D48)
+val RichPathOrangePrimary = Color(0xFFFF6B00)
+val RichPathOrangeSecondary = Color(0xFFFF922E)
+val RichPathOrangeContainerDark = Color(0xFF2B1404)
+val RichPathOnOrange = Color(0xFF080808)
 
-// Light theme alabaster palette
+// Light Theme Palette (preserved for Light Mode option)
 val AlabasterBackground = Color(0xFFF4F7FA)
 val AlabasterSurface = Color(0xFFFFFFFF)
 val AlabasterSurfaceElevated = Color(0xFFEEF3F8)
@@ -35,12 +35,12 @@ val AccentSecondaryLight = Color(0xFF0284C7)
 val AccentSecondaryContainerLight = Color(0xFFE0F2FE)
 
 // Semantic Finance Colors (Green = Income, Red = Expense, Amber = Warning)
-val IncomeGreenDark = Color(0xFF22C55E)
-val IncomeGreenContainerDark = Color(0xFF0F2E1E)
-val ExpenseRedDark = Color(0xFFF43F5E)
-val ExpenseRedContainerDark = Color(0xFF35141E)
-val WarningAmberDark = Color(0xFFF59E0B)
-val WarningAmberContainerDark = Color(0xFF34240B)
+val IncomeGreenDark = Color(0xFF55D69A)
+val IncomeGreenContainerDark = Color(0xFF0C261A)
+val ExpenseRedDark = Color(0xFFFF4D5E)
+val ExpenseRedContainerDark = Color(0xFF2E0E13)
+val WarningAmberDark = Color(0xFFFF922E)
+val WarningAmberContainerDark = Color(0xFF2B1805)
 
 val IncomeGreenLight = Color(0xFF16A34A)
 val IncomeGreenContainerLight = Color(0xFFDCFCE7)
@@ -51,39 +51,57 @@ val WarningAmberContainerLight = Color(0xFFFEF3C7)
 
 @Immutable
 data class FinanceColors(
+    val isDark: Boolean,
     val income: Color,
     val incomeContainer: Color,
     val expense: Color,
     val expenseContainer: Color,
     val warning: Color,
     val warningContainer: Color,
+    val cardSurface: Color,
+    val cardSurfaceElevated: Color,
     val cardBorder: Color,
+    val neonBorder: Color,
+    val neonGlow: Color,
+    val secondaryOrange: Color,
     val chartGrid: Color,
     val heroTextPrimary: Color,
     val heroTextSecondary: Color
 )
 
 val DarkFinanceColors = FinanceColors(
+    isDark = true,
     income = IncomeGreenDark,
     incomeContainer = IncomeGreenContainerDark,
     expense = ExpenseRedDark,
     expenseContainer = ExpenseRedContainerDark,
     warning = WarningAmberDark,
     warningContainer = WarningAmberContainerDark,
-    cardBorder = ObsidianBorder,
-    chartGrid = Color(0xFF1E293B),
-    heroTextPrimary = Color(0xFFF8FAFC),
-    heroTextSecondary = Color(0xFFCBD5E1)
+    cardSurface = RichPathCardPrimary,
+    cardSurfaceElevated = RichPathCardElevated,
+    cardBorder = RichPathBorder,
+    neonBorder = RichPathOrangePrimary.copy(alpha = 0.34f),
+    neonGlow = RichPathOrangePrimary.copy(alpha = 0.16f),
+    secondaryOrange = RichPathOrangeSecondary,
+    chartGrid = Color(0xFF232327),
+    heroTextPrimary = RichPathTextPrimary,
+    heroTextSecondary = RichPathTextSecondary
 )
 
 val LightFinanceColors = FinanceColors(
+    isDark = false,
     income = IncomeGreenLight,
     incomeContainer = IncomeGreenContainerLight,
     expense = ExpenseRedLight,
     expenseContainer = ExpenseRedContainerLight,
     warning = WarningAmberLight,
     warningContainer = WarningAmberContainerLight,
+    cardSurface = AlabasterSurface,
+    cardSurfaceElevated = AlabasterSurfaceElevated,
     cardBorder = AlabasterBorder,
+    neonBorder = AlabasterBorder,
+    neonGlow = AccentTealLight.copy(alpha = 0.08f),
+    secondaryOrange = AccentSecondaryLight,
     chartGrid = Color(0xFFE2E8F0),
     heroTextPrimary = Color(0xFFF8FAFC),
     heroTextSecondary = Color(0xFFCBD5E1)
