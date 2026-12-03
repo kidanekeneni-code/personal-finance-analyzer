@@ -1,0 +1,6 @@
+{
+  "name": "Personal Finance Analyzer",
+  "description": "Offline-first personal finance tracker in ETB with budgets, categories, transactions, and spending analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

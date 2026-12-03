@@ -1,0 +1,30 @@
+<resources>
+    <string name="app_name">Personal Finance Analyzer</string>
+    <string name="app_tagline">Understand your money. Control your spending.</string>
+    <string name="nav_dashboard">Home</string>
+    <string name="nav_transactions">Ledger</string>
+    <string name="nav_analytics">Stats</string>
+    <string name="nav_budgets">Budgets</string>
+    <string name="nav_categories">Categories</string>
+    <string name="nav_settings">Settings</string>
+    <string name="label_total_balance">Total Balance</string>
+    <string name="label_income_this_month">Income</string>
+    <string name="label_expenses_this_month">Expenses</string>
+    <string name="label_recent_transactions">Recent Transactions</string>
+    <string name="label_see_all">See all</string>
+    <string name="label_budget_progress">Monthly Budget</string>
+    <string name="label_monthly_chart">Monthly Cashflow</string>
+    <string name="action_add_transaction">Add Transaction</string>
+    <string name="action_load_demo">Load Student Demo</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_edit">Edit</string>
+    <string name="cd_quick_add">Add new transaction</string>
+    <string name="cd_prev_month">Previous month</string>
+    <string name="cd_next_month">Next month</string>
+    <string name="cd_search">Search transactions</string>
+    <string name="cd_clear_search">Clear search</string>
+    <string name="cd_hero_background">Hero balance card background art</string>
+    <string name="cd_app_logo">Personal Finance Analyzer emblem</string>
+</resources>
