@@ -2,6 +2,7 @@ package com.keneni.finance.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,13 +43,16 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -275,6 +279,32 @@ fun GlowingHeroBalanceCard(
                 .fillMaxWidth()
                 .background(heroBgBrush)
         ) {
+            // Home hero background image with dark overlay/scrim for RichPath cyber aesthetic and sharp text contrast
+            Image(
+                painter = painterResource(R.drawable.home_hero),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.BottomEnd,
+                modifier = Modifier
+                    .matchParentSize()
+                    .alpha(if (financeColors.isDark) 0.35f else 0.20f)
+            )
+
+            // Dark overlay scrim ensuring greeting/balance/income/expenses text remains 100% crisp and readable
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                Color(0xF5080808),
+                                Color(0xE60D0D0D),
+                                Color(0xD0141414)
+                            )
+                        )
+                    )
+            )
+
             // Subtle orange orbit + particle accent strictly in the top-right corner
             Canvas(modifier = Modifier.matchParentSize()) {
                 val center = Offset(size.width * 0.88f, size.height * 0.20f)

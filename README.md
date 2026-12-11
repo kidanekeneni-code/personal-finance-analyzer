@@ -1,0 +1,172 @@
+# Personal Finance Analyzer (v1.0.0)
+
+> **Understand your money. Control your spending.**  
+> A lightweight, offline-first personal finance tracker built specifically for Ethiopian Birr (ETB) with Jetpack Compose, Material 3, and the RichPath (Deep Black & Neon Orange) design system.
+
+---
+
+## Overview
+
+Personal Finance Analyzer is designed to deliver crystal-clear visibility into your personal cashflow without complexity, account logins, subscriptions, or cloud tracking. All financial records and settings reside exclusively on your physical device.
+
+- **Application ID**: `com.keneni.finance`
+- **Version**: `1.0.0` (versionCode `1`)
+- **Target OS**: Android 8.0+ (API level 26+)
+- **Primary Currency**: Ethiopian Birr (ETB)
+- **Demo Asset**: [`docs/demo/intro-video.mp4`](docs/demo/intro-video.mp4) *(Demo animation preview; trim to 4–5s if converting to GIF)*
+
+---
+
+## Key Features
+
+### 1. Three Essential Navigation Tabs
+- **Home**: Clean financial dashboard featuring your current Available Balance with high-contrast scrim, this month's Income & Expense metrics, an instant-action floating Add button (`+`), your latest 3 transactions, and an unobtrusive Settings gear.
+- **Activity**: A single chronological list of all approved income and expenses. Each row clearly indicates the date, amount in ETB, category badge, direction (positive orange vs. neutral expense), and source (`Manual` or `SMS`). Tapping any row opens transaction details with a single Edit button.
+- **Statistics**: Exactly two focused charts with a 3-way period selector (`Month`, `3 months`, `Year`):
+  1. **Monthly Cashflow Bar Chart**: Compares total income vs expenses per month. Tap any bar group to view exact numeric totals.
+  2. **Spending by Category Donut Chart**: Visualizes expense allocation across built-in categories. Tap any segment or legend row to inspect the transactions in that category.
+
+### 2. Streamlined Transaction Entry & Editing
+- **One Reusable Bottom Sheet**: Used for both adding and editing transactions.
+- **Form Fields Only**: Type toggle (Income / Expense), numeric Amount, Category selector, Date picker (defaults to Today), and an optional Note.
+- **Strictly Built-in Categories**:
+  - *Income*: Salary, Business, Gift, Other income.
+  - *Expense*: Food, Transport, Shopping, Bills, Other.
+- **Inline Validation**: Rejects zero, negative, non-numeric amounts, or missing categories before writing to Room.
+
+### 3. Local SMS Pending Review Flow
+- **Opt-in Detection**: Turned **OFF** by default. Only activates if the user explicitly turns it on in Settings.
+- **Incoming Money Alerts Only**: Supports allowlisted senders: **Telebirr** (`127`), **Commercial Bank of Ethiopia** (`CBE`), **Awash Bank** (`AwashBank`), and **Bank of Abyssinia** (`BOA`).
+- **Strict Deduplication & Safety**: Outgoing debits, airtime/recharges, reversals, failures, promo messages, and OTP codes are strictly ignored. Duplicate alerts are blocked by reference ID or daily cryptographic hash.
+- **Separate Pending Store**: Incoming SMS alerts are placed in a quarantined pending list (`isApproved = false`) and **never** alter your balance, statistics, or activity until you review them.
+- **3 Simple Actions per Item**:
+  - **Approve**: Converts to an approved transaction (`source = SMS`) and updates totals.
+  - **Reject**: Permanently removes the alert and records its deduplication key so it never reappears.
+  - **Edit**: Pre-fills the transaction sheet so you can adjust the category, amount, or note before approving.
+
+### 4. Settings & Offline Data Portability
+- **CSV Export**: Exports all approved transactions into standard format (`date,type,amount,category,description,source`) via the Android Storage Access Framework (SAF) file picker.
+- **JSON Backup & Restore**: Exports full database state (transactions, categories, settings) to a JSON file. Restore includes schema validation and a confirmation warning before replacing local data.
+- **Privacy & Permissions Explanations**: Plain-language explanations of offline data storage and optional SMS permissions.
+
+---
+
+## Simple User Guide
+
+1. **First Launch**:
+   - On opening the app for the first time, you are greeted with a welcome screen. Tap **Get Started** to enter Home. This flag is saved in local DataStore and will never appear again.
+2. **Add a Transaction**:
+   - On **Home**, tap the orange floating action button (`+`).
+   - Select **Income** or **Expense**, enter the amount in ETB, select a built-in category, verify the date, and tap **Save**.
+   - Your Available Balance, monthly totals, and latest transactions update immediately.
+3. **Review an Incoming SMS Alert**:
+   - When SMS detection is enabled in Settings and an incoming credit arrives from Telebirr, CBE, Awash, or BOA, a **Pending Review** banner appears on Home.
+   - Tap the banner or switch to **Activity**.
+   - Under the Pending section at the top, review the sender, amount, and reference. Tap **Approve** to accept, **Reject** to dismiss, or **Edit** to change the category before saving.
+4. **Inspect Analytics**:
+   - Navigate to **Statistics**.
+   - Switch periods using the `Month`, `3 months`, or `Year` selector.
+   - Tap any bar group to see exact income and expense amounts, or tap a category slice in the donut chart to highlight that category's spending.
+5. **Backup Your Data**:
+   - On **Home**, tap the gear icon in the top right to open **Settings**.
+   - Under **Data Management**, tap **Export CSV** to save a spreadsheet file, or tap **Backup (JSON)** to create a complete restoration archive.
+
+---
+
+## Privacy & Offline Architecture
+
+- **Zero Network Permissions**: The `AndroidManifest.xml` contains **no `android.permission.INTERNET`** declaration. The Android operating system sandbox strictly prevents this application from making any network calls.
+- **100% Device-Local Storage**: All data is managed using an embedded SQLite database through Android Jetpack Room and Android Jetpack DataStore.
+- **No Cloud or AI Telemetry**: No third-party analytics SDKs, advertising trackers, or external LLM/AI APIs are bundled. SMS parsing occurs entirely via regular expressions and local string matching on your device.
+
+---
+
+## Permissions & SMS Availability
+
+| Permission | Protection Level | Purpose |
+|---|---|---|
+| `RECEIVE_SMS` | Runtime / Restricted | Optional. Used solely to detect incoming credit alerts from allowlisted Ethiopian financial institutions when SMS Detection is switched **ON** in Settings. |
+
+### Distribution Policy Note
+As documented in [`docs/SMS_POLICY.md`](docs/SMS_POLICY.md):
+- This application is distributed as a **direct APK** (sideloaded / internal distribution).
+- On Google Play, `RECEIVE_SMS` is classified as a Restricted Permission requiring approval as a default SMS handler. Because this app is an offline finance tracker and not a default SMS client, direct APK installation is the intended distribution method.
+- Manual transaction entry is always available and fully functional even when SMS permissions are permanently denied or unavailable on non-telephony devices.
+
+---
+
+## Installation Guide
+
+### Minimum Requirements
+- **Operating System**: Android 8.0 (Oreo / API level 26) or newer.
+- **Architecture**: `arm64-v8a`, `armeabi-v7a`, `x86_64`.
+
+### Installing from AI Studio
+1. Open the project in the **Google AI Studio** workspace.
+2. Click the **Install** / **Run** action in the Streaming Emulator bar to install the debug build directly to the live browser emulator.
+3. Alternatively, export the project as an APK via the project settings menu.
+
+### Sideloading the Debug APK
+1. Download `app-debug.apk` to your Android device.
+2. In your device settings, enable **Install unknown apps** for your browser or file manager (under *Settings > Apps > Special app access > Install unknown apps*).
+3. Open the downloaded `.apk` file and tap **Install**.
+
+---
+
+## Building from Source
+
+### Prerequisites
+- **JDK**: Java Development Kit 17 or newer.
+- **Android SDK**: API 36 (Build Tools 36.0.0).
+- **Gradle**: Uses the Gradle Wrapper included in the repository.
+
+### Commands
+
+To run all 26 unit tests:
+```bash
+./gradlew :app:testDebugUnitTest
+```
+
+To compile and assemble the debug APK:
+```bash
+./gradlew :app:assembleDebug
+```
+The resulting package will be output to:
+`app/build/outputs/apk/debug/app-debug.apk`
+
+---
+
+## Release Signing Instructions (For Keneni)
+
+> [!CAUTION]
+> **DO NOT COMMIT KEYSTORES OR PASSWORDS TO GIT.**  
+> The repository's `.gitignore` explicitly excludes `*.keystore`, `*.jks`, and `local.properties`. Keep your signing key strictly on your private local workstation.
+
+The debug APK assembled by AI Studio is signed with a generic development key suitable for testing. To produce a production-ready signed release APK or Android App Bundle (AAB):
+
+1. **Generate your private release keystore** (run locally on your workstation):
+   ```bash
+   keytool -genkey -v -keystore my-release-key.jks -keyalg RSA -keysize 2048 -validity 10000 -alias personal-finance-key
+   ```
+2. **Configure your environment variables**:
+   ```bash
+   export KEYSTORE_PATH="/path/to/my-release-key.jks"
+   export STORE_PASSWORD="your_store_password"
+   export KEY_PASSWORD="your_key_password"
+   ```
+3. **Assemble the signed release package**:
+   ```bash
+   ./gradlew :app:assembleRelease
+   ```
+   Or for an Android App Bundle:
+   ```bash
+   ./gradlew :app:bundleRelease
+   ```
+4. Keep `my-release-key.jks` securely backed up in an encrypted vault.
+
+---
+
+## License
+
+Personal Finance Analyzer is provided for personal and educational use.
+Developed with Google AI Studio.

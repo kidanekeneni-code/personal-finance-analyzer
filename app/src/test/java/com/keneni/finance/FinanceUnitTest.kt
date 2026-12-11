@@ -15,6 +15,7 @@ import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.util.TransactionValidator
 import com.keneni.finance.ui.viewmodel.AnalyticsViewModel
 import com.keneni.finance.ui.viewmodel.DashboardUiState
+import com.keneni.finance.ui.viewmodel.DashboardViewModel
 import com.keneni.finance.ui.viewmodel.SettingsUiState
 import com.keneni.finance.ui.viewmodel.StatisticsPeriod
 import com.keneni.finance.ui.viewmodel.TransactionsViewModel
@@ -324,6 +325,30 @@ class FinanceUnitTest {
             assertFalse(afterTurnOff.smsDetectionEnabled)
             assertEquals("ETB", afterTurnOff.currencyCode)
             assertTrue(afterTurnOff.isDarkTheme)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun onboardingSeenFlagDefaultsFalseAndPersistsInDataStore() = runTest {
+        assertFalse(UserPreferences().hasCompletedOnboarding)
+        assertFalse(SettingsUiState().hasCompletedOnboarding)
+
+        val tempDir = Files.createTempDirectory("finance_onboarding_test").toFile()
+        val prefsFile = File(tempDir, "test_onboarding_prefs.preferences_pb")
+        try {
+            val dataStore = PreferenceDataStoreFactory.create(
+                scope = backgroundScope,
+                produceFile = { prefsFile }
+            )
+            val repo = UserPreferencesRepository(dataStore)
+
+            val initial = repo.userPreferences.first()
+            assertFalse(initial.hasCompletedOnboarding)
+
+            repo.setOnboardingCompleted(true)
+            assertTrue(repo.userPreferences.first().hasCompletedOnboarding)
         } finally {
             tempDir.deleteRecursively()
         }
@@ -922,6 +947,393 @@ class FinanceUnitTest {
 
         fun getPendingList(): List<PendingSmsEntity> = pendingItems.toList()
         fun getApprovedTransactions(): List<TransactionEntity> = approvedTransactions.toList()
+    }
+
+    @Test
+    fun totalsArithmeticScenarioMatchesPhaseTwelveSpecificationExactly() {
+        val currentMonth = YearMonth.now()
+        val currentEpoch = currentMonth.atDay(10).atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+        val categories = DefaultCategories.allDefaults.mapIndexed { idx, cat -> cat.copy(id = idx + 1L) }
+        val salaryCat = categories.first { it.name == "Salary" }
+        val foodCat = categories.first { it.name == "Food" }
+        val businessCat = categories.first { it.name == "Business" }
+        val transportCat = categories.first { it.name == "Transport" }
+
+        val store = TestPendingSmsReviewStore()
+
+        // 0. Start at 0:
+        val state0 = DashboardViewModel.computeDashboard(
+            month = currentMonth,
+            currencyCode = "ETB",
+            rawAllTxs = emptyList<TransactionWithCategory>(),
+            pendingCount = store.getPendingList().size,
+            allCats = categories
+        )
+        assertEquals(0.0, state0.totalBalance, 0.001)
+        assertEquals(0.0, state0.incomeThisMonth, 0.001)
+        assertEquals(0.0, state0.expensesThisMonth, 0.001)
+        assertEquals(0, state0.pendingSmsCount)
+
+        // 1. +5000 income, -1200 expense, +2000 income, -300 expense
+        val tx1Income5000 = TransactionEntity(
+            id = 1L,
+            title = "Salary",
+            amount = 5000.0,
+            type = TransactionType.INCOME,
+            categoryId = salaryCat.id,
+            dateEpochMillis = currentEpoch,
+            source = TransactionSource.MANUAL,
+            isApproved = true
+        )
+        val tx2Expense1200 = TransactionEntity(
+            id = 2L,
+            title = "Food",
+            amount = 1200.0,
+            type = TransactionType.EXPENSE,
+            categoryId = foodCat.id,
+            dateEpochMillis = currentEpoch,
+            source = TransactionSource.MANUAL,
+            isApproved = true
+        )
+        val tx3Income2000 = TransactionEntity(
+            id = 3L,
+            title = "Business",
+            amount = 2000.0,
+            type = TransactionType.INCOME,
+            categoryId = businessCat.id,
+            dateEpochMillis = currentEpoch,
+            source = TransactionSource.MANUAL,
+            isApproved = true
+        )
+        val tx4Expense300 = TransactionEntity(
+            id = 4L,
+            title = "Transport",
+            amount = 300.0,
+            type = TransactionType.EXPENSE,
+            categoryId = transportCat.id,
+            dateEpochMillis = currentEpoch,
+            source = TransactionSource.MANUAL,
+            isApproved = true
+        )
+
+        val activeTransactions = mutableListOf(tx1Income5000, tx2Expense1200, tx3Income2000, tx4Expense300)
+        fun currentRawItems(): List<TransactionWithCategory> =
+            activeTransactions.map { tx ->
+                TransactionWithCategory(
+                    transaction = tx,
+                    category = categories.firstOrNull { it.id == tx.categoryId }
+                )
+            }
+
+        val state1 = DashboardViewModel.computeDashboard(
+            month = currentMonth,
+            currencyCode = "ETB",
+            rawAllTxs = currentRawItems(),
+            pendingCount = store.getPendingList().size,
+            allCats = categories
+        )
+        // => balance 5500 (income 7000, expenses 1500)
+        assertEquals(7000.0, state1.incomeThisMonth, 0.001)
+        assertEquals(1500.0, state1.expensesThisMonth, 0.001)
+        assertEquals(5500.0, state1.totalBalance, 0.001)
+        assertEquals(0, state1.pendingSmsCount)
+
+        // 2. Pending SMS +500 rejected => still 5500
+        val pendingSms1 = ParsedSmsIncome(
+            sender = SmsBankSender.TELEBIRR,
+            rawSender = "127",
+            amount = 500.0,
+            dateEpochMillis = currentEpoch,
+            referenceId = "TB991122",
+            dedupeKey = "REF:TELEBIRR:TB991122",
+            bodyPreview = "Received ETB 500"
+        )
+        assertTrue(store.record(pendingSms1))
+        val pendingItem1 = store.getPendingList().first()
+        assertEquals(1, store.getPendingList().size)
+
+        // While pending, balance remains 5500
+        val statePending = DashboardViewModel.computeDashboard(
+            month = currentMonth,
+            currencyCode = "ETB",
+            rawAllTxs = currentRawItems(),
+            pendingCount = store.getPendingList().size,
+            allCats = categories
+        )
+        assertEquals(5500.0, statePending.totalBalance, 0.001)
+        assertEquals(1, statePending.pendingSmsCount)
+
+        // Reject pending SMS
+        assertTrue(store.reject(pendingItem1.id))
+        assertEquals(0, store.getPendingList().size)
+
+        val stateAfterReject = DashboardViewModel.computeDashboard(
+            month = currentMonth,
+            currencyCode = "ETB",
+            rawAllTxs = currentRawItems(),
+            pendingCount = store.getPendingList().size,
+            allCats = categories
+        )
+        assertEquals(7000.0, stateAfterReject.incomeThisMonth, 0.001)
+        assertEquals(1500.0, stateAfterReject.expensesThisMonth, 0.001)
+        assertEquals(5500.0, stateAfterReject.totalBalance, 0.001)
+        assertEquals(0, stateAfterReject.pendingSmsCount)
+
+        // 3. Pending SMS +500 approved => 6000
+        val pendingSms2 = ParsedSmsIncome(
+            sender = SmsBankSender.CBE,
+            rawSender = "CBE",
+            amount = 500.0,
+            dateEpochMillis = currentEpoch,
+            referenceId = "FT445566",
+            dedupeKey = "REF:CBE:FT445566",
+            bodyPreview = "Credited ETB 500"
+        )
+        assertTrue(store.record(pendingSms2))
+        val pendingItem2 = store.getPendingList().first()
+        assertEquals(1, store.getPendingList().size)
+
+        assertTrue(store.approve(pendingItem2.id, salaryCat.id, salaryCat.name))
+        assertEquals(0, store.getPendingList().size)
+
+        val approvedSmsTx = store.getApprovedTransactions().first()
+        assertEquals(500.0, approvedSmsTx.amount, 0.001)
+        assertEquals(TransactionSource.SMS, approvedSmsTx.source)
+        assertTrue(approvedSmsTx.isApproved)
+
+        activeTransactions.add(approvedSmsTx)
+
+        val stateAfterApprove = DashboardViewModel.computeDashboard(
+            month = currentMonth,
+            currencyCode = "ETB",
+            rawAllTxs = currentRawItems(),
+            pendingCount = store.getPendingList().size,
+            allCats = categories
+        )
+        assertEquals(7500.0, stateAfterApprove.incomeThisMonth, 0.001)
+        assertEquals(1500.0, stateAfterApprove.expensesThisMonth, 0.001)
+        assertEquals(6000.0, stateAfterApprove.totalBalance, 0.001)
+        assertEquals(0, stateAfterApprove.pendingSmsCount)
+
+        // 4. Delete the 300 expense => 6300
+        activeTransactions.remove(tx4Expense300)
+
+        val stateAfterDelete = DashboardViewModel.computeDashboard(
+            month = currentMonth,
+            currencyCode = "ETB",
+            rawAllTxs = currentRawItems(),
+            pendingCount = store.getPendingList().size,
+            allCats = categories
+        )
+        assertEquals(7500.0, stateAfterDelete.incomeThisMonth, 0.001)
+        assertEquals(1200.0, stateAfterDelete.expensesThisMonth, 0.001)
+        assertEquals(6300.0, stateAfterDelete.totalBalance, 0.001)
+        assertEquals(0, stateAfterDelete.pendingSmsCount)
+    }
+
+    @Test
+    fun addEditDeleteFlowUpdatesTotalsLatestActivityAndStatistics() {
+        val currentMonth = YearMonth.now()
+        val currentEpoch = currentMonth.atDay(15).atTime(10, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+        val categories = DefaultCategories.allDefaults.mapIndexed { idx, cat -> cat.copy(id = idx + 1L) }
+        val foodCat = categories.first { it.name == "Food" }
+        val salaryCat = categories.first { it.name == "Salary" }
+
+        // 1. Validation guards:
+        val invalidEmpty = TransactionValidator.validate("", foodCat, currentEpoch)
+        assertFalse(invalidEmpty.isValid)
+        assertNotNull(invalidEmpty.amountError)
+
+        val invalidZero = TransactionValidator.validate("0", foodCat, currentEpoch)
+        assertFalse(invalidZero.isValid)
+
+        val invalidNegative = TransactionValidator.validate("-50", foodCat, currentEpoch)
+        assertFalse(invalidNegative.isValid)
+
+        val invalidMissingCategory = TransactionValidator.validate("100", null, currentEpoch)
+        assertFalse(invalidMissingCategory.isValid)
+
+        val validResult = TransactionValidator.validate("1200.00", foodCat, currentEpoch)
+        assertTrue(validResult.isValid)
+        assertEquals(1200.0, validResult.amount!!, 0.001)
+
+        // 2. Add flow:
+        var txList = mutableListOf(
+            TransactionWithCategory(
+                transaction = TransactionEntity(
+                    id = 10L,
+                    title = "Salary",
+                    amount = 5000.0,
+                    type = TransactionType.INCOME,
+                    categoryId = salaryCat.id,
+                    dateEpochMillis = currentEpoch,
+                    source = TransactionSource.MANUAL,
+                    isApproved = true
+                ),
+                category = salaryCat
+            ),
+            TransactionWithCategory(
+                transaction = TransactionEntity(
+                    id = 11L,
+                    title = "Food",
+                    amount = 1200.0,
+                    type = TransactionType.EXPENSE,
+                    categoryId = foodCat.id,
+                    dateEpochMillis = currentEpoch,
+                    source = TransactionSource.MANUAL,
+                    isApproved = true
+                ),
+                category = foodCat
+            )
+        )
+
+        var dash = DashboardViewModel.computeDashboard(
+            month = currentMonth,
+            currencyCode = "ETB",
+            rawAllTxs = txList,
+            pendingCount = 0,
+            allCats = categories
+        )
+        var act = TransactionsViewModel.filterApprovedChronological(txList)
+        var stats = AnalyticsViewModel.computeStatistics(StatisticsPeriod.MONTH, currentMonth, "ETB", txList, categories)
+
+        assertEquals(3800.0, dash.totalBalance, 0.001)
+        assertEquals(2, dash.recentTransactions.size)
+        assertEquals(2, act.size)
+        assertEquals(1200.0, stats.periodExpense, 0.001)
+        assertEquals(1, stats.expenseCategorySlices.size)
+
+        // 3. Edit flow (edit Food expense from 1200 to 1500):
+        txList = txList.map { item ->
+            if (item.transaction.id == 11L) {
+                item.copy(transaction = item.transaction.copy(amount = 1500.0))
+            } else {
+                item
+            }
+        }.toMutableList()
+
+        dash = DashboardViewModel.computeDashboard(
+            month = currentMonth,
+            currencyCode = "ETB",
+            rawAllTxs = txList,
+            pendingCount = 0,
+            allCats = categories
+        )
+        stats = AnalyticsViewModel.computeStatistics(StatisticsPeriod.MONTH, currentMonth, "ETB", txList, categories)
+
+        assertEquals(3500.0, dash.totalBalance, 0.001) // 5000 - 1500 = 3500
+        assertEquals(1500.0, dash.expensesThisMonth, 0.001)
+        assertEquals(1500.0, stats.periodExpense, 0.001)
+        assertEquals(1500.0, stats.expenseCategorySlices.first().amount, 0.001)
+
+        // 4. Delete flow (delete Food expense):
+        txList.removeIf { it.transaction.id == 11L }
+
+        dash = DashboardViewModel.computeDashboard(
+            month = currentMonth,
+            currencyCode = "ETB",
+            rawAllTxs = txList,
+            pendingCount = 0,
+            allCats = categories
+        )
+        act = TransactionsViewModel.filterApprovedChronological(txList)
+        stats = AnalyticsViewModel.computeStatistics(StatisticsPeriod.MONTH, currentMonth, "ETB", txList, categories)
+
+        assertEquals(5000.0, dash.totalBalance, 0.001)
+        assertEquals(0.0, dash.expensesThisMonth, 0.001)
+        assertEquals(1, dash.recentTransactions.size)
+        assertEquals(1, act.size)
+        assertEquals(0.0, stats.periodExpense, 0.001)
+        assertTrue(stats.expenseCategorySlices.isEmpty())
+    }
+
+    @Test
+    fun statisticsPeriodFilteringBoundariesAndCategoryDonutSumsMatch() {
+        val nowMonth = YearMonth.now()
+        val categories = DefaultCategories.allDefaults.mapIndexed { idx, cat -> cat.copy(id = idx + 1L) }
+        val foodCat = categories.first { it.name == "Food" }
+        val billsCat = categories.first { it.name == "Bills" }
+        val salaryCat = categories.first { it.name == "Salary" }
+
+        val epochNow = nowMonth.atDay(10).atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+        val epoch2MonthsAgo = nowMonth.minusMonths(2).atDay(10).atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+        val epoch5MonthsAgo = nowMonth.minusMonths(5).atDay(10).atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+        val epoch14MonthsAgo = nowMonth.minusMonths(14).atDay(10).atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+
+        val txs = listOf(
+            // Current month: 5000 income, 1000 food
+            TransactionWithCategory(
+                transaction = TransactionEntity(id = 1L, title = "Salary", amount = 5000.0, type = TransactionType.INCOME, categoryId = salaryCat.id, dateEpochMillis = epochNow, source = TransactionSource.MANUAL, isApproved = true),
+                category = salaryCat
+            ),
+            TransactionWithCategory(
+                transaction = TransactionEntity(id = 2L, title = "Food", amount = 1000.0, type = TransactionType.EXPENSE, categoryId = foodCat.id, dateEpochMillis = epochNow, source = TransactionSource.MANUAL, isApproved = true),
+                category = foodCat
+            ),
+            // 2 months ago: 600 bills
+            TransactionWithCategory(
+                transaction = TransactionEntity(id = 3L, title = "Bills", amount = 600.0, type = TransactionType.EXPENSE, categoryId = billsCat.id, dateEpochMillis = epoch2MonthsAgo, source = TransactionSource.MANUAL, isApproved = true),
+                category = billsCat
+            ),
+            // 5 months ago: 800 food
+            TransactionWithCategory(
+                transaction = TransactionEntity(id = 4L, title = "Food", amount = 800.0, type = TransactionType.EXPENSE, categoryId = foodCat.id, dateEpochMillis = epoch5MonthsAgo, source = TransactionSource.MANUAL, isApproved = true),
+                category = foodCat
+            ),
+            // 14 months ago: 300 bills (outside 1 year)
+            TransactionWithCategory(
+                transaction = TransactionEntity(id = 5L, title = "Bills", amount = 300.0, type = TransactionType.EXPENSE, categoryId = billsCat.id, dateEpochMillis = epoch14MonthsAgo, source = TransactionSource.MANUAL, isApproved = true),
+                category = billsCat
+            ),
+            // Pending SMS in current month: 9999 (must be excluded from everything!)
+            TransactionWithCategory(
+                transaction = TransactionEntity(id = 6L, title = "Pending", amount = 9999.0, type = TransactionType.INCOME, categoryId = salaryCat.id, dateEpochMillis = epochNow, source = TransactionSource.SMS, isApproved = false),
+                category = salaryCat
+            )
+        )
+
+        // 1. Month period
+        val monthStats = AnalyticsViewModel.computeStatistics(StatisticsPeriod.MONTH, nowMonth, "ETB", txs, categories)
+        assertEquals(5000.0, monthStats.periodIncome, 0.001)
+        assertEquals(1000.0, monthStats.periodExpense, 0.001)
+        assertEquals(1, monthStats.barPoints.size)
+        assertEquals(1, monthStats.expenseCategorySlices.size)
+        assertEquals(1000.0, monthStats.expenseCategorySlices.sumOf { it.amount }, 0.001)
+        assertEquals(100f, monthStats.expenseCategorySlices.first().percentage, 0.01f)
+
+        // 2. 3 Months period
+        val threeMonthStats = AnalyticsViewModel.computeStatistics(StatisticsPeriod.THREE_MONTHS, nowMonth, "ETB", txs, categories)
+        assertEquals(5000.0, threeMonthStats.periodIncome, 0.001)
+        assertEquals(1600.0, threeMonthStats.periodExpense, 0.001) // 1000 + 600
+        assertEquals(3, threeMonthStats.barPoints.size)
+        assertEquals(2, threeMonthStats.expenseCategorySlices.size)
+        assertEquals(1600.0, threeMonthStats.expenseCategorySlices.sumOf { it.amount }, 0.001)
+
+        // 3. Year period
+        val yearStats = AnalyticsViewModel.computeStatistics(StatisticsPeriod.YEAR, nowMonth, "ETB", txs, categories)
+        assertEquals(5000.0, yearStats.periodIncome, 0.001)
+        assertEquals(2400.0, yearStats.periodExpense, 0.001) // 1000 + 600 + 800 (14 months ago excluded)
+        assertEquals(12, yearStats.barPoints.size)
+        assertEquals(2400.0, yearStats.expenseCategorySlices.sumOf { it.amount }, 0.001)
+    }
+
+    @Test
+    fun offlineArchitectureAndZeroNetworkGuaranteed() {
+        val manifestFile = File("src/main/AndroidManifest.xml")
+        val content = if (manifestFile.exists()) manifestFile.readText() else File("app/src/main/AndroidManifest.xml").readText()
+
+        // Verify zero internet permission
+        assertFalse(content.contains("android.permission.INTERNET"))
+        assertFalse(content.contains("ACCESS_NETWORK_STATE"))
+
+        // Verify protected SMS receiver
+        assertTrue(content.contains("android.permission.BROADCAST_SMS"))
+
+        // Verify default preferences specify ETB and offline
+        val defaultPrefs = UserPreferences()
+        assertEquals("ETB", defaultPrefs.currencyCode)
+        assertFalse(defaultPrefs.smsDetectionEnabled)
+        assertFalse(defaultPrefs.hasCompletedOnboarding)
     }
 }
 

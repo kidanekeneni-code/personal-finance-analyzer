@@ -2,6 +2,8 @@
 .gradle
 .kotlin
 /local.properties
+local.properties
+.env
 /.idea/caches
 /.idea/libraries
 /.idea/modules.xml
@@ -10,9 +12,19 @@
 /.idea/assetWizardSettings.xml
 .DS_Store
 /build
+app/build/
 /captures
 .externalNativeBuild
 .cxx
-local.properties
-.env
+
+# Build outputs & packages
+.build-outputs/
+*.apk
+*.aab
+
+# Keystores & sensitive credentials (NEVER commit to Git)
 debug.keystore
+debug.keystore.base64
+*.keystore
+*.jks
+my-upload-key.jks

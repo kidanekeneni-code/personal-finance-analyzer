@@ -1,8 +1,47 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/img_app_icon_foreground_1796310282415"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Outer subtle cyber-orange orbit ring -->
+    <path
+        android:pathData="M 54,27 A 27,27 0 1,1 53.9,27 Z"
+        android:strokeColor="#33FF6B00"
+        android:strokeWidth="1.2" />
+
+    <!-- Neon Orange Ring -->
+    <path
+        android:pathData="M 54,30 A 24,24 0 1,1 53.9,30 Z"
+        android:strokeColor="#FF6B00"
+        android:strokeWidth="3.2" />
+
+    <!-- Rising Orange Financial Bars (No Text) -->
+    <!-- Bar 1: Left -->
+    <path
+        android:pathData="M 43,62 L 43,53"
+        android:strokeColor="#FF8526"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round" />
+
+    <!-- Bar 2: Center -->
+    <path
+        android:pathData="M 54,62 L 54,45"
+        android:strokeColor="#FF6B00"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round" />
+
+    <!-- Bar 3: Right -->
+    <path
+        android:pathData="M 65,62 L 65,37"
+        android:strokeColor="#FFA64D"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round" />
+
+    <!-- Glowing accent node at top of highest bar -->
+    <path
+        android:pathData="M 65,29 A 2.2,2.2 0 1,1 64.9,29 Z"
+        android:fillColor="#FFD494" />
+
+</vector>

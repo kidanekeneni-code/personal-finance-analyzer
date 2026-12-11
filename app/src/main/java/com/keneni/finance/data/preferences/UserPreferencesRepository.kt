@@ -17,7 +17,8 @@ private val Context.financeDataStore: DataStore<Preferences> by preferencesDataS
 data class UserPreferences(
     val currencyCode: String = DEFAULT_CURRENCY,
     val isDarkTheme: Boolean = true,
-    val smsDetectionEnabled: Boolean = false
+    val smsDetectionEnabled: Boolean = false,
+    val hasCompletedOnboarding: Boolean = false
 ) {
     companion object {
         const val DEFAULT_CURRENCY = "ETB"
@@ -50,13 +51,15 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
         val CURRENCY_CODE = stringPreferencesKey("currency_code")
         val IS_DARK_THEME = booleanPreferencesKey("is_dark_theme")
         val SMS_DETECTION_ENABLED = booleanPreferencesKey("sms_detection_enabled")
+        val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
     }
 
     val userPreferences: Flow<UserPreferences> = dataStore.data.map { prefs ->
         UserPreferences(
             currencyCode = prefs[Keys.CURRENCY_CODE] ?: UserPreferences.DEFAULT_CURRENCY,
             isDarkTheme = prefs[Keys.IS_DARK_THEME] ?: true,
-            smsDetectionEnabled = prefs[Keys.SMS_DETECTION_ENABLED] ?: false
+            smsDetectionEnabled = prefs[Keys.SMS_DETECTION_ENABLED] ?: false,
+            hasCompletedOnboarding = prefs[Keys.HAS_COMPLETED_ONBOARDING] ?: false
         )
     }
 
@@ -75,6 +78,12 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
     suspend fun setSmsDetectionEnabled(enabled: Boolean) {
         dataStore.edit { prefs ->
             prefs[Keys.SMS_DETECTION_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setOnboardingCompleted(completed: Boolean = true) {
+        dataStore.edit { prefs ->
+            prefs[Keys.HAS_COMPLETED_ONBOARDING] = completed
         }
     }
 

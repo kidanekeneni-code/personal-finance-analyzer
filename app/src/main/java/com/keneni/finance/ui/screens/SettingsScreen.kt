@@ -471,7 +471,7 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Image(
-                                painter = painterResource(id = R.drawable.img_app_icon_foreground_1796310282415),
+                                painter = painterResource(id = R.mipmap.ic_launcher),
                                 contentDescription = stringResource(R.string.cd_app_logo),
                                 modifier = Modifier
                                     .size(44.dp)

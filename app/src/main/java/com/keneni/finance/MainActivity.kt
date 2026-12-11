@@ -10,7 +10,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.animation.Crossfade
 import com.keneni.finance.ui.navigation.FinanceAppShell
+import com.keneni.finance.ui.screens.OnboardingScreen
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
 import com.keneni.finance.ui.viewmodel.AppSettingsViewModel
 import com.keneni.finance.ui.viewmodel.FinanceViewModelFactory
@@ -42,10 +44,21 @@ class MainActivity : ComponentActivity() {
             }
 
             PersonalFinanceTheme(darkTheme = settingsState.isDarkTheme) {
-                FinanceAppShell(
-                    viewModelFactory = viewModelFactory,
-                    settingsViewModel = settingsViewModel
-                )
+                Crossfade(
+                    targetState = settingsState.hasCompletedOnboarding,
+                    label = "onboarding_crossfade"
+                ) { completed ->
+                    if (!completed) {
+                        OnboardingScreen(
+                            onContinue = settingsViewModel::completeOnboarding
+                        )
+                    } else {
+                        FinanceAppShell(
+                            viewModelFactory = viewModelFactory,
+                            settingsViewModel = settingsViewModel
+                        )
+                    }
+                }
             }
         }
     }

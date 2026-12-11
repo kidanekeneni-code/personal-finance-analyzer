@@ -33,7 +33,8 @@ import java.time.YearMonth
 data class SettingsUiState(
     val smsDetectionEnabled: Boolean = false,
     val currencyCode: String = UserPreferences.DEFAULT_CURRENCY,
-    val isDarkTheme: Boolean = true
+    val isDarkTheme: Boolean = true,
+    val hasCompletedOnboarding: Boolean = false
 )
 
 class AppSettingsViewModel(
@@ -45,13 +46,20 @@ class AppSettingsViewModel(
             SettingsUiState(
                 smsDetectionEnabled = prefs.smsDetectionEnabled,
                 currencyCode = prefs.currencyCode,
-                isDarkTheme = prefs.isDarkTheme
+                isDarkTheme = prefs.isDarkTheme,
+                hasCompletedOnboarding = prefs.hasCompletedOnboarding
             )
         }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = SettingsUiState()
     )
+
+    fun completeOnboarding() {
+        viewModelScope.launch {
+            preferencesRepository.setOnboardingCompleted(true)
+        }
+    }
 
     fun setSmsDetectionEnabled(enabled: Boolean) {
         viewModelScope.launch {
@@ -136,71 +144,13 @@ class DashboardViewModel(
         repository.allCategories
     ) { month, prefs, txsAndPending, allBudgets, allCats ->
         val (rawAllTxs, pendingCount) = txsAndPending
-        val allTxs = rawAllTxs.filter { it.transaction.isApproved }
-        val totalIncomeAll = allTxs
-            .filter { it.transaction.type == TransactionType.INCOME }
-            .sumOf { it.transaction.amount }
-        val totalExpenseAll = allTxs
-            .filter { it.transaction.type == TransactionType.EXPENSE }
-            .sumOf { it.transaction.amount }
-
-        val monthTxs = allTxs.filter { FinanceFormatters.toYearMonth(it.transaction.dateEpochMillis) == month }
-        val monthIncome = monthTxs
-            .filter { it.transaction.type == TransactionType.INCOME }
-            .sumOf { it.transaction.amount }
-        val monthExpense = monthTxs
-            .filter { it.transaction.type == TransactionType.EXPENSE }
-            .sumOf { it.transaction.amount }
-
-        val chartPoints = (5 downTo 0).map { offset ->
-            val ym = month.minusMonths(offset.toLong())
-            val txsForYm = allTxs.filter { FinanceFormatters.toYearMonth(it.transaction.dateEpochMillis) == ym }
-            MonthlyChartPoint(
-                yearMonth = ym,
-                income = txsForYm.filter { it.transaction.type == TransactionType.INCOME }.sumOf { it.transaction.amount },
-                expense = txsForYm.filter { it.transaction.type == TransactionType.EXPENSE }.sumOf { it.transaction.amount }
-            )
-        }
-
-        val monthKey = month.toString()
-        val monthBudgets = allBudgets.filter { it.yearMonth == monthKey }
-        val overallBudget = monthBudgets.firstOrNull {
-            it.categoryId == BudgetEntity.OVERALL_BUDGET_CATEGORY_ID
-        }
-        val categoriesById = allCats.associateBy { it.id }
-        val spentByCategory = monthTxs
-            .filter { it.transaction.type == TransactionType.EXPENSE }
-            .groupBy { it.transaction.categoryId }
-            .mapValues { (_, list) -> list.sumOf { it.transaction.amount } }
-
-        val categoryBudgets = monthBudgets
-            .filter { it.categoryId != BudgetEntity.OVERALL_BUDGET_CATEGORY_ID }
-            .mapNotNull { b ->
-                val cat = categoriesById[b.categoryId] ?: return@mapNotNull null
-                CategoryBudgetProgress(
-                    budgetId = b.id,
-                    category = cat,
-                    limitAmount = b.limitAmount,
-                    spentAmount = spentByCategory[cat.id] ?: 0.0
-                )
-            }
-            .sortedByDescending { it.percentageInt }
-            .take(3)
-
-        DashboardUiState(
-            selectedMonth = month,
+        computeDashboard(
+            month = month,
             currencyCode = prefs.currencyCode,
-            totalBalance = totalIncomeAll - totalExpenseAll,
-            incomeThisMonth = monthIncome,
-            expensesThisMonth = monthExpense,
-            recentTransactions = allTxs.take(5),
-            last6MonthsChart = chartPoints,
-            overallBudgetLimit = overallBudget?.limitAmount ?: 0.0,
-            overallBudgetSpent = monthExpense,
-            topCategoryBudgets = categoryBudgets,
-            categories = allCats,
-            hasAnyTransactions = allTxs.isNotEmpty(),
-            pendingSmsCount = pendingCount
+            rawAllTxs = rawAllTxs,
+            pendingCount = pendingCount,
+            allBudgets = allBudgets,
+            allCats = allCats
         )
     }.stateIn(
         scope = viewModelScope,
@@ -231,6 +181,84 @@ class DashboardViewModel(
     fun loadStudentDemoData() {
         viewModelScope.launch {
             repository.loadStudentDemoData()
+        }
+    }
+
+    companion object {
+        fun computeDashboard(
+            month: YearMonth,
+            currencyCode: String,
+            rawAllTxs: List<TransactionWithCategory>,
+            pendingCount: Int,
+            allBudgets: List<BudgetEntity> = emptyList(),
+            allCats: List<CategoryEntity> = emptyList()
+        ): DashboardUiState {
+            val allTxs = rawAllTxs.filter { it.transaction.isApproved }
+            val totalIncomeAll = allTxs
+                .filter { it.transaction.type == TransactionType.INCOME }
+                .sumOf { it.transaction.amount }
+            val totalExpenseAll = allTxs
+                .filter { it.transaction.type == TransactionType.EXPENSE }
+                .sumOf { it.transaction.amount }
+
+            val monthTxs = allTxs.filter { FinanceFormatters.toYearMonth(it.transaction.dateEpochMillis) == month }
+            val monthIncome = monthTxs
+                .filter { it.transaction.type == TransactionType.INCOME }
+                .sumOf { it.transaction.amount }
+            val monthExpense = monthTxs
+                .filter { it.transaction.type == TransactionType.EXPENSE }
+                .sumOf { it.transaction.amount }
+
+            val chartPoints = (5 downTo 0).map { offset ->
+                val ym = month.minusMonths(offset.toLong())
+                val txsForYm = allTxs.filter { FinanceFormatters.toYearMonth(it.transaction.dateEpochMillis) == ym }
+                MonthlyChartPoint(
+                    yearMonth = ym,
+                    income = txsForYm.filter { it.transaction.type == TransactionType.INCOME }.sumOf { it.transaction.amount },
+                    expense = txsForYm.filter { it.transaction.type == TransactionType.EXPENSE }.sumOf { it.transaction.amount }
+                )
+            }
+
+            val monthKey = month.toString()
+            val monthBudgets = allBudgets.filter { it.yearMonth == monthKey }
+            val overallBudget = monthBudgets.firstOrNull {
+                it.categoryId == BudgetEntity.OVERALL_BUDGET_CATEGORY_ID
+            }
+            val categoriesById = allCats.associateBy { it.id }
+            val spentByCategory = monthTxs
+                .filter { it.transaction.type == TransactionType.EXPENSE }
+                .groupBy { it.transaction.categoryId }
+                .mapValues { (_, list) -> list.sumOf { it.transaction.amount } }
+
+            val categoryBudgets = monthBudgets
+                .filter { it.categoryId != BudgetEntity.OVERALL_BUDGET_CATEGORY_ID }
+                .mapNotNull { b ->
+                    val cat = categoriesById[b.categoryId] ?: return@mapNotNull null
+                    CategoryBudgetProgress(
+                        budgetId = b.id,
+                        category = cat,
+                        limitAmount = b.limitAmount,
+                        spentAmount = spentByCategory[cat.id] ?: 0.0
+                    )
+                }
+                .sortedByDescending { it.percentageInt }
+                .take(3)
+
+            return DashboardUiState(
+                selectedMonth = month,
+                currencyCode = currencyCode,
+                totalBalance = totalIncomeAll - totalExpenseAll,
+                incomeThisMonth = monthIncome,
+                expensesThisMonth = monthExpense,
+                recentTransactions = allTxs.take(5),
+                last6MonthsChart = chartPoints,
+                overallBudgetLimit = overallBudget?.limitAmount ?: 0.0,
+                overallBudgetSpent = monthExpense,
+                topCategoryBudgets = categoryBudgets,
+                categories = allCats,
+                hasAnyTransactions = allTxs.isNotEmpty(),
+                pendingSmsCount = pendingCount
+            )
         }
     }
 }
