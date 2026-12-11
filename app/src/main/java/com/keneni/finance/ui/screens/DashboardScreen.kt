@@ -33,10 +33,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.keneni.finance.R
 import com.keneni.finance.data.local.entity.TransactionEntity
+import com.keneni.finance.data.local.entity.TransactionWithCategory
 import com.keneni.finance.ui.components.FinanceCard
 import com.keneni.finance.ui.components.GlowingHeroBalanceCard
 import com.keneni.finance.ui.components.PendingSmsNoticeBanner
 import com.keneni.finance.ui.components.RichPathPrimaryFab
+import com.keneni.finance.ui.components.TransactionDetailSheet
 import com.keneni.finance.ui.components.TransactionEditorSheet
 import com.keneni.finance.ui.components.TransactionRowItem
 import com.keneni.finance.ui.preview.SamplePreviewData
@@ -58,6 +60,7 @@ fun DashboardRoute(
     DashboardScreen(
         uiState = uiState,
         onSaveTransaction = viewModel::saveTransaction,
+        onDeleteTransaction = viewModel::deleteTransaction,
         onNavigateToActivity = onNavigateToActivity,
         onNavigateToSettings = onNavigateToSettings
     )
@@ -67,25 +70,49 @@ fun DashboardRoute(
 fun DashboardScreen(
     uiState: DashboardUiState,
     onSaveTransaction: (TransactionEntity) -> Unit,
+    onDeleteTransaction: (Long) -> Unit,
     onNavigateToActivity: () -> Unit,
     onNavigateToSettings: () -> Unit
 ) {
     val tokens = LocalRichPathTokens.current
     var showAddSheet by remember { mutableStateOf(false) }
+    var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
+    var selectedDetailItem by remember { mutableStateOf<TransactionWithCategory?>(null) }
     val greeting = remember { timeOfDayGreeting() }
     val latestTransactions = remember(uiState.recentTransactions) {
         uiState.recentTransactions.take(3)
     }
 
-    if (showAddSheet) {
+    if (showAddSheet || editingTransaction != null) {
         TransactionEditorSheet(
             categories = uiState.categories,
             currencyCode = uiState.currencyCode,
-            existingTransaction = null,
-            onDismiss = { showAddSheet = false },
+            existingTransaction = editingTransaction,
+            onDismiss = {
+                showAddSheet = false
+                editingTransaction = null
+            },
             onSave = { tx ->
                 onSaveTransaction(tx)
                 showAddSheet = false
+                editingTransaction = null
+            },
+            onDelete = { id ->
+                onDeleteTransaction(id)
+                showAddSheet = false
+                editingTransaction = null
+            }
+        )
+    }
+
+    selectedDetailItem?.let { item ->
+        TransactionDetailSheet(
+            item = item,
+            currencyCode = uiState.currencyCode,
+            onDismiss = { selectedDetailItem = null },
+            onEdit = {
+                editingTransaction = item.transaction
+                selectedDetailItem = null
             }
         )
     }
@@ -175,7 +202,7 @@ fun DashboardScreen(
                     }
                 }
 
-                // Latest 3 Transactions Only (display only, no extra buttons)
+                // Latest 3 Transactions Only (tap opens Details view; no extra buttons)
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.xs)) {
                         Text(
@@ -198,7 +225,7 @@ fun DashboardScreen(
                                     TransactionRowItem(
                                         item = item,
                                         currencyCode = uiState.currencyCode,
-                                        onClick = null
+                                        onClick = { selectedDetailItem = item }
                                     )
                                     if (index < latestTransactions.lastIndex) {
                                         HorizontalDivider(
@@ -238,6 +265,7 @@ private fun DashboardScreenDarkPreview() {
                 pendingSmsCount = 0
             ),
             onSaveTransaction = {},
+            onDeleteTransaction = {},
             onNavigateToActivity = {},
             onNavigateToSettings = {}
         )
@@ -259,6 +287,7 @@ private fun DashboardScreenEmptyPreview() {
                 pendingSmsCount = 0
             ),
             onSaveTransaction = {},
+            onDeleteTransaction = {},
             onNavigateToActivity = {},
             onNavigateToSettings = {}
         )

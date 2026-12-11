@@ -136,7 +136,8 @@ class DashboardViewModel(
         repository.allTransactions,
         repository.allBudgets,
         repository.allCategories
-    ) { month, prefs, allTxs, allBudgets, allCats ->
+    ) { month, prefs, rawAllTxs, allBudgets, allCats ->
+        val allTxs = rawAllTxs.filter { it.transaction.isApproved }
         val totalIncomeAll = allTxs
             .filter { it.transaction.type == TransactionType.INCOME }
             .sumOf { it.transaction.amount }
@@ -234,89 +235,27 @@ class DashboardViewModel(
     }
 }
 
-// ---------------- Transactions ----------------
-
-enum class DateFilterOption(val label: String) {
-    ALL("All Time"),
-    THIS_MONTH("This Month"),
-    LAST_30_DAYS("Last 30 Days"),
-    LAST_MONTH("Last Month")
-}
-
-data class TransactionsFilterState(
-    val searchQuery: String = "",
-    val typeFilter: TransactionType? = null,
-    val dateFilter: DateFilterOption = DateFilterOption.ALL,
-    val categoryIdFilter: Long? = null
-)
+// ---------------- Activity (Transactions) ----------------
 
 data class TransactionsUiState(
-    val filter: TransactionsFilterState = TransactionsFilterState(),
     val currencyCode: String = UserPreferences.DEFAULT_CURRENCY,
     val transactions: List<TransactionWithCategory> = emptyList(),
-    val groupedTransactions: Map<String, List<TransactionWithCategory>> = emptyMap(),
-    val filteredIncomeTotal: Double = 0.0,
-    val filteredExpenseTotal: Double = 0.0,
-    val categories: List<CategoryEntity> = emptyList(),
-    val totalCountInDb: Int = 0
+    val categories: List<CategoryEntity> = emptyList()
 )
 
 class TransactionsViewModel(
     private val repository: FinanceRepository,
     private val preferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
-    private val filterFlow = MutableStateFlow(TransactionsFilterState())
-
     val uiState: StateFlow<TransactionsUiState> = combine(
-        filterFlow,
         preferencesRepository.userPreferences,
         repository.allTransactions,
         repository.allCategories
-    ) { filter, prefs, allTxs, allCats ->
-        val today = LocalDate.now()
-        val currentYm = YearMonth.from(today)
-        val lastYm = currentYm.minusMonths(1)
-        val query = filter.searchQuery.trim().lowercase()
-
-        val filtered = allTxs.filter { item ->
-            val tx = item.transaction
-            val matchesQuery = query.isEmpty() ||
-                tx.title.lowercase().contains(query) ||
-                tx.note.lowercase().contains(query) ||
-                tx.paymentMethod.lowercase().contains(query) ||
-                (item.category?.name?.lowercase()?.contains(query) == true)
-
-            val matchesType = filter.typeFilter == null || tx.type == filter.typeFilter
-            val matchesCategory = filter.categoryIdFilter == null || tx.categoryId == filter.categoryIdFilter
-
-            val txDate = FinanceFormatters.toLocalDate(tx.dateEpochMillis)
-            val matchesDate = when (filter.dateFilter) {
-                DateFilterOption.ALL -> true
-                DateFilterOption.THIS_MONTH -> YearMonth.from(txDate) == currentYm
-                DateFilterOption.LAST_30_DAYS -> !txDate.isBefore(today.minusDays(30))
-                DateFilterOption.LAST_MONTH -> YearMonth.from(txDate) == lastYm
-            }
-
-            matchesQuery && matchesType && matchesCategory && matchesDate
-        }
-
-        val grouped = filtered.groupBy { item ->
-            FinanceFormatters.formatRelativeDateHeader(item.transaction.dateEpochMillis)
-        }
-
+    ) { prefs, allTxs, allCats ->
         TransactionsUiState(
-            filter = filter,
             currencyCode = prefs.currencyCode,
-            transactions = filtered,
-            groupedTransactions = grouped,
-            filteredIncomeTotal = filtered
-                .filter { it.transaction.type == TransactionType.INCOME }
-                .sumOf { it.transaction.amount },
-            filteredExpenseTotal = filtered
-                .filter { it.transaction.type == TransactionType.EXPENSE }
-                .sumOf { it.transaction.amount },
-            categories = allCats,
-            totalCountInDb = allTxs.size
+            transactions = filterApprovedChronological(allTxs),
+            categories = allCats
         )
     }.stateIn(
         scope = viewModelScope,
@@ -324,24 +263,78 @@ class TransactionsViewModel(
         initialValue = TransactionsUiState()
     )
 
-    fun updateSearch(query: String) {
-        filterFlow.update { it.copy(searchQuery = query) }
+    fun saveTransaction(transaction: TransactionEntity) {
+        viewModelScope.launch {
+            repository.saveTransaction(transaction)
+        }
     }
 
-    fun setTypeFilter(type: TransactionType?) {
-        filterFlow.update { it.copy(typeFilter = type) }
+    fun deleteTransaction(id: Long) {
+        viewModelScope.launch {
+            repository.deleteTransaction(id)
+        }
     }
 
-    fun setDateFilter(dateFilter: DateFilterOption) {
-        filterFlow.update { it.copy(dateFilter = dateFilter) }
+    companion object {
+        fun filterApprovedChronological(
+            items: List<TransactionWithCategory>
+        ): List<TransactionWithCategory> =
+            items
+                .filter { it.transaction.isApproved }
+                .sortedWith(
+                    compareByDescending<TransactionWithCategory> { it.transaction.dateEpochMillis }
+                        .thenByDescending { it.transaction.createdAt }
+                )
     }
+}
 
-    fun setCategoryFilter(categoryId: Long?) {
-        filterFlow.update { it.copy(categoryIdFilter = categoryId) }
-    }
+// ---------------- Statistics (Analytics) ----------------
 
-    fun clearFilters() {
-        filterFlow.value = TransactionsFilterState()
+enum class StatisticsPeriod(val label: String) {
+    MONTH("Month"),
+    THREE_MONTHS("3 months"),
+    YEAR("Year")
+}
+
+data class AnalyticsUiState(
+    val selectedPeriod: StatisticsPeriod = StatisticsPeriod.MONTH,
+    val referenceMonth: YearMonth = YearMonth.now(),
+    val currencyCode: String = UserPreferences.DEFAULT_CURRENCY,
+    val barPoints: List<MonthlyChartPoint> = emptyList(),
+    val periodIncome: Double = 0.0,
+    val periodExpense: Double = 0.0,
+    val expenseCategorySlices: List<CategorySlice> = emptyList(),
+    val periodExpenseTransactions: List<TransactionWithCategory> = emptyList(),
+    val categories: List<CategoryEntity> = emptyList()
+)
+
+class AnalyticsViewModel(
+    private val repository: FinanceRepository,
+    private val preferencesRepository: UserPreferencesRepository
+) : ViewModel() {
+    private val selectedPeriodFlow = MutableStateFlow(StatisticsPeriod.MONTH)
+
+    val uiState: StateFlow<AnalyticsUiState> = combine(
+        selectedPeriodFlow,
+        preferencesRepository.userPreferences,
+        repository.allTransactions,
+        repository.allCategories
+    ) { period, prefs, rawAllTxs, allCats ->
+        computeStatistics(
+            period = period,
+            referenceMonth = YearMonth.now(),
+            currencyCode = prefs.currencyCode,
+            rawAllTransactions = rawAllTxs,
+            categories = allCats
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = AnalyticsUiState()
+    )
+
+    fun setPeriod(period: StatisticsPeriod) {
+        selectedPeriodFlow.value = period
     }
 
     fun saveTransaction(transaction: TransactionEntity) {
@@ -355,132 +348,99 @@ class TransactionsViewModel(
             repository.deleteTransaction(id)
         }
     }
-}
 
-// ---------------- Analytics ----------------
-
-data class AnalyticsUiState(
-    val selectedMonth: YearMonth = YearMonth.now(),
-    val currencyCode: String = UserPreferences.DEFAULT_CURRENCY,
-    val breakdownType: TransactionType = TransactionType.EXPENSE,
-    val monthlyIncome: Double = 0.0,
-    val monthlyExpense: Double = 0.0,
-    val netSavings: Double = 0.0,
-    val savingsRatePercent: Int = 0,
-    val categorySlices: List<CategorySlice> = emptyList(),
-    val last6MonthsTrend: List<MonthlyChartPoint> = emptyList(),
-    val previousMonthIncome: Double = 0.0,
-    val previousMonthExpense: Double = 0.0,
-    val incomeDeltaPercent: Double? = null,
-    val expenseDeltaPercent: Double? = null,
-    val averageDailyExpense: Double = 0.0
-)
-
-class AnalyticsViewModel(
-    private val repository: FinanceRepository,
-    private val preferencesRepository: UserPreferencesRepository
-) : ViewModel() {
-    private val selectedMonthFlow = MutableStateFlow(YearMonth.now())
-    private val breakdownTypeFlow = MutableStateFlow(TransactionType.EXPENSE)
-
-    val uiState: StateFlow<AnalyticsUiState> = combine(
-        selectedMonthFlow,
-        breakdownTypeFlow,
-        preferencesRepository.userPreferences,
-        repository.allTransactions
-    ) { month, breakdownType, prefs, allTxs ->
-        val monthTxs = allTxs.filter { FinanceFormatters.toYearMonth(it.transaction.dateEpochMillis) == month }
-        val prevMonth = month.minusMonths(1)
-        val prevTxs = allTxs.filter { FinanceFormatters.toYearMonth(it.transaction.dateEpochMillis) == prevMonth }
-
-        val monthIncome = monthTxs
-            .filter { it.transaction.type == TransactionType.INCOME }
-            .sumOf { it.transaction.amount }
-        val monthExpense = monthTxs
-            .filter { it.transaction.type == TransactionType.EXPENSE }
-            .sumOf { it.transaction.amount }
-
-        val prevIncome = prevTxs
-            .filter { it.transaction.type == TransactionType.INCOME }
-            .sumOf { it.transaction.amount }
-        val prevExpense = prevTxs
-            .filter { it.transaction.type == TransactionType.EXPENSE }
-            .sumOf { it.transaction.amount }
-
-        val netSavings = monthIncome - monthExpense
-        val savingsRate = if (monthIncome > 0.0) {
-            ((netSavings / monthIncome) * 100.0).toInt().coerceIn(-100, 100)
-        } else {
-            0
+    companion object {
+        fun monthsForPeriod(
+            period: StatisticsPeriod,
+            referenceMonth: YearMonth = YearMonth.now()
+        ): List<YearMonth> {
+            val monthCount = when (period) {
+                StatisticsPeriod.MONTH -> 1
+                StatisticsPeriod.THREE_MONTHS -> 3
+                StatisticsPeriod.YEAR -> 12
+            }
+            return ((monthCount - 1) downTo 0).map { offset ->
+                referenceMonth.minusMonths(offset.toLong())
+            }
         }
 
-        val breakdownTxs = monthTxs.filter { it.transaction.type == breakdownType }
-        val breakdownTotal = breakdownTxs.sumOf { it.transaction.amount }
+        fun computeStatistics(
+            period: StatisticsPeriod,
+            referenceMonth: YearMonth = YearMonth.now(),
+            currencyCode: String = UserPreferences.DEFAULT_CURRENCY,
+            rawAllTransactions: List<TransactionWithCategory>,
+            categories: List<CategoryEntity> = emptyList()
+        ): AnalyticsUiState {
+            val approvedTxs = rawAllTransactions.filter { it.transaction.isApproved }
+            val months = monthsForPeriod(period, referenceMonth)
+            val monthSet = months.toSet()
 
-        val slices = breakdownTxs
-            .groupBy { it.transaction.categoryId }
-            .map { (catId, list) ->
-                val cat = list.firstNotNullOfOrNull { it.category }
-                val sum = list.sumOf { it.transaction.amount }
-                CategorySlice(
-                    categoryId = catId,
-                    name = cat?.name ?: "Other",
-                    iconKey = cat?.iconKey ?: "other_expense",
-                    colorHex = cat?.colorHex ?: 0xFF64748B,
-                    amount = sum,
-                    percentage = if (breakdownTotal > 0.0) ((sum / breakdownTotal) * 100.0).toFloat() else 0f
+            val periodTxs = approvedTxs.filter {
+                FinanceFormatters.toYearMonth(it.transaction.dateEpochMillis) in monthSet
+            }
+
+            val txByMonth = periodTxs.groupBy {
+                FinanceFormatters.toYearMonth(it.transaction.dateEpochMillis)
+            }
+
+            val barPoints = months.map { ym ->
+                val ymTxs = txByMonth[ym].orEmpty()
+                MonthlyChartPoint(
+                    yearMonth = ym,
+                    income = ymTxs
+                        .filter { it.transaction.type == TransactionType.INCOME }
+                        .sumOf { it.transaction.amount },
+                    expense = ymTxs
+                        .filter { it.transaction.type == TransactionType.EXPENSE }
+                        .sumOf { it.transaction.amount }
                 )
             }
-            .sortedByDescending { it.amount }
 
-        val trendPoints = (5 downTo 0).map { offset ->
-            val ym = month.minusMonths(offset.toLong())
-            val ymTxs = allTxs.filter { FinanceFormatters.toYearMonth(it.transaction.dateEpochMillis) == ym }
-            MonthlyChartPoint(
-                yearMonth = ym,
-                income = ymTxs.filter { it.transaction.type == TransactionType.INCOME }.sumOf { it.transaction.amount },
-                expense = ymTxs.filter { it.transaction.type == TransactionType.EXPENSE }.sumOf { it.transaction.amount }
+            val periodIncome = periodTxs
+                .filter { it.transaction.type == TransactionType.INCOME }
+                .sumOf { it.transaction.amount }
+
+            val periodExpenses = periodTxs
+                .filter { it.transaction.type == TransactionType.EXPENSE }
+                .sortedWith(
+                    compareByDescending<TransactionWithCategory> { it.transaction.dateEpochMillis }
+                        .thenByDescending { it.transaction.createdAt }
+                )
+
+            val periodExpense = periodExpenses.sumOf { it.transaction.amount }
+
+            val expenseSlices = periodExpenses
+                .groupBy { it.transaction.categoryId }
+                .map { (catId, list) ->
+                    val cat = list.firstNotNullOfOrNull { it.category }
+                    val sum = list.sumOf { it.transaction.amount }
+                    CategorySlice(
+                        categoryId = catId,
+                        name = cat?.name ?: "Other",
+                        iconKey = cat?.iconKey ?: "other_expense",
+                        colorHex = cat?.colorHex ?: 0xFF64748B,
+                        amount = sum,
+                        percentage = if (periodExpense > 0.0) {
+                            ((sum / periodExpense) * 100.0).toFloat()
+                        } else {
+                            0f
+                        }
+                    )
+                }
+                .sortedByDescending { it.amount }
+
+            return AnalyticsUiState(
+                selectedPeriod = period,
+                referenceMonth = referenceMonth,
+                currencyCode = currencyCode,
+                barPoints = barPoints,
+                periodIncome = periodIncome,
+                periodExpense = periodExpense,
+                expenseCategorySlices = expenseSlices,
+                periodExpenseTransactions = periodExpenses,
+                categories = categories
             )
         }
-
-        val daysElapsed = if (month == YearMonth.now()) {
-            LocalDate.now().dayOfMonth.coerceAtLeast(1)
-        } else {
-            month.lengthOfMonth()
-        }
-
-        AnalyticsUiState(
-            selectedMonth = month,
-            currencyCode = prefs.currencyCode,
-            breakdownType = breakdownType,
-            monthlyIncome = monthIncome,
-            monthlyExpense = monthExpense,
-            netSavings = netSavings,
-            savingsRatePercent = savingsRate,
-            categorySlices = slices,
-            last6MonthsTrend = trendPoints,
-            previousMonthIncome = prevIncome,
-            previousMonthExpense = prevExpense,
-            incomeDeltaPercent = FinanceFormatters.calculatePercentDelta(monthIncome, prevIncome),
-            expenseDeltaPercent = FinanceFormatters.calculatePercentDelta(monthExpense, prevExpense),
-            averageDailyExpense = monthExpense / daysElapsed
-        )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = AnalyticsUiState()
-    )
-
-    fun previousMonth() {
-        selectedMonthFlow.update { it.minusMonths(1) }
-    }
-
-    fun nextMonth() {
-        selectedMonthFlow.update { it.plusMonths(1) }
-    }
-
-    fun setBreakdownType(type: TransactionType) {
-        breakdownTypeFlow.value = type
     }
 }
 

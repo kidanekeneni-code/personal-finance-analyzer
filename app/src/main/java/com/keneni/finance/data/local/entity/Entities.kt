@@ -12,6 +12,11 @@ enum class TransactionType {
     EXPENSE
 }
 
+enum class TransactionSource(val label: String) {
+    MANUAL("Manual"),
+    SMS("SMS")
+}
+
 class FinanceTypeConverters {
     @TypeConverter
     fun fromTransactionType(type: TransactionType): String = type.name
@@ -19,6 +24,13 @@ class FinanceTypeConverters {
     @TypeConverter
     fun toTransactionType(value: String): TransactionType =
         TransactionType.entries.firstOrNull { it.name == value } ?: TransactionType.EXPENSE
+
+    @TypeConverter
+    fun fromTransactionSource(source: TransactionSource): String = source.name
+
+    @TypeConverter
+    fun toTransactionSource(value: String): TransactionSource =
+        TransactionSource.entries.firstOrNull { it.name == value } ?: TransactionSource.MANUAL
 }
 
 @Entity(tableName = "categories")
@@ -36,7 +48,8 @@ data class CategoryEntity(
     indices = [
         Index(value = ["dateEpochMillis"]),
         Index(value = ["categoryId"]),
-        Index(value = ["type"])
+        Index(value = ["type"]),
+        Index(value = ["isApproved"])
     ]
 )
 data class TransactionEntity(
@@ -48,6 +61,8 @@ data class TransactionEntity(
     val dateEpochMillis: Long,
     val note: String = "",
     val paymentMethod: String = "Cash",
+    val source: TransactionSource = TransactionSource.MANUAL,
+    val isApproved: Boolean = true,
     val createdAt: Long = System.currentTimeMillis()
 )
 

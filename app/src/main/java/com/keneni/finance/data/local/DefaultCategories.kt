@@ -4,26 +4,27 @@ import com.keneni.finance.data.local.entity.CategoryEntity
 import com.keneni.finance.data.local.entity.TransactionType
 
 object DefaultCategories {
+    val incomeCategoryNames: List<String> = listOf(
+        "Salary",
+        "Business",
+        "Gift",
+        "Other income"
+    )
+
+    val expenseCategoryNames: List<String> = listOf(
+        "Food",
+        "Transport",
+        "Shopping",
+        "Bills",
+        "Other"
+    )
+
     val incomeDefaults: List<CategoryEntity> = listOf(
         CategoryEntity(
             name = "Salary",
             type = TransactionType.INCOME,
             iconKey = "salary",
-            colorHex = 0xFF22C55E,
-            isDefault = true
-        ),
-        CategoryEntity(
-            name = "Allowance",
-            type = TransactionType.INCOME,
-            iconKey = "allowance",
-            colorHex = 0xFF10B981,
-            isDefault = true
-        ),
-        CategoryEntity(
-            name = "Freelance",
-            type = TransactionType.INCOME,
-            iconKey = "freelance",
-            colorHex = 0xFF14B8A6,
+            colorHex = 0xFF55D69A,
             isDefault = true
         ),
         CategoryEntity(
@@ -34,14 +35,14 @@ object DefaultCategories {
             isDefault = true
         ),
         CategoryEntity(
-            name = "Gifts",
+            name = "Gift",
             type = TransactionType.INCOME,
             iconKey = "gifts",
             colorHex = 0xFF34D399,
             isDefault = true
         ),
         CategoryEntity(
-            name = "Other",
+            name = "Other income",
             type = TransactionType.INCOME,
             iconKey = "other_income",
             colorHex = 0xFF84CC16,
@@ -54,7 +55,7 @@ object DefaultCategories {
             name = "Food",
             type = TransactionType.EXPENSE,
             iconKey = "food",
-            colorHex = 0xFFF97316,
+            colorHex = 0xFFFF6B00,
             isDefault = true
         ),
         CategoryEntity(
@@ -65,20 +66,6 @@ object DefaultCategories {
             isDefault = true
         ),
         CategoryEntity(
-            name = "Education",
-            type = TransactionType.EXPENSE,
-            iconKey = "education",
-            colorHex = 0xFF8B5CF6,
-            isDefault = true
-        ),
-        CategoryEntity(
-            name = "Accommodation",
-            type = TransactionType.EXPENSE,
-            iconKey = "accommodation",
-            colorHex = 0xFFEC4899,
-            isDefault = true
-        ),
-        CategoryEntity(
             name = "Shopping",
             type = TransactionType.EXPENSE,
             iconKey = "shopping",
@@ -86,23 +73,9 @@ object DefaultCategories {
             isDefault = true
         ),
         CategoryEntity(
-            name = "Entertainment",
+            name = "Bills",
             type = TransactionType.EXPENSE,
-            iconKey = "entertainment",
-            colorHex = 0xFFA855F7,
-            isDefault = true
-        ),
-        CategoryEntity(
-            name = "Health",
-            type = TransactionType.EXPENSE,
-            iconKey = "health",
-            colorHex = 0xFFEF4444,
-            isDefault = true
-        ),
-        CategoryEntity(
-            name = "Utilities",
-            type = TransactionType.EXPENSE,
-            iconKey = "utilities",
+            iconKey = "bills",
             colorHex = 0xFFEAB308,
             isDefault = true
         ),
@@ -116,4 +89,19 @@ object DefaultCategories {
     )
 
     val allDefaults: List<CategoryEntity> = incomeDefaults + expenseDefaults
+
+    fun builtInForType(
+        categories: List<CategoryEntity>,
+        type: TransactionType
+    ): List<CategoryEntity> {
+        val orderedNames = if (type == TransactionType.EXPENSE) {
+            expenseCategoryNames
+        } else {
+            incomeCategoryNames
+        }
+        val byName = categories
+            .filter { it.type == type }
+            .associateBy { it.name.lowercase() }
+        return orderedNames.mapNotNull { name -> byName[name.lowercase()] }
+    }
 }

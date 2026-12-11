@@ -2,6 +2,7 @@ package com.keneni.finance.ui.components
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,17 +22,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.util.FinanceFormatters
 import java.time.YearMonth
+import kotlin.math.atan2
+import kotlin.math.hypot
 import kotlin.math.max
 
 data class MonthlyChartPoint(
@@ -83,14 +86,18 @@ private fun LegendDot(color: Color, label: String) {
 }
 
 /**
- * Crisp bar chart with zero animation delay so financial figures read immediately and clearly.
+ * Crisp Income vs Expenses bar chart with zero animation delay and bar-group tap selection.
  */
 @Composable
 fun MonthlyCashflowBarChart(
     points: List<MonthlyChartPoint>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    selectedIndex: Int? = null,
+    onBarGroupClick: ((Int) -> Unit)? = null
 ) {
     val financeColors = LocalFinanceColors.current
+    val highlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+    val selectedStrokeColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
     val maxVal = max(
         points.maxOfOrNull { max(it.income, it.expense) } ?: 0.0,
         1.0
@@ -100,7 +107,22 @@ fun MonthlyCashflowBarChart(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(168.dp)
+                .height(172.dp)
+                .then(
+                    if (onBarGroupClick != null && points.isNotEmpty()) {
+                        Modifier.pointerInput(points, onBarGroupClick) {
+                            detectTapGestures { offset ->
+                                val groupWidth = size.width.toFloat() / points.size
+                                val tappedIndex = (offset.x / groupWidth)
+                                    .toInt()
+                                    .coerceIn(0, points.lastIndex)
+                                onBarGroupClick(tappedIndex)
+                            }
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
             val gridLines = 3
             val topPad = 12.dp.toPx()
@@ -120,16 +142,49 @@ fun MonthlyCashflowBarChart(
             if (points.isEmpty()) return@Canvas
 
             val groupWidth = size.width / points.size
-            val barWidth = (groupWidth * 0.28f).coerceIn(8.dp.toPx(), 18.dp.toPx())
-            val gapBetweenBars = 4.dp.toPx()
-            val radius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+            val barWidth = when {
+                points.size == 1 -> 34.dp.toPx()
+                points.size <= 4 -> (groupWidth * 0.24f).coerceIn(14.dp.toPx(), 24.dp.toPx())
+                else -> (groupWidth * 0.30f).coerceIn(5.dp.toPx(), 12.dp.toPx())
+            }
+            val gapBetweenBars = when {
+                points.size == 1 -> 12.dp.toPx()
+                points.size <= 4 -> 6.dp.toPx()
+                else -> 2.dp.toPx()
+            }
+            val radius = CornerRadius(
+                x = if (points.size > 6) 3.dp.toPx() else 6.dp.toPx(),
+                y = if (points.size > 6) 3.dp.toPx() else 6.dp.toPx()
+            )
 
             points.forEachIndexed { index, point ->
-                val centerX = groupWidth * index + groupWidth / 2f
+                val groupLeft = groupWidth * index
+                val centerX = groupLeft + groupWidth / 2f
+                val isSelected = selectedIndex == index
+
+                if (isSelected) {
+                    val highlightWidth = (barWidth * 2f + gapBetweenBars + 10.dp.toPx())
+                        .coerceAtMost(groupWidth - 2.dp.toPx())
+                    val highlightLeft = centerX - highlightWidth / 2f
+                    drawRoundRect(
+                        color = highlightColor,
+                        topLeft = Offset(highlightLeft, topPad - 4.dp.toPx()),
+                        size = Size(highlightWidth, chartHeight + 8.dp.toPx()),
+                        cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx())
+                    )
+                    drawRoundRect(
+                        color = selectedStrokeColor,
+                        topLeft = Offset(highlightLeft, topPad - 4.dp.toPx()),
+                        size = Size(highlightWidth, chartHeight + 8.dp.toPx()),
+                        cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
+                        style = Stroke(width = 1.dp.toPx())
+                    )
+                }
+
                 val incomeHeight = ((point.income / maxVal).toFloat() * chartHeight)
-                    .coerceAtLeast(if (point.income > 0) 4.dp.toPx() else 0f)
+                    .coerceAtLeast(if (point.income > 0.0) 4.dp.toPx() else 0f)
                 val expenseHeight = ((point.expense / maxVal).toFloat() * chartHeight)
-                    .coerceAtLeast(if (point.expense > 0) 4.dp.toPx() else 0f)
+                    .coerceAtLeast(if (point.expense > 0.0) 4.dp.toPx() else 0f)
 
                 val baseY = topPad + chartHeight
 
@@ -155,13 +210,32 @@ fun MonthlyCashflowBarChart(
         Spacer(modifier = Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceAround
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            points.forEach { point ->
+            points.forEachIndexed { index, point ->
+                val isSelected = selectedIndex == index
+                val label = when {
+                    points.size == 1 -> FinanceFormatters.formatYearMonth(point.yearMonth)
+                    points.size > 6 -> FinanceFormatters.formatShortMonth(point.yearMonth).take(1)
+                    else -> FinanceFormatters.formatShortMonth(point.yearMonth)
+                }
                 Text(
-                    text = FinanceFormatters.formatShortMonth(point.yearMonth),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = label,
+                    style = if (points.size > 6) {
+                        MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
+                    } else {
+                        MaterialTheme.typography.labelSmall
+                    },
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
@@ -169,7 +243,7 @@ fun MonthlyCashflowBarChart(
 }
 
 /**
- * Crisp category donut chart with immediate rendering and high-contrast center summary.
+ * Crisp category donut chart with immediate rendering, center summary, and slice tap detection.
  */
 @Composable
 fun CategoryDonutChart(
@@ -177,7 +251,9 @@ fun CategoryDonutChart(
     totalAmount: Double,
     currencyCode: String,
     centerLabel: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    selectedCategoryId: Long? = null,
+    onSliceClick: ((CategorySlice) -> Unit)? = null
 ) {
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
 
@@ -185,10 +261,47 @@ fun CategoryDonutChart(
         modifier = modifier.size(204.dp),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(190.dp)) {
-            val strokeWidth = 24.dp.toPx()
-            val inset = strokeWidth / 2f
-            val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+        Canvas(
+            modifier = Modifier
+                .size(190.dp)
+                .then(
+                    if (onSliceClick != null && slices.isNotEmpty() && totalAmount > 0.0) {
+                        Modifier.pointerInput(slices, totalAmount, onSliceClick) {
+                            detectTapGestures { offset ->
+                                val cx = size.width / 2f
+                                val cy = size.height / 2f
+                                val dx = offset.x - cx
+                                val dy = offset.y - cy
+                                val distance = hypot(dx, dy)
+
+                                val strokeWidth = 24.dp.toPx()
+                                val outerRadius = minOf(size.width, size.height) / 2f
+                                val innerRadius = outerRadius - strokeWidth
+                                val hitPadding = 12.dp.toPx()
+
+                                if (distance in (innerRadius - hitPadding)..(outerRadius + hitPadding)) {
+                                    val rawDeg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
+                                    val clockwiseFromTop = ((rawDeg + 90f) % 360f + 360f) % 360f
+                                    var cumulative = 0f
+                                    for (slice in slices) {
+                                        val sweep = (slice.amount / totalAmount).toFloat() * 360f
+                                        if (clockwiseFromTop >= cumulative && clockwiseFromTop <= cumulative + sweep) {
+                                            onSliceClick(slice)
+                                            break
+                                        }
+                                        cumulative += sweep
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
+            val baseStrokeWidth = 24.dp.toPx()
+            val inset = baseStrokeWidth / 2f + 2.dp.toPx()
+            val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
             val topLeft = Offset(inset, inset)
 
             drawArc(
@@ -198,7 +311,7 @@ fun CategoryDonutChart(
                 useCenter = false,
                 topLeft = topLeft,
                 size = arcSize,
-                style = Stroke(width = strokeWidth)
+                style = Stroke(width = baseStrokeWidth)
             )
 
             if (slices.isNotEmpty() && totalAmount > 0.0) {
@@ -207,6 +320,7 @@ fun CategoryDonutChart(
                 slices.forEach { slice ->
                     val rawSweep = (slice.amount / totalAmount).toFloat() * 360f
                     val sweep = (rawSweep - gapDegrees).coerceAtLeast(1f)
+                    val isSelected = selectedCategoryId == slice.categoryId
                     drawArc(
                         color = Color(slice.colorHex),
                         startAngle = startAngle,
@@ -214,7 +328,10 @@ fun CategoryDonutChart(
                         useCenter = false,
                         topLeft = topLeft,
                         size = arcSize,
-                        style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+                        style = Stroke(
+                            width = if (isSelected) 28.dp.toPx() else baseStrokeWidth,
+                            cap = StrokeCap.Butt
+                        )
                     )
                     startAngle += rawSweep
                 }
@@ -233,147 +350,6 @@ fun CategoryDonutChart(
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface
             )
-        }
-    }
-}
-
-/**
- * Crisp 6-month income vs expense trend line chart with zero animation blur or delay.
- */
-@Composable
-fun SpendingTrendLineChart(
-    points: List<MonthlyChartPoint>,
-    modifier: Modifier = Modifier
-) {
-    val financeColors = LocalFinanceColors.current
-    val nodeInnerColor = financeColors.cardSurface
-
-    val maxVal = max(
-        points.maxOfOrNull { max(it.income, it.expense) } ?: 0.0,
-        1.0
-    )
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(168.dp)
-        ) {
-            val topPad = 14.dp.toPx()
-            val bottomPad = 12.dp.toPx()
-            val sidePad = 16.dp.toPx()
-            val chartHeight = size.height - topPad - bottomPad
-            val chartWidth = size.width - sidePad * 2
-
-            for (i in 0..3) {
-                val y = topPad + (chartHeight / 3f) * i
-                drawLine(
-                    color = financeColors.chartGrid,
-                    start = Offset(0f, y),
-                    end = Offset(size.width, y),
-                    strokeWidth = 1.dp.toPx()
-                )
-            }
-
-            if (points.size < 2) return@Canvas
-
-            val stepX = chartWidth / (points.size - 1)
-
-            fun pointOffset(index: Int, value: Double): Offset {
-                val x = sidePad + index * stepX
-                val y = topPad + chartHeight - ((value / maxVal).toFloat() * chartHeight)
-                return Offset(x, y)
-            }
-
-            val incomeOffsets = points.mapIndexed { i, p -> pointOffset(i, p.income) }
-            val expenseOffsets = points.mapIndexed { i, p -> pointOffset(i, p.expense) }
-
-            val incomeFill = Path().apply {
-                moveTo(incomeOffsets.first().x, topPad + chartHeight)
-                incomeOffsets.forEach { lineTo(it.x, it.y) }
-                lineTo(incomeOffsets.last().x, topPad + chartHeight)
-                close()
-            }
-            drawPath(
-                path = incomeFill,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        financeColors.income.copy(alpha = 0.14f),
-                        Color.Transparent
-                    ),
-                    startY = topPad,
-                    endY = topPad + chartHeight
-                )
-            )
-
-            val expenseFill = Path().apply {
-                moveTo(expenseOffsets.first().x, topPad + chartHeight)
-                expenseOffsets.forEach { lineTo(it.x, it.y) }
-                lineTo(expenseOffsets.last().x, topPad + chartHeight)
-                close()
-            }
-            drawPath(
-                path = expenseFill,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        financeColors.expense.copy(alpha = 0.18f),
-                        Color.Transparent
-                    ),
-                    startY = topPad,
-                    endY = topPad + chartHeight
-                )
-            )
-
-            val incomePath = Path().apply {
-                moveTo(incomeOffsets.first().x, incomeOffsets.first().y)
-                incomeOffsets.drop(1).forEach { lineTo(it.x, it.y) }
-            }
-            drawPath(
-                path = incomePath,
-                color = financeColors.income,
-                style = Stroke(
-                    width = 2.5.dp.toPx(),
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round
-                )
-            )
-
-            val expensePath = Path().apply {
-                moveTo(expenseOffsets.first().x, expenseOffsets.first().y)
-                expenseOffsets.drop(1).forEach { lineTo(it.x, it.y) }
-            }
-            drawPath(
-                path = expensePath,
-                color = financeColors.expense,
-                style = Stroke(
-                    width = 2.5.dp.toPx(),
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round
-                )
-            )
-
-            incomeOffsets.forEach { offset ->
-                drawCircle(color = nodeInnerColor, radius = 5.dp.toPx(), center = offset)
-                drawCircle(color = financeColors.income, radius = 3.5.dp.toPx(), center = offset)
-            }
-            expenseOffsets.forEach { offset ->
-                drawCircle(color = nodeInnerColor, radius = 5.dp.toPx(), center = offset)
-                drawCircle(color = financeColors.expense, radius = 3.5.dp.toPx(), center = offset)
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            points.forEach { point ->
-                Text(
-                    text = FinanceFormatters.formatShortMonth(point.yearMonth),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
         }
     }
 }

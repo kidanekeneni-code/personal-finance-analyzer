@@ -6,6 +6,7 @@ import com.keneni.finance.data.local.FinanceDatabase
 import com.keneni.finance.data.local.entity.BudgetEntity
 import com.keneni.finance.data.local.entity.CategoryEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
+import com.keneni.finance.data.local.entity.TransactionSource
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
 import kotlinx.coroutines.Dispatchers
@@ -35,8 +36,14 @@ class FinanceRepository(
         transactionDao.observeTransactionById(id)
 
     suspend fun ensureDefaultCategories() = withContext(Dispatchers.IO) {
-        if (categoryDao.getCategoryCount() == 0) {
-            categoryDao.insertAll(DefaultCategories.allDefaults)
+        val existingKeys = categoryDao.getAllCategoriesSnapshot()
+            .map { it.name.lowercase() to it.type }
+            .toSet()
+        val missingDefaults = DefaultCategories.allDefaults.filter { def ->
+            (def.name.lowercase() to def.type) !in existingKeys
+        }
+        if (missingDefaults.isNotEmpty()) {
+            categoryDao.insertAll(missingDefaults)
         }
     }
 
@@ -164,6 +171,8 @@ class FinanceRepository(
                         put("dateEpochMillis", tx.dateEpochMillis)
                         put("note", tx.note)
                         put("paymentMethod", tx.paymentMethod)
+                        put("source", tx.source.name)
+                        put("isApproved", tx.isApproved)
                         put("createdAt", tx.createdAt)
                     })
                 }
@@ -220,6 +229,10 @@ class FinanceRepository(
                             dateEpochMillis = obj.getLong("dateEpochMillis"),
                             note = obj.optString("note", ""),
                             paymentMethod = obj.optString("paymentMethod", "Cash"),
+                            source = runCatching {
+                                TransactionSource.valueOf(obj.optString("source", TransactionSource.MANUAL.name))
+                            }.getOrDefault(TransactionSource.MANUAL),
+                            isApproved = obj.optBoolean("isApproved", true),
                             createdAt = obj.optLong("createdAt", System.currentTimeMillis())
                         )
                     )

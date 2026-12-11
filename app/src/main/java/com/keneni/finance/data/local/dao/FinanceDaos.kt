@@ -56,14 +56,14 @@ interface CategoryDao {
 @Dao
 interface TransactionDao {
     @Transaction
-    @Query("SELECT * FROM transactions ORDER BY dateEpochMillis DESC, createdAt DESC")
+    @Query("SELECT * FROM transactions WHERE isApproved = 1 ORDER BY dateEpochMillis DESC, createdAt DESC")
     fun observeAllTransactionsWithCategory(): Flow<List<TransactionWithCategory>>
 
     @Transaction
     @Query("SELECT * FROM transactions WHERE id = :id LIMIT 1")
     fun observeTransactionById(id: Long): Flow<TransactionWithCategory?>
 
-    @Query("SELECT * FROM transactions ORDER BY dateEpochMillis DESC, createdAt DESC")
+    @Query("SELECT * FROM transactions WHERE isApproved = 1 ORDER BY dateEpochMillis DESC, createdAt DESC")
     suspend fun getAllTransactionsSnapshot(): List<TransactionEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

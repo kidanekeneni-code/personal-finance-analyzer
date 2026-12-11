@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.School
@@ -49,6 +50,7 @@ object CategoryIcons {
         CategoryIconOption("education", "Education", Icons.Rounded.School),
         CategoryIconOption("accommodation", "Housing", Icons.Rounded.Apartment),
         CategoryIconOption("shopping", "Shopping", Icons.Rounded.ShoppingBag),
+        CategoryIconOption("bills", "Bills", Icons.Rounded.ReceiptLong),
         CategoryIconOption("entertainment", "Entertainment", Icons.Rounded.Movie),
         CategoryIconOption("health", "Health", Icons.Rounded.LocalHospital),
         CategoryIconOption("utilities", "Utilities", Icons.Rounded.Bolt),

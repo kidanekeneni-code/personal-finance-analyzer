@@ -33,20 +33,20 @@ object SamplePreviewData {
         TransactionWithCategory(
             transaction = TransactionEntity(
                 id = 1L,
-                title = "Monthly Allowance [Preview]",
+                title = "Salary",
                 amount = 6500.0,
                 type = TransactionType.INCOME,
-                categoryId = findCat("Allowance", TransactionType.INCOME).id,
+                categoryId = findCat("Salary", TransactionType.INCOME).id,
                 dateEpochMillis = epoch(1),
-                note = "Student monthly allowance sample",
+                note = "Monthly salary sample",
                 paymentMethod = "Bank Transfer"
             ),
-            category = findCat("Allowance", TransactionType.INCOME)
+            category = findCat("Salary", TransactionType.INCOME)
         ),
         TransactionWithCategory(
             transaction = TransactionEntity(
                 id = 2L,
-                title = "Campus Cafeteria & Lunch [Preview]",
+                title = "Food",
                 amount = 850.0,
                 type = TransactionType.EXPENSE,
                 categoryId = findCat("Food", TransactionType.EXPENSE).id,
@@ -59,12 +59,12 @@ object SamplePreviewData {
         TransactionWithCategory(
             transaction = TransactionEntity(
                 id = 3L,
-                title = "Minibus & Bajaj Fare [Preview]",
+                title = "Transport",
                 amount = 420.0,
                 type = TransactionType.EXPENSE,
                 categoryId = findCat("Transport", TransactionType.EXPENSE).id,
                 dateEpochMillis = epoch(2),
-                note = "Daily campus commute sample",
+                note = "Daily commute sample",
                 paymentMethod = "Cash"
             ),
             category = findCat("Transport", TransactionType.EXPENSE)
@@ -72,15 +72,15 @@ object SamplePreviewData {
         TransactionWithCategory(
             transaction = TransactionEntity(
                 id = 4L,
-                title = "Course Handouts & Printing [Preview]",
+                title = "Bills",
                 amount = 1150.0,
                 type = TransactionType.EXPENSE,
-                categoryId = findCat("Education", TransactionType.EXPENSE).id,
+                categoryId = findCat("Bills", TransactionType.EXPENSE).id,
                 dateEpochMillis = epoch(3),
-                note = "Study materials sample",
+                note = "Utilities & internet sample",
                 paymentMethod = "Telebirr"
             ),
-            category = findCat("Education", TransactionType.EXPENSE)
+            category = findCat("Bills", TransactionType.EXPENSE)
         )
     )
 
@@ -94,15 +94,15 @@ object SamplePreviewData {
     )
 
     val categorySlices: List<CategorySlice> = listOf(
-        CategorySlice(9L, "Education", "education", 0xFF8B5CF6, 1150.0, 47.5f),
-        CategorySlice(7L, "Food", "food", 0xFFF97316, 850.0, 35.1f),
-        CategorySlice(8L, "Transport", "transport", 0xFF3B82F6, 420.0, 17.4f)
+        CategorySlice(8L, "Bills", "bills", 0xFFEAB308, 1150.0, 47.5f),
+        CategorySlice(5L, "Food", "food", 0xFFFF6B00, 850.0, 35.1f),
+        CategorySlice(6L, "Transport", "transport", 0xFF3B82F6, 420.0, 17.4f)
     )
 
     val budgets: List<BudgetEntity> = listOf(
         BudgetEntity(1L, currentMonth.toString(), BudgetEntity.OVERALL_BUDGET_CATEGORY_ID, 5500.0),
         BudgetEntity(2L, currentMonth.toString(), findCat("Food", TransactionType.EXPENSE).id, 2000.0),
         BudgetEntity(3L, currentMonth.toString(), findCat("Transport", TransactionType.EXPENSE).id, 800.0),
-        BudgetEntity(4L, currentMonth.toString(), findCat("Education", TransactionType.EXPENSE).id, 1500.0)
+        BudgetEntity(4L, currentMonth.toString(), findCat("Bills", TransactionType.EXPENSE).id, 1500.0)
     )
 }
