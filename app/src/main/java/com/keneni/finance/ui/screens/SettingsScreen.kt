@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.DarkMode
@@ -35,6 +36,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -43,6 +45,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,7 +81,8 @@ import java.time.LocalDate
 
 @Composable
 fun SettingsRoute(
-    viewModel: AppSettingsViewModel
+    viewModel: AppSettingsViewModel,
+    onNavigateBack: (() -> Unit)? = null
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -156,6 +160,7 @@ fun SettingsRoute(
     SettingsScreen(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
+        onNavigateBack = onNavigateBack,
         onToggleDarkTheme = viewModel::setDarkTheme,
         onSelectCurrency = viewModel::setCurrencyCode,
         onExportCsv = {
@@ -188,6 +193,7 @@ fun SettingsRoute(
 fun SettingsScreen(
     uiState: SettingsUiState,
     snackbarHostState: SnackbarHostState,
+    onNavigateBack: (() -> Unit)? = null,
     onToggleDarkTheme: (Boolean) -> Unit,
     onSelectCurrency: (String) -> Unit,
     onExportCsv: () -> Unit,
@@ -320,17 +326,37 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(tokens.spacing.md)
             ) {
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.xxs)) {
-                        Text(
-                            text = "Settings",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Text(
-                            text = "Currency, theme, local backups, and privacy controls",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (onNavigateBack != null) {
+                            IconButton(
+                                onClick = onNavigateBack,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("settings_back_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = stringResource(R.string.cd_navigate_back),
+                                    tint = MaterialTheme.colorScheme.onBackground
+                                )
+                            }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.xxs)) {
+                            Text(
+                                text = stringResource(R.string.nav_settings),
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Text(
+                                text = "Currency, theme, local backups, and privacy controls",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 

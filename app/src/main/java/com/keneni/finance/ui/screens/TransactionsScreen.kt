@@ -177,7 +177,7 @@ fun TransactionsScreen(
                     ) {
                         Column {
                             Text(
-                                text = "Transactions",
+                                text = stringResource(R.string.nav_activity),
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = MaterialTheme.colorScheme.onBackground
                             )
@@ -378,7 +378,7 @@ fun TransactionsScreen(
                     item {
                         EmptyStateCard(
                             icon = Icons.Rounded.ReceiptLong,
-                            title = if (uiState.totalCountInDb == 0) "No Transactions Yet" else "No Matching Transactions",
+                            title = if (uiState.totalCountInDb == 0) "No Activity Yet" else "No Matching Activity",
                             subtitle = if (uiState.totalCountInDb == 0) {
                                 "Tap the + button to record your first income or expense in ${uiState.currencyCode}."
                             } else {

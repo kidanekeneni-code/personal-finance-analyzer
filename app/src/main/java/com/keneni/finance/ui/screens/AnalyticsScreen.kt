@@ -29,11 +29,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.keneni.finance.R
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.ui.components.CategoryDonutChart
 import com.keneni.finance.ui.components.CategoryIconBadge
@@ -104,7 +106,7 @@ fun AnalyticsScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.xxs)) {
                     Text(
-                        text = "Analytics",
+                        text = stringResource(R.string.nav_statistics),
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onBackground
                     )

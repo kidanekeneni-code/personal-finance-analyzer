@@ -685,7 +685,7 @@ fun CategoryIconBadge(
 fun TransactionRowItem(
     item: TransactionWithCategory,
     currencyCode: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val financeColors = LocalFinanceColors.current
@@ -699,7 +699,7 @@ fun TransactionRowItem(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 4.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

@@ -22,18 +22,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material.icons.outlined.Category
-import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.PieChartOutline
 import androidx.compose.material.icons.outlined.ReceiptLong
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.Category
-import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.ReceiptLong
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -65,8 +59,6 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.keneni.finance.ui.components.GlowingIndicatorDot
 import com.keneni.finance.ui.screens.AnalyticsRoute
-import com.keneni.finance.ui.screens.BudgetsRoute
-import com.keneni.finance.ui.screens.CategoriesRoute
 import com.keneni.finance.ui.screens.DashboardRoute
 import com.keneni.finance.ui.screens.SettingsRoute
 import com.keneni.finance.ui.screens.TransactionsRoute
@@ -76,62 +68,37 @@ import com.keneni.finance.ui.theme.RichPathOrangePrimary
 import com.keneni.finance.ui.theme.RichPathSurface
 import com.keneni.finance.ui.viewmodel.AnalyticsViewModel
 import com.keneni.finance.ui.viewmodel.AppSettingsViewModel
-import com.keneni.finance.ui.viewmodel.BudgetsViewModel
-import com.keneni.finance.ui.viewmodel.CategoriesViewModel
 import com.keneni.finance.ui.viewmodel.DashboardViewModel
 import com.keneni.finance.ui.viewmodel.FinanceViewModelFactory
 import com.keneni.finance.ui.viewmodel.TransactionsViewModel
 
-enum class FinanceDestination(
+enum class FinanceTab(
     val route: String,
-    val shortLabel: String,
-    val fullLabel: String,
+    val label: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    DASHBOARD(
-        route = "dashboard",
-        shortLabel = "Home",
-        fullLabel = "Dashboard",
-        selectedIcon = Icons.Rounded.Dashboard,
-        unselectedIcon = Icons.Outlined.Dashboard
+    HOME(
+        route = "home",
+        label = "Home",
+        selectedIcon = Icons.Rounded.Home,
+        unselectedIcon = Icons.Outlined.Home
     ),
-    TRANSACTIONS(
-        route = "transactions",
-        shortLabel = "Ledger",
-        fullLabel = "Transactions",
+    ACTIVITY(
+        route = "activity",
+        label = "Activity",
         selectedIcon = Icons.Rounded.ReceiptLong,
         unselectedIcon = Icons.Outlined.ReceiptLong
     ),
-    ANALYTICS(
-        route = "analytics",
-        shortLabel = "Stats",
-        fullLabel = "Analytics",
+    STATISTICS(
+        route = "statistics",
+        label = "Statistics",
         selectedIcon = Icons.Rounded.PieChart,
         unselectedIcon = Icons.Outlined.PieChartOutline
-    ),
-    BUDGETS(
-        route = "budgets",
-        shortLabel = "Budgets",
-        fullLabel = "Budgets",
-        selectedIcon = Icons.Rounded.AccountBalanceWallet,
-        unselectedIcon = Icons.Outlined.AccountBalanceWallet
-    ),
-    CATEGORIES(
-        route = "categories",
-        shortLabel = "Category",
-        fullLabel = "Categories",
-        selectedIcon = Icons.Rounded.Category,
-        unselectedIcon = Icons.Outlined.Category
-    ),
-    SETTINGS(
-        route = "settings",
-        shortLabel = "Settings",
-        fullLabel = "Settings",
-        selectedIcon = Icons.Rounded.Settings,
-        unselectedIcon = Icons.Outlined.Settings
     )
 }
+
+const val ROUTE_SETTINGS = "settings"
 
 @Composable
 fun FinanceAppShell(
@@ -140,16 +107,23 @@ fun FinanceAppShell(
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route ?: FinanceDestination.DASHBOARD.route
+    val currentRoute = backStackEntry?.destination?.route ?: FinanceTab.HOME.route
 
-    fun navigateTo(destination: FinanceDestination) {
-        if (currentRoute == destination.route) return
-        navController.navigate(destination.route) {
+    fun navigateToTab(tab: FinanceTab) {
+        if (currentRoute == tab.route) return
+        navController.navigate(tab.route) {
             popUpTo(navController.graph.findStartDestination().id) {
                 saveState = true
             }
             launchSingleTop = true
             restoreState = true
+        }
+    }
+
+    fun navigateToSettings() {
+        if (currentRoute == ROUTE_SETTINGS) return
+        navController.navigate(ROUTE_SETTINGS) {
+            launchSingleTop = true
         }
     }
 
@@ -168,11 +142,11 @@ fun FinanceAppShell(
                     modifier = Modifier.fillMaxHeight()
                 ) {
                     Spacer(modifier = Modifier.height(12.dp))
-                    FinanceDestination.entries.forEach { dest ->
-                        val selected = currentRoute == dest.route
+                    FinanceTab.entries.forEach { tab ->
+                        val selected = currentRoute == tab.route
                         NavigationRailItem(
                             selected = selected,
-                            onClick = { navigateTo(dest) },
+                            onClick = { navigateToTab(tab) },
                             colors = NavigationRailItemDefaults.colors(
                                 selectedIconColor = MaterialTheme.colorScheme.primary,
                                 selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -182,19 +156,19 @@ fun FinanceAppShell(
                             ),
                             icon = {
                                 Icon(
-                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                    contentDescription = dest.fullLabel
+                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                    contentDescription = tab.label
                                 )
                             },
                             label = {
                                 Text(
-                                    text = dest.fullLabel,
+                                    text = tab.label,
                                     style = MaterialTheme.typography.labelSmall,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             },
-                            modifier = Modifier.testTag("nav_rail_${dest.route}")
+                            modifier = Modifier.testTag("nav_rail_${tab.route}")
                         )
                     }
                 }
@@ -204,7 +178,8 @@ fun FinanceAppShell(
                         navController = navController,
                         viewModelFactory = viewModelFactory,
                         settingsViewModel = settingsViewModel,
-                        onNavigate = ::navigateTo
+                        onNavigateToTab = ::navigateToTab,
+                        onNavigateToSettings = ::navigateToSettings
                     )
                 }
             }
@@ -213,10 +188,12 @@ fun FinanceAppShell(
                 containerColor = MaterialTheme.colorScheme.background,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 bottomBar = {
-                    FinanceBottomNavigationBar(
-                        currentRoute = currentRoute,
-                        onSelectDestination = ::navigateTo
-                    )
+                    if (currentRoute != ROUTE_SETTINGS) {
+                        FinanceBottomNavigationBar(
+                            currentRoute = currentRoute,
+                            onSelectTab = ::navigateToTab
+                        )
+                    }
                 }
             ) { innerPadding ->
                 Box(
@@ -229,7 +206,8 @@ fun FinanceAppShell(
                         navController = navController,
                         viewModelFactory = viewModelFactory,
                         settingsViewModel = settingsViewModel,
-                        onNavigate = ::navigateTo
+                        onNavigateToTab = ::navigateToTab,
+                        onNavigateToSettings = ::navigateToSettings
                     )
                 }
             }
@@ -240,7 +218,7 @@ fun FinanceAppShell(
 @Composable
 private fun FinanceBottomNavigationBar(
     currentRoute: String,
-    onSelectDestination: (FinanceDestination) -> Unit
+    onSelectTab: (FinanceTab) -> Unit
 ) {
     val financeColors = LocalFinanceColors.current
     Surface(
@@ -272,19 +250,19 @@ private fun FinanceBottomNavigationBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                FinanceDestination.entries.forEach { dest ->
-                    val selected = currentRoute == dest.route
+                FinanceTab.entries.forEach { tab ->
+                    val selected = currentRoute == tab.route
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable { onSelectDestination(dest) }
+                            .clickable { onSelectTab(tab) }
                             .padding(vertical = 4.dp)
-                            .testTag("bottom_nav_${dest.route}"),
+                            .testTag("bottom_nav_${tab.route}"),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
@@ -299,12 +277,12 @@ private fun FinanceBottomNavigationBar(
                                         Color.Transparent
                                     }
                                 )
-                                .padding(horizontal = 12.dp, vertical = 5.dp),
+                                .padding(horizontal = 16.dp, vertical = 5.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                contentDescription = dest.fullLabel,
+                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                contentDescription = tab.label,
                                 tint = if (selected) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(21.dp)
@@ -312,7 +290,7 @@ private fun FinanceBottomNavigationBar(
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             if (selected) {
                                 GlowingIndicatorDot(
@@ -321,7 +299,7 @@ private fun FinanceBottomNavigationBar(
                                 )
                             }
                             Text(
-                                text = dest.shortLabel,
+                                text = tab.label,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                 ),
@@ -344,43 +322,38 @@ private fun FinanceNavHost(
     navController: NavHostController,
     viewModelFactory: FinanceViewModelFactory,
     settingsViewModel: AppSettingsViewModel,
-    onNavigate: (FinanceDestination) -> Unit
+    onNavigateToTab: (FinanceTab) -> Unit,
+    onNavigateToSettings: () -> Unit
 ) {
     val fadeMs = LocalRichPathTokens.current.motion.fadeDurationMs
 
     NavHost(
         navController = navController,
-        startDestination = FinanceDestination.DASHBOARD.route,
+        startDestination = FinanceTab.HOME.route,
         enterTransition = { fadeIn(animationSpec = tween(fadeMs)) },
         exitTransition = { fadeOut(animationSpec = tween(fadeMs)) }
     ) {
-        composable(FinanceDestination.DASHBOARD.route) {
+        composable(FinanceTab.HOME.route) {
             val vm: DashboardViewModel = viewModel(factory = viewModelFactory)
             DashboardRoute(
                 viewModel = vm,
-                onNavigateToTransactions = { onNavigate(FinanceDestination.TRANSACTIONS) },
-                onNavigateToBudgets = { onNavigate(FinanceDestination.BUDGETS) },
-                onNavigateToAnalytics = { onNavigate(FinanceDestination.ANALYTICS) }
+                onNavigateToActivity = { onNavigateToTab(FinanceTab.ACTIVITY) },
+                onNavigateToSettings = onNavigateToSettings
             )
         }
-        composable(FinanceDestination.TRANSACTIONS.route) {
+        composable(FinanceTab.ACTIVITY.route) {
             val vm: TransactionsViewModel = viewModel(factory = viewModelFactory)
             TransactionsRoute(viewModel = vm)
         }
-        composable(FinanceDestination.ANALYTICS.route) {
+        composable(FinanceTab.STATISTICS.route) {
             val vm: AnalyticsViewModel = viewModel(factory = viewModelFactory)
             AnalyticsRoute(viewModel = vm)
         }
-        composable(FinanceDestination.BUDGETS.route) {
-            val vm: BudgetsViewModel = viewModel(factory = viewModelFactory)
-            BudgetsRoute(viewModel = vm)
-        }
-        composable(FinanceDestination.CATEGORIES.route) {
-            val vm: CategoriesViewModel = viewModel(factory = viewModelFactory)
-            CategoriesRoute(viewModel = vm)
-        }
-        composable(FinanceDestination.SETTINGS.route) {
-            SettingsRoute(viewModel = settingsViewModel)
+        composable(ROUTE_SETTINGS) {
+            SettingsRoute(
+                viewModel = settingsViewModel,
+                onNavigateBack = { navController.popBackStack() }
+            )
         }
     }
 }
