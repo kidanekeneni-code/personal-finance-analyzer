@@ -1,5 +1,9 @@
 package com.keneni.finance.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,30 +14,42 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.keneni.finance.R
 import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionWithCategory
+import com.keneni.finance.sms.DetectedAccountBalance
+import com.keneni.finance.sms.SmsBankSender
 import com.keneni.finance.ui.components.FinanceCard
 import com.keneni.finance.ui.components.GlowingHeroBalanceCard
 import com.keneni.finance.ui.components.PendingSmsNoticeBanner
@@ -45,10 +61,16 @@ import com.keneni.finance.ui.preview.SamplePreviewData
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
+import com.keneni.finance.ui.theme.RichPathSurface
+import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.viewmodel.DashboardUiState
 import com.keneni.finance.ui.viewmodel.DashboardViewModel
+import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun DashboardRoute(
@@ -56,9 +78,48 @@ fun DashboardRoute(
     onNavigateToActivity: () -> Unit,
     onNavigateToSettings: () -> Unit
 ) {
+    val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    var hasSmsPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_SMS
+            ) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        val readGranted = permissions[Manifest.permission.READ_SMS] == true
+        hasSmsPermission = readGranted
+        if (readGranted) {
+            viewModel.onSmsPermissionGranted(context)
+        } else {
+            viewModel.dismissSmsPermissionPrompt()
+        }
+    }
+
+    LaunchedEffect(hasSmsPermission) {
+        if (hasSmsPermission) {
+            viewModel.refreshBalances(context)
+        }
+    }
+
     DashboardScreen(
         uiState = uiState,
+        hasSmsPermission = hasSmsPermission,
+        onRequestSmsPermission = {
+            permissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.READ_SMS,
+                    Manifest.permission.RECEIVE_SMS
+                )
+            )
+        },
+        onDismissSmsPermissionPrompt = viewModel::dismissSmsPermissionPrompt,
         onSaveTransaction = viewModel::saveTransaction,
         onDeleteTransaction = viewModel::deleteTransaction,
         onNavigateToActivity = onNavigateToActivity,
@@ -69,10 +130,13 @@ fun DashboardRoute(
 @Composable
 fun DashboardScreen(
     uiState: DashboardUiState,
-    onSaveTransaction: (TransactionEntity) -> Unit,
-    onDeleteTransaction: (Long) -> Unit,
-    onNavigateToActivity: () -> Unit,
-    onNavigateToSettings: () -> Unit
+    hasSmsPermission: Boolean = false,
+    onRequestSmsPermission: () -> Unit = {},
+    onDismissSmsPermissionPrompt: () -> Unit = {},
+    onSaveTransaction: (TransactionEntity) -> Unit = {},
+    onDeleteTransaction: (Long) -> Unit = {},
+    onNavigateToActivity: () -> Unit = {},
+    onNavigateToSettings: () -> Unit = {}
 ) {
     val tokens = LocalRichPathTokens.current
     var showAddSheet by remember { mutableStateOf(false) }
@@ -81,6 +145,59 @@ fun DashboardScreen(
     val greeting = remember { timeOfDayGreeting() }
     val latestTransactions = remember(uiState.recentTransactions) {
         uiState.recentTransactions.take(3)
+    }
+
+    // Post-onboarding SMS Explanation Dialog (one-time choice, no nagging loops)
+    if (!uiState.hasPromptedSmsPermissions) {
+        AlertDialog(
+            onDismissRequest = onDismissSmsPermissionPrompt,
+            title = {
+                Text(
+                    text = "Read Bank Messages?",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Keneni Finance can detect your bank and Telebirr balances automatically from your phone's SMS messages.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "• Reads CBE, Awash, Bank of Abyssinia, and Telebirr alerts locally\n• 100% offline — zero data uploaded, ever\n• Optional — manual transaction entry always works",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = onRequestSmsPermission,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    modifier = Modifier.testTag("sms_dialog_allow_button")
+                ) {
+                    Text("Allow")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDismissSmsPermissionPrompt,
+                    modifier = Modifier.testTag("sms_dialog_not_now_button")
+                ) {
+                    Text(
+                        "Not now",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            containerColor = if (LocalFinanceColors.current.isDark) RichPathSurface else MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(20.dp)
+        )
     }
 
     if (showAddSheet || editingTransaction != null) {
@@ -192,6 +309,113 @@ fun DashboardScreen(
                     )
                 }
 
+                // Dedicated Section: "My accounts" (detected from SMS inbox)
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.xs)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "My accounts",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            if (hasSmsPermission && uiState.detectedBalances.isNotEmpty()) {
+                                val totalDetected = uiState.detectedBalances.sumOf { it.balance }
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                ) {
+                                    Text(
+                                        text = "Total ${FinanceFormatters.formatMoney(totalDetected, uiState.currencyCode)}",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (!hasSmsPermission) {
+                            FinanceCard(contentPadding = 14.dp) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Allow message reading to see CBE / Awash / Telebirr balances",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                    )
+                                    Button(
+                                        onClick = onRequestSmsPermission,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                        modifier = Modifier.testTag("allow_sms_reading_button")
+                                    ) {
+                                        Text("Allow", style = MaterialTheme.typography.labelLarge)
+                                    }
+                                }
+                            }
+                        } else if (uiState.detectedBalances.isEmpty()) {
+                            FinanceCard {
+                                Text(
+                                    text = "No bank balance found in messages yet",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else {
+                            FinanceCard(contentPadding = 12.dp) {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    uiState.detectedBalances.forEachIndexed { index, account ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("account_item_${account.sender.name.lowercase()}"),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    text = account.sender.accountDisplayName(),
+                                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = "from messages, ${formatDetectedDate(account.dateEpochMillis)}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Text(
+                                                text = FinanceFormatters.formatMoney(account.balance, uiState.currencyCode),
+                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                        if (index < uiState.detectedBalances.lastIndex) {
+                                            HorizontalDivider(
+                                                color = LocalFinanceColors.current.cardBorder.copy(alpha = 0.5f)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Pending SMS Notice (strictly hidden when pendingSmsCount == 0)
                 if (uiState.pendingSmsCount > 0) {
                     item {
@@ -242,6 +466,24 @@ fun DashboardScreen(
     }
 }
 
+private fun SmsBankSender.accountDisplayName(): String = when (this) {
+    SmsBankSender.TELEBIRR -> "Telebirr"
+    SmsBankSender.CBE -> "Commercial Bank of Ethiopia (CBE)"
+    SmsBankSender.AWASH -> "Awash Bank"
+    SmsBankSender.BOA -> "Bank of Abyssinia (BOA)"
+}
+
+private fun formatDetectedDate(epochMillis: Long): String {
+    val date = Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+    val today = LocalDate.now()
+    return when {
+        date == today -> "Today"
+        date == today.minusDays(1) -> "Yesterday"
+        date.year == today.year -> date.format(DateTimeFormatter.ofPattern("MMM d"))
+        else -> date.format(DateTimeFormatter.ofPattern("MMM d, yyyy"))
+    }
+}
+
 private fun timeOfDayGreeting(hour: Int = LocalTime.now().hour): String = when (hour) {
     in 5..11 -> "Good morning"
     in 12..16 -> "Good afternoon"
@@ -262,8 +504,14 @@ private fun DashboardScreenDarkPreview() {
                 recentTransactions = SamplePreviewData.transactions,
                 categories = SamplePreviewData.categories,
                 hasAnyTransactions = true,
-                pendingSmsCount = 0
+                pendingSmsCount = 0,
+                hasPromptedSmsPermissions = true,
+                detectedBalances = listOf(
+                    DetectedAccountBalance(SmsBankSender.CBE, 30.0, System.currentTimeMillis()),
+                    DetectedAccountBalance(SmsBankSender.AWASH, 40.0, System.currentTimeMillis())
+                )
             ),
+            hasSmsPermission = true,
             onSaveTransaction = {},
             onDeleteTransaction = {},
             onNavigateToActivity = {},
@@ -284,8 +532,11 @@ private fun DashboardScreenEmptyPreview() {
                 expensesThisMonth = 0.0,
                 recentTransactions = emptyList(),
                 hasAnyTransactions = false,
-                pendingSmsCount = 0
+                pendingSmsCount = 0,
+                hasPromptedSmsPermissions = true,
+                detectedBalances = emptyList()
             ),
+            hasSmsPermission = false,
             onSaveTransaction = {},
             onDeleteTransaction = {},
             onNavigateToActivity = {},

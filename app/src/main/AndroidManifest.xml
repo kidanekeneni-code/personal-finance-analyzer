@@ -7,11 +7,14 @@
         android:required="false" />
 
     <!--
-        Restricted SMS permission for direct APK distribution only (see docs/SMS_POLICY.md).
-        Requested at runtime ONLY if the user explicitly enables SMS detection in Settings.
-        READ_SMS is intentionally omitted; only newly received alerts are inspected locally.
+        SMS permissions for direct APK distribution (see docs/SMS_POLICY.md).
+        Requested at runtime with explicit explanation:
+        - RECEIVE_SMS to detect newly incoming bank transactions for pending review.
+        - READ_SMS to detect current account balances locally from allowlisted bank messages.
+        Zero data is uploaded; 100% device-local processing without network permission.
     -->
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <uses-permission android:name="android.permission.READ_SMS" />
 
     <application
         android:name=".FinanceApplication"

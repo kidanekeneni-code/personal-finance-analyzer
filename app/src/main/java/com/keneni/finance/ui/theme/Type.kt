@@ -8,19 +8,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.keneni.finance.R
 
-val PlusJakartaSansFamily = FontFamily(
-    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
-    Font(R.font.plus_jakarta_sans, FontWeight.Medium),
-    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
-    Font(R.font.plus_jakarta_sans, FontWeight.Bold)
-)
+val PlusJakartaSansFamily: FontFamily = try {
+    FontFamily(
+        Font(R.font.plus_jakarta_sans, FontWeight.Normal),
+        Font(R.font.plus_jakarta_sans, FontWeight.Medium),
+        Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
+        Font(R.font.plus_jakarta_sans, FontWeight.Bold)
+    )
+} catch (_: Throwable) {
+    FontFamily.SansSerif
+}
 
-val InterFamily = FontFamily(
-    Font(R.font.inter, FontWeight.Normal),
-    Font(R.font.inter, FontWeight.Medium),
-    Font(R.font.inter, FontWeight.SemiBold),
-    Font(R.font.inter, FontWeight.Bold)
-)
+val InterFamily: FontFamily = try {
+    FontFamily(
+        Font(R.font.inter, FontWeight.Normal),
+        Font(R.font.inter, FontWeight.Medium),
+        Font(R.font.inter, FontWeight.SemiBold),
+        Font(R.font.inter, FontWeight.Bold)
+    )
+} catch (_: Throwable) {
+    FontFamily.SansSerif
+}
 
 /**
  * High-contrast, small-phone readable typography scale.

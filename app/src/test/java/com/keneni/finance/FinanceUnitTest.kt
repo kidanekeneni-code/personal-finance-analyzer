@@ -27,8 +27,10 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.keneni.finance.sms.DetectedAccountBalance
 import com.keneni.finance.sms.LocalSmsTransactionParser
 import com.keneni.finance.sms.SmsBankSender
+import com.keneni.finance.ui.navigation.FinanceNavigationState
 import java.io.File
 import java.nio.file.Files
 import java.time.LocalDate
@@ -1335,6 +1337,182 @@ class FinanceUnitTest {
         assertFalse(defaultPrefs.smsDetectionEnabled)
         assertFalse(defaultPrefs.hasCompletedOnboarding)
     }
+
+    @Test
+    fun testFinanceNavigationStateDeterminismAndBugFix() {
+        val nav = FinanceNavigationState()
+        assertEquals(FinanceTab.HOME, nav.selectedTab)
+        assertFalse(nav.isSettingsOpen)
+
+        // Switch to Statistics
+        nav.selectTab(FinanceTab.STATISTICS)
+        assertEquals(FinanceTab.STATISTICS, nav.selectedTab)
+
+        // Fix verification: Keneni reported "Statistics tab -> tap Home bottom tab does not go back Home"
+        nav.selectTab(FinanceTab.HOME)
+        assertEquals(FinanceTab.HOME, nav.selectedTab)
+
+        // Switch to Activity then Home
+        nav.selectTab(FinanceTab.ACTIVITY)
+        assertEquals(FinanceTab.ACTIVITY, nav.selectedTab)
+        nav.selectTab(FinanceTab.HOME)
+        assertEquals(FinanceTab.HOME, nav.selectedTab)
+
+        // Rapid switching between all tab pairs
+        nav.selectTab(FinanceTab.STATISTICS)
+        nav.selectTab(FinanceTab.ACTIVITY)
+        nav.selectTab(FinanceTab.STATISTICS)
+        nav.selectTab(FinanceTab.HOME)
+        assertEquals(FinanceTab.HOME, nav.selectedTab)
+
+        // Settings navigation preserves previous tab
+        nav.selectTab(FinanceTab.STATISTICS)
+        nav.openSettings()
+        assertTrue(nav.isSettingsOpen)
+        assertEquals(FinanceTab.STATISTICS, nav.previousTabBeforeSettings)
+
+        // Close settings returns to Statistics
+        nav.closeSettings()
+        assertFalse(nav.isSettingsOpen)
+        assertEquals(FinanceTab.STATISTICS, nav.selectedTab)
+
+        // Back button hierarchy:
+        // On Statistics -> back returns to Home
+        assertTrue(nav.handleBack())
+        assertEquals(FinanceTab.HOME, nav.selectedTab)
+
+        // On Home -> back is not consumed (bubbles up to system exit)
+        assertFalse(nav.handleBack())
+
+        // In Settings -> back closes settings
+        nav.openSettings()
+        assertTrue(nav.isSettingsOpen)
+        assertTrue(nav.handleBack())
+        assertFalse(nav.isSettingsOpen)
+
+        // Saver roundtrip
+        nav.selectTab(FinanceTab.ACTIVITY)
+        nav.openSettings()
+        val saver = FinanceNavigationState.Saver
+        val saverScope = androidx.compose.runtime.saveable.SaverScope { true }
+        val saved = with(saver) { saverScope.save(nav) } as List<Any>
+        val restored = FinanceNavigationState.Saver.restore(saved)
+        assertNotNull(restored)
+        assertEquals(FinanceTab.ACTIVITY, restored?.selectedTab)
+        assertTrue(restored?.isSettingsOpen == true)
+        assertEquals(FinanceTab.ACTIVITY, restored?.previousTabBeforeSettings)
+    }
+
+    @Test
+    fun testSmsBalanceParserCbeAwashTelebirrBoa() {
+        val timestamp = 1702300000000L
+
+        // 1. CBE - 30 Birr balance test (matches Keneni's account test case)
+        val cbeSms = "Dear customer, your CBE account 100012345678 balance is ETB 30.00. Thank you for banking with CBE."
+        val cbeParsed = LocalSmsTransactionParser.parseBalanceAlert("CBE", cbeSms, timestamp)
+        assertNotNull(cbeParsed)
+        assertEquals(SmsBankSender.CBE, cbeParsed?.sender)
+        assertEquals(30.0, cbeParsed?.balance ?: 0.0, 0.001)
+
+        // 2. Awash - 40 Birr balance test (matches Keneni's account test case)
+        val awashSms = "AwashBank: Dear customer, your current balance is ETB 40.00. Transaction Ref: AW998877."
+        val awashParsed = LocalSmsTransactionParser.parseBalanceAlert("AwashBank", awashSms, timestamp)
+        assertNotNull(awashParsed)
+        assertEquals(SmsBankSender.AWASH, awashParsed?.sender)
+        assertEquals(40.0, awashParsed?.balance ?: 0.0, 0.001)
+
+        // 3. Telebirr balance test
+        val tbSms = "Your available balance is ETB 1,500.50. Thank you for using telebirr."
+        val tbParsed = LocalSmsTransactionParser.parseBalanceAlert("127", tbSms, timestamp)
+        assertNotNull(tbParsed)
+        assertEquals(SmsBankSender.TELEBIRR, tbParsed?.sender)
+        assertEquals(1500.50, tbParsed?.balance ?: 0.0, 0.001)
+
+        // 4. BOA (Abyssinia) balance test
+        val boaSms = "Bank of Abyssinia: You have withdrawn 200.00 ETB. Remaining balance: ETB 2,450.00."
+        val boaParsed = LocalSmsTransactionParser.parseBalanceAlert("Abyssinia", boaSms, timestamp)
+        assertNotNull(boaParsed)
+        assertEquals(SmsBankSender.BOA, boaParsed?.sender)
+        assertEquals(2450.0, boaParsed?.balance ?: 0.0, 0.001)
+
+        // 5. Short Bal: format
+        val shortBalSms = "CBE: Bal: ETB 85.25"
+        val shortBalParsed = LocalSmsTransactionParser.parseBalanceAlert("CBE", shortBalSms, timestamp)
+        assertNotNull(shortBalParsed)
+        assertEquals(85.25, shortBalParsed?.balance ?: 0.0, 0.001)
+
+        // 6. Amharic ቀሪ ሂሳብ format
+        val amharicSms = "የአካውንትዎ ቀሪ ሂሳብ ETB 500.00 ነው::"
+        val amharicParsed = LocalSmsTransactionParser.parseBalanceAlert("CBE", amharicSms, timestamp)
+        assertNotNull(amharicParsed)
+        assertEquals(500.0, amharicParsed?.balance ?: 0.0, 0.001)
+
+        // 7. Ignore OTP messages
+        val otpSms = "Your CBE OTP verification code is 876543. Do not share this code. Bal info omitted."
+        assertNull(LocalSmsTransactionParser.parseBalanceAlert("CBE", otpSms, timestamp))
+
+        // 8. Ignore promotional messages
+        val promoSms = "Promotion: Dial *804# and win a brand new car! Free bonus birr."
+        assertNull(LocalSmsTransactionParser.parseBalanceAlert("127", promoSms, timestamp))
+
+        // 9. Ignore failed/declined transactions
+        val failedSms = "Transaction failed. Debit request declined by system. Current balance unavailable."
+        assertNull(LocalSmsTransactionParser.parseBalanceAlert("Awash", failedSms, timestamp))
+
+        // 10. Ignore non-allowlisted senders
+        val unknownSenderSms = "Your current balance is ETB 10,000.00"
+        assertNull(LocalSmsTransactionParser.parseBalanceAlert("UNKNOWN_SERVICE", unknownSenderSms, timestamp))
+    }
+
+    @Test
+    fun testDataStoreDetectedBalancesSerializationRoundtrip() {
+        val sampleBalances = listOf(
+            DetectedAccountBalance(
+                sender = SmsBankSender.CBE,
+                balance = 30.0,
+                dateEpochMillis = 1702300000000L,
+                snippet = "CBE balance is ETB 30.00"
+            ),
+            DetectedAccountBalance(
+                sender = SmsBankSender.AWASH,
+                balance = 40.0,
+                dateEpochMillis = 1702300050000L,
+                snippet = "Awash balance: 40.00"
+            )
+        )
+
+        val serialized = UserPreferencesRepository.serializeBalances(sampleBalances)
+        assertTrue(serialized.contains("CBE|30.0|1702300000000"))
+        assertTrue(serialized.contains("AWASH|40.0|1702300050000"))
+
+        val deserialized = UserPreferencesRepository.deserializeBalances(serialized)
+        assertEquals(2, deserialized.size)
+        assertEquals(SmsBankSender.CBE, deserialized[0].sender)
+        assertEquals(30.0, deserialized[0].balance, 0.001)
+        assertEquals(SmsBankSender.AWASH, deserialized[1].sender)
+        assertEquals(40.0, deserialized[1].balance, 0.001)
+
+        // Safe fallback for null/empty
+        assertTrue(UserPreferencesRepository.deserializeBalances(null).isEmpty())
+        assertTrue(UserPreferencesRepository.deserializeBalances("").isEmpty())
+    }
+
+    @Test
+    fun testChartMathAndDivisionByZeroGuards() {
+        // Test that formatters and calculations never produce NaN or infinite values
+        val formattedZero = FinanceFormatters.formatMoney(0.0, "ETB")
+        assertEquals("ETB 0.00", formattedZero)
+
+        val formattedNegative = FinanceFormatters.formatMoney(-50.0, "ETB")
+        assertEquals("-ETB 50.00", formattedNegative)
+
+        val formattedInfinite = FinanceFormatters.formatMoney(Double.POSITIVE_INFINITY, "ETB")
+        assertEquals("ETB 0.00", formattedInfinite)
+
+        val formattedNaN = FinanceFormatters.formatMoney(Double.NaN, "ETB")
+        assertEquals("ETB 0.00", formattedNaN)
+    }
 }
+
 
 

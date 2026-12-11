@@ -21,11 +21,12 @@ object FinanceFormatters {
     private val shortDateFormatter = DateTimeFormatter.ofPattern("EEE, MMM dd", Locale.US)
 
     fun formatMoney(amount: Double, currencyCode: String, showSign: Boolean = false): String {
+        val safeAmount = if (amount.isFinite()) amount else 0.0
         val symbol = SupportedCurrencies.symbolFor(currencyCode)
-        val absFormatted = standardDecimal.format(abs(amount))
+        val absFormatted = standardDecimal.format(abs(safeAmount))
         val prefix = when {
-            amount < 0 -> "-"
-            showSign && amount > 0 -> "+"
+            safeAmount < 0 -> "-"
+            showSign && safeAmount > 0 -> "+"
             else -> ""
         }
         return if (symbol.length > 1) {
@@ -36,19 +37,21 @@ object FinanceFormatters {
     }
 
     fun formatCompactMoney(amount: Double, currencyCode: String): String {
+        val safeAmount = if (amount.isFinite()) amount else 0.0
         val symbol = SupportedCurrencies.symbolFor(currencyCode)
-        val absValue = abs(amount)
+        val absValue = abs(safeAmount)
         val formatted = when {
             absValue >= 1_000_000 -> String.format(Locale.US, "%.1fM", absValue / 1_000_000)
             absValue >= 1_000 -> String.format(Locale.US, "%.1fK", absValue / 1_000)
             else -> wholeDecimal.format(absValue)
         }
-        val sign = if (amount < 0) "-" else ""
+        val sign = if (safeAmount < 0) "-" else ""
         return if (symbol.length > 1) "$sign$symbol $formatted" else "$sign$symbol$formatted"
     }
 
     fun formatCompactAxis(amount: Double): String {
-        val absValue = abs(amount)
+        val safeAmount = if (amount.isFinite()) amount else 0.0
+        val absValue = abs(safeAmount)
         return when {
             absValue >= 1_000_000 -> String.format(Locale.US, "%.1fM", absValue / 1_000_000)
             absValue >= 1_000 -> String.format(Locale.US, "%.1fK", absValue / 1_000)
@@ -75,8 +78,9 @@ object FinanceFormatters {
         }
     }
 
-    fun toLocalDate(epochMillis: Long): LocalDate =
+    fun toLocalDate(epochMillis: Long): LocalDate = runCatching {
         Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+    }.getOrDefault(LocalDate.now())
 
     fun toYearMonth(epochMillis: Long): YearMonth = YearMonth.from(toLocalDate(epochMillis))
 

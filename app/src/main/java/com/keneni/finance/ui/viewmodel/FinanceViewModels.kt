@@ -125,7 +125,9 @@ data class DashboardUiState(
     val topCategoryBudgets: List<CategoryBudgetProgress> = emptyList(),
     val categories: List<CategoryEntity> = emptyList(),
     val hasAnyTransactions: Boolean = false,
-    val pendingSmsCount: Int = 0
+    val pendingSmsCount: Int = 0,
+    val hasPromptedSmsPermissions: Boolean = false,
+    val detectedBalances: List<com.keneni.finance.sms.DetectedAccountBalance> = emptyList()
 )
 
 class DashboardViewModel(
@@ -150,13 +152,39 @@ class DashboardViewModel(
             rawAllTxs = rawAllTxs,
             pendingCount = pendingCount,
             allBudgets = allBudgets,
-            allCats = allCats
+            allCats = allCats,
+            hasPromptedSmsPermissions = prefs.hasPromptedSmsPermissions,
+            detectedBalances = prefs.detectedBalances
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = DashboardUiState()
     )
+
+    fun dismissSmsPermissionPrompt() {
+        viewModelScope.launch {
+            preferencesRepository.setHasPromptedSmsPermissions(true)
+        }
+    }
+
+    fun onSmsPermissionGranted(context: android.content.Context) {
+        viewModelScope.launch {
+            preferencesRepository.setHasPromptedSmsPermissions(true)
+            preferencesRepository.setSmsDetectionEnabled(true)
+            refreshBalances(context)
+        }
+    }
+
+    fun refreshBalances(context: android.content.Context) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val balances = com.keneni.finance.sms.SmsInboxScanner.scanLatestBalances(context)
+            if (balances.isNotEmpty()) {
+                preferencesRepository.setDetectedBalances(balances)
+            }
+        }
+    }
+
 
     fun previousMonth() {
         selectedMonthFlow.update { it.minusMonths(1) }
@@ -191,7 +219,9 @@ class DashboardViewModel(
             rawAllTxs: List<TransactionWithCategory>,
             pendingCount: Int,
             allBudgets: List<BudgetEntity> = emptyList(),
-            allCats: List<CategoryEntity> = emptyList()
+            allCats: List<CategoryEntity> = emptyList(),
+            hasPromptedSmsPermissions: Boolean = false,
+            detectedBalances: List<com.keneni.finance.sms.DetectedAccountBalance> = emptyList()
         ): DashboardUiState {
             val allTxs = rawAllTxs.filter { it.transaction.isApproved }
             val totalIncomeAll = allTxs
@@ -257,9 +287,12 @@ class DashboardViewModel(
                 topCategoryBudgets = categoryBudgets,
                 categories = allCats,
                 hasAnyTransactions = allTxs.isNotEmpty(),
-                pendingSmsCount = pendingCount
+                pendingSmsCount = pendingCount,
+                hasPromptedSmsPermissions = hasPromptedSmsPermissions,
+                detectedBalances = detectedBalances
             )
         }
+
     }
 }
 

@@ -7,6 +7,8 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.keneni.finance.sms.DetectedAccountBalance
+import com.keneni.finance.sms.SmsBankSender
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -18,7 +20,9 @@ data class UserPreferences(
     val currencyCode: String = DEFAULT_CURRENCY,
     val isDarkTheme: Boolean = true,
     val smsDetectionEnabled: Boolean = false,
-    val hasCompletedOnboarding: Boolean = false
+    val hasCompletedOnboarding: Boolean = false,
+    val hasPromptedSmsPermissions: Boolean = false,
+    val detectedBalances: List<DetectedAccountBalance> = emptyList()
 ) {
     companion object {
         const val DEFAULT_CURRENCY = "ETB"
@@ -52,14 +56,19 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
         val IS_DARK_THEME = booleanPreferencesKey("is_dark_theme")
         val SMS_DETECTION_ENABLED = booleanPreferencesKey("sms_detection_enabled")
         val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
+        val HAS_PROMPTED_SMS_PERMISSIONS = booleanPreferencesKey("has_prompted_sms_permissions")
+        val DETECTED_BALANCES = stringPreferencesKey("detected_account_balances")
     }
 
     val userPreferences: Flow<UserPreferences> = dataStore.data.map { prefs ->
+        val rawBalances = prefs[Keys.DETECTED_BALANCES]
         UserPreferences(
             currencyCode = prefs[Keys.CURRENCY_CODE] ?: UserPreferences.DEFAULT_CURRENCY,
             isDarkTheme = prefs[Keys.IS_DARK_THEME] ?: true,
             smsDetectionEnabled = prefs[Keys.SMS_DETECTION_ENABLED] ?: false,
-            hasCompletedOnboarding = prefs[Keys.HAS_COMPLETED_ONBOARDING] ?: false
+            hasCompletedOnboarding = prefs[Keys.HAS_COMPLETED_ONBOARDING] ?: false,
+            hasPromptedSmsPermissions = prefs[Keys.HAS_PROMPTED_SMS_PERMISSIONS] ?: false,
+            detectedBalances = deserializeBalances(rawBalances)
         )
     }
 
@@ -87,6 +96,18 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
         }
     }
 
+    suspend fun setHasPromptedSmsPermissions(prompted: Boolean = true) {
+        dataStore.edit { prefs ->
+            prefs[Keys.HAS_PROMPTED_SMS_PERMISSIONS] = prompted
+        }
+    }
+
+    suspend fun setDetectedBalances(balances: List<DetectedAccountBalance>) {
+        dataStore.edit { prefs ->
+            prefs[Keys.DETECTED_BALANCES] = serializeBalances(balances)
+        }
+    }
+
     suspend fun restoreSettings(
         smsDetectionEnabled: Boolean,
         currencyCode: String,
@@ -96,6 +117,31 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
             prefs[Keys.SMS_DETECTION_ENABLED] = smsDetectionEnabled
             prefs[Keys.CURRENCY_CODE] = currencyCode
             prefs[Keys.IS_DARK_THEME] = isDarkTheme
+        }
+    }
+
+    companion object {
+        fun serializeBalances(balances: List<DetectedAccountBalance>): String {
+            return balances.joinToString(";;") { item ->
+                val safeSnippet = item.snippet.replace(";;", " ").replace("|", " ")
+                "${item.sender.name}|${item.balance}|${item.dateEpochMillis}|$safeSnippet"
+            }
+        }
+
+        fun deserializeBalances(raw: String?): List<DetectedAccountBalance> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return raw.split(";;").mapNotNull { entry ->
+                val parts = entry.split("|")
+                if (parts.size >= 3) {
+                    val sender = runCatching { SmsBankSender.valueOf(parts[0]) }.getOrNull()
+                    val balance = parts[1].toDoubleOrNull()
+                    val date = parts[2].toLongOrNull()
+                    val snippet = if (parts.size >= 4) parts[3] else ""
+                    if (sender != null && balance != null && date != null) {
+                        DetectedAccountBalance(sender, balance, date, snippet)
+                    } else null
+                } else null
+            }
         }
     }
 }

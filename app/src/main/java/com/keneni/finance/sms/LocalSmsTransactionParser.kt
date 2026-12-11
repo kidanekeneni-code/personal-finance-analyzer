@@ -22,6 +22,14 @@ data class ParsedSmsIncome(
     val bodyPreview: String
 )
 
+data class DetectedAccountBalance(
+    val sender: SmsBankSender,
+    val balance: Double,
+    val dateEpochMillis: Long,
+    val snippet: String = ""
+)
+
+
 /**
  * Pure Kotlin local SMS alert parser for allowlisted Ethiopian bank & mobile money senders.
  * Zero network calls, zero AI/cloud APIs, and zero Android framework dependencies.
@@ -186,6 +194,70 @@ object LocalSmsTransactionParser {
             bodyPreview = preview
         )
     }
+
+    private val balanceAlertRegexes = listOf(
+        // "balance is ETB 30.00", "current balance is ETB 40.00", "available balance: 1,500.50"
+        Regex("""(?i)\b(?:available|current|remaining|account|your|new)?\s*balance\s*(?:is)?\s*[:=]?\s*(?:ETB|Birr|Br\.?)?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
+        // "balance is 30.00 ETB"
+        Regex("""(?i)\b(?:available|current|remaining|account|your|new)?\s*balance\s*(?:is)?\s*[:=]?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:ETB|Birr|Br\.?)"""),
+        // "bal: ETB 30.00", "bal = 30.00"
+        Regex("""(?i)\bbal(?:ance)?\s*[:=]\s*(?:ETB|Birr|Br\.?)?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
+        // "bal ETB 30.00", "bal birr 30"
+        Regex("""(?i)\bbal\s+(?:ETB|Birr|Br\.?)\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
+        // "ETB 30.00 available balance"
+        Regex("""(?i)(?:ETB|Birr|Br\.?)\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:available|current|remaining)?\s*balance\b"""),
+        // Amharic "ቀሪ ሂሳብ ETB 500.00" or "ቀሪ ሂሳብ: 500.00 ብር"
+        Regex("""(?i)ቀሪ\s*ሂሳብ\s*[:=]?\s*(?:ETB|Birr|Br\.?|ብር)?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
+        // Amharic "500.00 ብር ቀሪ ሂሳብ"
+        Regex("""([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:ETB|Birr|Br\.?|ብር)?\s*ቀሪ\s*ሂሳብ""")
+    )
+
+    /**
+     * Parses the latest account or mobile money balance from allowlisted bank SMS messages.
+     * Rejects OTP, promotional, reversed, failed, or cancelled messages.
+     * Returns null if sender is not allowlisted or no valid non-negative balance is detected.
+     */
+    fun parseBalanceAlert(
+        rawSender: String?,
+        body: String?,
+        timestampMillis: Long
+    ): DetectedAccountBalance? {
+        val sender = matchAllowlistedSender(rawSender) ?: return null
+        val normalizedBody = body?.trim()?.replace(Regex("\\s+"), " ") ?: return null
+        if (normalizedBody.isEmpty()) return null
+
+        val lower = normalizedBody.lowercase(Locale.US)
+
+        // Ignore failure, reversal, OTP, and promo messages
+        if (failureOrReversalKeywords.any { lower.contains(it) }) return null
+        if (otpOrPromoKeywords.any { lower.contains(it) }) return null
+
+        val hasBalanceKeyword = lower.contains("balance") ||
+            lower.contains("bal:") ||
+            lower.contains("bal ") ||
+            normalizedBody.contains("ቀሪ ሂሳብ")
+        if (!hasBalanceKeyword) return null
+
+        for (regex in balanceAlertRegexes) {
+            val match = regex.find(normalizedBody)
+            if (match != null) {
+                val numStr = match.groupValues.getOrNull(1)
+                if (!numStr.isNullOrEmpty()) {
+                    val amount = parseNumber(numStr)
+                    if (amount != null && amount.isFinite() && amount >= 0.0) {
+                        return DetectedAccountBalance(
+                            sender = sender,
+                            balance = amount,
+                            dateEpochMillis = timestampMillis,
+                            snippet = normalizedBody.take(160)
+                        )
+                    }
+                }
+            }
+        }
+        return null
+    }
+
 
     fun buildDedupeKey(
         sender: SmsBankSender,
