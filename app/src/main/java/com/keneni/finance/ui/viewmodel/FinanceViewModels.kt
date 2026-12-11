@@ -2,8 +2,11 @@ package com.keneni.finance.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.keneni.finance.data.backup.BackupSettingsSnapshot
+import com.keneni.finance.data.backup.ValidatedBackupData
 import com.keneni.finance.data.local.entity.BudgetEntity
 import com.keneni.finance.data.local.entity.CategoryEntity
+import com.keneni.finance.data.local.entity.PendingSmsEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
@@ -17,79 +20,72 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 
-// ---------------- Shared App Settings & Data Actions ----------------
+// ---------------- Shared App Settings & Privacy ----------------
 
 data class SettingsUiState(
+    val smsDetectionEnabled: Boolean = false,
     val currencyCode: String = UserPreferences.DEFAULT_CURRENCY,
-    val isDarkTheme: Boolean = true,
-    val transactionCount: Int = 0,
-    val categoryCount: Int = 0,
-    val budgetCount: Int = 0
+    val isDarkTheme: Boolean = true
 )
 
 class AppSettingsViewModel(
     private val repository: FinanceRepository,
     private val preferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
-    val uiState: StateFlow<SettingsUiState> = combine(
-        preferencesRepository.userPreferences,
-        repository.allTransactions,
-        repository.allCategories,
-        repository.allBudgets
-    ) { prefs, txs, cats, budgets ->
-        SettingsUiState(
-            currencyCode = prefs.currencyCode,
-            isDarkTheme = prefs.isDarkTheme,
-            transactionCount = txs.size,
-            categoryCount = cats.size,
-            budgetCount = budgets.size
-        )
-    }.stateIn(
+    val uiState: StateFlow<SettingsUiState> = preferencesRepository.userPreferences
+        .map { prefs ->
+            SettingsUiState(
+                smsDetectionEnabled = prefs.smsDetectionEnabled,
+                currencyCode = prefs.currencyCode,
+                isDarkTheme = prefs.isDarkTheme
+            )
+        }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = SettingsUiState()
     )
 
-    fun setCurrencyCode(code: String) {
+    fun setSmsDetectionEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            preferencesRepository.setCurrencyCode(code)
+            preferencesRepository.setSmsDetectionEnabled(enabled)
         }
     }
 
-    fun setDarkTheme(isDark: Boolean) {
-        viewModelScope.launch {
-            preferencesRepository.setDarkTheme(isDark)
-        }
+    suspend fun generateCsvExport(): String = repository.generateCsvExport()
+
+    suspend fun generateJsonBackup(): String {
+        val prefs = preferencesRepository.userPreferences.first()
+        return repository.generateJsonBackup(
+            BackupSettingsSnapshot(
+                smsDetectionEnabled = prefs.smsDetectionEnabled,
+                currencyCode = prefs.currencyCode,
+                isDarkTheme = prefs.isDarkTheme
+            )
+        )
     }
 
-    fun loadStudentDemoData(onComplete: () -> Unit = {}) {
-        viewModelScope.launch {
-            repository.loadStudentDemoData()
-            onComplete()
+    fun validateBackupJson(jsonContent: String): Result<ValidatedBackupData> =
+        repository.validateJsonBackup(jsonContent)
+
+    suspend fun applyValidatedRestore(validated: ValidatedBackupData): Result<Int> {
+        val result = repository.applyValidatedBackup(validated)
+        if (result.isSuccess) {
+            preferencesRepository.restoreSettings(
+                smsDetectionEnabled = validated.settings.smsDetectionEnabled,
+                currencyCode = validated.settings.currencyCode,
+                isDarkTheme = validated.settings.isDarkTheme
+            )
         }
+        return result
     }
-
-    fun clearAllUserData(onComplete: () -> Unit = {}) {
-        viewModelScope.launch {
-            repository.clearAllUserData()
-            onComplete()
-        }
-    }
-
-    suspend fun generateCsvExport(): String =
-        repository.generateCsvExport(uiState.value.currencyCode)
-
-    suspend fun generateJsonBackup(): String =
-        repository.generateJsonBackup()
-
-    suspend fun restoreJsonBackup(jsonContent: String): Result<Int> =
-        repository.restoreFromJsonBackup(jsonContent)
 }
 
 // ---------------- Dashboard ----------------
@@ -133,10 +129,13 @@ class DashboardViewModel(
     val uiState: StateFlow<DashboardUiState> = combine(
         selectedMonthFlow,
         preferencesRepository.userPreferences,
-        repository.allTransactions,
+        combine(repository.allTransactions, repository.pendingSmsCount) { txs, pending ->
+            txs to pending
+        },
         repository.allBudgets,
         repository.allCategories
-    ) { month, prefs, rawAllTxs, allBudgets, allCats ->
+    ) { month, prefs, txsAndPending, allBudgets, allCats ->
+        val (rawAllTxs, pendingCount) = txsAndPending
         val allTxs = rawAllTxs.filter { it.transaction.isApproved }
         val totalIncomeAll = allTxs
             .filter { it.transaction.type == TransactionType.INCOME }
@@ -200,7 +199,8 @@ class DashboardViewModel(
             overallBudgetSpent = monthExpense,
             topCategoryBudgets = categoryBudgets,
             categories = allCats,
-            hasAnyTransactions = allTxs.isNotEmpty()
+            hasAnyTransactions = allTxs.isNotEmpty(),
+            pendingSmsCount = pendingCount
         )
     }.stateIn(
         scope = viewModelScope,
@@ -240,7 +240,8 @@ class DashboardViewModel(
 data class TransactionsUiState(
     val currencyCode: String = UserPreferences.DEFAULT_CURRENCY,
     val transactions: List<TransactionWithCategory> = emptyList(),
-    val categories: List<CategoryEntity> = emptyList()
+    val categories: List<CategoryEntity> = emptyList(),
+    val pendingSms: List<PendingSmsEntity> = emptyList()
 )
 
 class TransactionsViewModel(
@@ -250,12 +251,14 @@ class TransactionsViewModel(
     val uiState: StateFlow<TransactionsUiState> = combine(
         preferencesRepository.userPreferences,
         repository.allTransactions,
-        repository.allCategories
-    ) { prefs, allTxs, allCats ->
+        repository.allCategories,
+        repository.allPendingSms
+    ) { prefs, allTxs, allCats, pendingList ->
         TransactionsUiState(
             currencyCode = prefs.currencyCode,
             transactions = filterApprovedChronological(allTxs),
-            categories = allCats
+            categories = allCats,
+            pendingSms = pendingList
         )
     }.stateIn(
         scope = viewModelScope,
@@ -272,6 +275,24 @@ class TransactionsViewModel(
     fun deleteTransaction(id: Long) {
         viewModelScope.launch {
             repository.deleteTransaction(id)
+        }
+    }
+
+    fun approvePendingSms(pendingId: Long, categoryId: Long? = null) {
+        viewModelScope.launch {
+            repository.approvePendingSms(pendingId, categoryId)
+        }
+    }
+
+    fun approvePendingWithEdits(pendingId: Long, editedTx: TransactionEntity) {
+        viewModelScope.launch {
+            repository.approvePendingWithEdits(pendingId, editedTx)
+        }
+    }
+
+    fun rejectPendingSms(pendingId: Long) {
+        viewModelScope.launch {
+            repository.rejectPendingSms(pendingId)
         }
     }
 

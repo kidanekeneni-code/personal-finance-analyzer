@@ -89,3 +89,27 @@ data class BudgetEntity(
         const val OVERALL_BUDGET_CATEGORY_ID: Long = -1L
     }
 }
+
+@Entity(
+    tableName = "pending_sms",
+    indices = [Index(value = ["dedupeKey"], unique = true)]
+)
+data class PendingSmsEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val senderName: String,
+    val rawSender: String,
+    val amount: Double,
+    val dateEpochMillis: Long,
+    val referenceId: String? = null,
+    val dedupeKey: String,
+    val bodyPreview: String = "",
+    val isApproved: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "handled_sms_keys")
+data class HandledSmsKeyEntity(
+    @PrimaryKey val dedupeKey: String,
+    val handledAt: Long = System.currentTimeMillis()
+)
+

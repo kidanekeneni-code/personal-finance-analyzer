@@ -1,8 +1,11 @@
 package com.keneni.finance.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,22 +26,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Backup
-import androidx.compose.material.icons.rounded.CurrencyExchange
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Restore
-import androidx.compose.material.icons.rounded.School
-import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -47,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,7 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -64,10 +62,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.keneni.finance.BuildConfig
 import com.keneni.finance.R
-import com.keneni.finance.data.preferences.SupportedCurrencies
+import com.keneni.finance.data.backup.ValidatedBackupData
 import com.keneni.finance.ui.components.FinanceCard
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.theme.LocalRichPathTokens
@@ -86,8 +88,44 @@ fun SettingsRoute(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    var pendingRestoreData by remember { mutableStateOf<ValidatedBackupData?>(null) }
+
+    fun checkReceiveSmsPermission(): Boolean =
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECEIVE_SMS
+        ) == PackageManager.PERMISSION_GRANTED
+
+    var hasSmsPermission by remember { mutableStateOf(checkReceiveSmsPermission()) }
+    var smsStatusNotice by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasSmsPermission = checkReceiveSmsPermission()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    val receiveSmsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasSmsPermission = granted
+        if (granted) {
+            smsStatusNotice = null
+            viewModel.setSmsDetectionEnabled(true)
+        } else {
+            viewModel.setSmsDetectionEnabled(false)
+            smsStatusNotice = "SMS permission denied or unavailable. Manual entry always works."
+        }
+    }
 
     val csvExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv")
@@ -99,7 +137,7 @@ fun SettingsRoute(
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { stream ->
                             stream.write(csv.toByteArray(Charsets.UTF_8))
-                        } ?: error("Unable to open output stream")
+                        } ?: error("Unable to open destination file.")
                     }
                 }
                 snackbarHostState.showSnackbar(
@@ -120,7 +158,7 @@ fun SettingsRoute(
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { stream ->
                             stream.write(json.toByteArray(Charsets.UTF_8))
-                        } ?: error("Unable to open output stream")
+                        } ?: error("Unable to open destination file.")
                     }
                 }
                 snackbarHostState.showSnackbar(
@@ -139,30 +177,100 @@ fun SettingsRoute(
                 val contentResult = runCatching {
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                            ?: error("Unable to read backup file")
+                            ?: error("Unable to read backup file.")
                     }
                 }
-                val message = contentResult.fold(
+                contentResult.fold(
                     onSuccess = { jsonText ->
-                        val restored = viewModel.restoreJsonBackup(jsonText)
-                        restored.fold(
-                            onSuccess = { count -> "Backup restored ($count transactions)." },
-                            onFailure = { "Invalid backup file format." }
+                        val validatedResult = withContext(Dispatchers.Default) {
+                            viewModel.validateBackupJson(jsonText)
+                        }
+                        validatedResult.fold(
+                            onSuccess = { validated ->
+                                pendingRestoreData = validated
+                            },
+                            onFailure = { err ->
+                                snackbarHostState.showSnackbar(
+                                    err.localizedMessage ?: "Invalid or unsupported backup file."
+                                )
+                            }
                         )
                     },
-                    onFailure = { "Could not read selected file." }
+                    onFailure = {
+                        snackbarHostState.showSnackbar("Could not read selected backup file.")
+                    }
                 )
-                snackbarHostState.showSnackbar(message)
             }
         }
     }
 
+    pendingRestoreData?.let { validated ->
+        AlertDialog(
+            onDismissRequest = { pendingRestoreData = null },
+            title = { Text("Restore from backup?") },
+            text = {
+                Text(
+                    "This replaces all current transactions, categories, and settings with " +
+                        "${validated.transactions.size} transactions and ${validated.categories.size} categories from this backup. This cannot be undone."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingRestoreData = null
+                        scope.launch {
+                            val result = viewModel.applyValidatedRestore(validated)
+                            snackbarHostState.showSnackbar(
+                                result.fold(
+                                    onSuccess = { count -> "Backup restored ($count transactions)." },
+                                    onFailure = { "Restore failed. Current data was kept." }
+                                )
+                            )
+                        }
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.primary
+                    ),
+                    modifier = Modifier.testTag("settings_restore_confirm_button")
+                ) {
+                    Text("Replace & Restore")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRestoreData = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    val effectiveSmsChecked = uiState.smsDetectionEnabled && hasSmsPermission
+    val effectiveNotice = when {
+        uiState.smsDetectionEnabled && !hasSmsPermission ->
+            "SMS permission revoked or unavailable. Manual entry always works."
+        else -> smsStatusNotice
+    }
+
     SettingsScreen(
         uiState = uiState,
+        effectiveSmsEnabled = effectiveSmsChecked,
+        smsStatusNotice = effectiveNotice,
         snackbarHostState = snackbarHostState,
         onNavigateBack = onNavigateBack,
-        onToggleDarkTheme = viewModel::setDarkTheme,
-        onSelectCurrency = viewModel::setCurrencyCode,
+        onToggleSmsDetection = { desiredEnabled ->
+            if (!desiredEnabled) {
+                smsStatusNotice = null
+                viewModel.setSmsDetectionEnabled(false)
+            } else {
+                hasSmsPermission = checkReceiveSmsPermission()
+                if (hasSmsPermission) {
+                    smsStatusNotice = null
+                    viewModel.setSmsDetectionEnabled(true)
+                } else {
+                    receiveSmsPermissionLauncher.launch(Manifest.permission.RECEIVE_SMS)
+                }
+            }
+        },
         onExportCsv = {
             csvExportLauncher.launch("finance_transactions_${LocalDate.now()}.csv")
         },
@@ -170,21 +278,9 @@ fun SettingsRoute(
             jsonBackupLauncher.launch("finance_backup_${LocalDate.now()}.json")
         },
         onRestoreJson = {
-            jsonRestoreLauncher.launch(arrayOf("application/json", "text/plain"))
-        },
-        onLoadStudentDemo = {
-            viewModel.loadStudentDemoData {
-                scope.launch {
-                    snackbarHostState.showSnackbar("Student demo data loaded.")
-                }
-            }
-        },
-        onClearAllData = {
-            viewModel.clearAllUserData {
-                scope.launch {
-                    snackbarHostState.showSnackbar("All local transactions and budgets cleared.")
-                }
-            }
+            jsonRestoreLauncher.launch(
+                arrayOf("application/json", "text/plain", "application/octet-stream")
+            )
         }
     )
 }
@@ -192,116 +288,17 @@ fun SettingsRoute(
 @Composable
 fun SettingsScreen(
     uiState: SettingsUiState,
-    snackbarHostState: SnackbarHostState,
+    effectiveSmsEnabled: Boolean = uiState.smsDetectionEnabled,
+    smsStatusNotice: String? = null,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onNavigateBack: (() -> Unit)? = null,
-    onToggleDarkTheme: (Boolean) -> Unit,
-    onSelectCurrency: (String) -> Unit,
-    onExportCsv: () -> Unit,
-    onBackupJson: () -> Unit,
-    onRestoreJson: () -> Unit,
-    onLoadStudentDemo: () -> Unit,
-    onClearAllData: () -> Unit
+    onToggleSmsDetection: (Boolean) -> Unit,
+    onExportCsv: () -> Unit = {},
+    onBackupJson: () -> Unit = {},
+    onRestoreJson: () -> Unit = {}
 ) {
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
-    var showCurrencyDialog by remember { mutableStateOf(false) }
-    var showPrivacyDialog by remember { mutableStateOf(false) }
-    var showClearDataDialog by remember { mutableStateOf(false) }
-
-    if (showCurrencyDialog) {
-        AlertDialog(
-            onDismissRequest = { showCurrencyDialog = false },
-            title = { Text("Select Currency") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SupportedCurrencies.options.forEach { option ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    onSelectCurrency(option.code)
-                                    showCurrencyDialog = false
-                                }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = uiState.currencyCode == option.code,
-                                onClick = {
-                                    onSelectCurrency(option.code)
-                                    showCurrencyDialog = false
-                                }
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column {
-                                Text(
-                                    text = "${option.code} (${option.symbol})",
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                                Text(
-                                    text = option.label,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showCurrencyDialog = false }) {
-                    Text("Close")
-                }
-            }
-        )
-    }
-
-    if (showPrivacyDialog) {
-        AlertDialog(
-            onDismissRequest = { showPrivacyDialog = false },
-            title = { Text("Privacy & Offline-First") },
-            text = {
-                Text(
-                    "Personal Finance Analyzer operates 100% offline on your device.\n\n" +
-                        "• All transactions, categories, and budgets are stored strictly in your local Room/SQLite database.\n" +
-                        "• No bank connections, no cloud sync, no account login, and no SMS permissions are requested or used.\n" +
-                        "• Exports and backups use Android's system file picker so you stay in complete control of your files."
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { showPrivacyDialog = false }) {
-                    Text("Got it")
-                }
-            }
-        )
-    }
-
-    if (showClearDataDialog) {
-        AlertDialog(
-            onDismissRequest = { showClearDataDialog = false },
-            title = { Text("Clear All Local Data?") },
-            text = {
-                Text("This permanently removes all transactions, budgets, and custom categories from this device. Default categories will remain intact.")
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showClearDataDialog = false
-                        onClearAllData()
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = financeColors.expense)
-                ) {
-                    Text("Clear Data")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearDataDialog = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -316,16 +313,18 @@ fun SettingsScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 720.dp),
+                    .widthIn(max = 720.dp)
+                    .testTag("settings_screen"),
                 contentPadding = PaddingValues(
                     start = tokens.spacing.md,
                     end = tokens.spacing.md,
                     top = tokens.spacing.md,
-                    bottom = 36.dp
+                    bottom = 32.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(tokens.spacing.md)
             ) {
-                item {
+                // Header with back button
+                item(key = "settings_header") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -345,51 +344,28 @@ fun SettingsScreen(
                                 )
                             }
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.xxs)) {
-                            Text(
-                                text = stringResource(R.string.nav_settings),
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-                            Text(
-                                text = "Currency, theme, local backups, and privacy controls",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = stringResource(R.string.nav_settings),
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
                     }
                 }
 
-                // Preferences Section
-                item {
-                    FinanceCard(contentPadding = 12.dp) {
-                        Text(
-                            text = "PREFERENCES",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                        SettingsRow(
-                            icon = Icons.Rounded.CurrencyExchange,
-                            title = "Currency",
-                            subtitle = SupportedCurrencies.options
-                                .firstOrNull { it.code == uiState.currencyCode }
-                                ?.let { "${it.code} — ${it.label}" } ?: uiState.currencyCode,
-                            onClick = { showCurrencyDialog = true },
-                            modifier = Modifier.testTag("settings_currency_row")
-                        )
-                        HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.7f))
+                // 1. SMS Detection Switch (default OFF; opt-in runtime RECEIVE_SMS gate)
+                item(key = "settings_sms_switch") {
+                    FinanceCard(contentPadding = 16.dp) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable { onToggleDarkTheme(!uiState.isDarkTheme) }
-                                .padding(horizontal = 8.dp, vertical = 12.dp)
-                                .testTag("settings_theme_row"),
+                                .clickable { onToggleSmsDetection(!effectiveSmsEnabled) }
+                                .padding(vertical = 4.dp)
+                                .testTag("settings_sms_detection_row"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = if (uiState.isDarkTheme) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                                imageVector = Icons.Rounded.Sms,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(22.dp)
@@ -397,107 +373,109 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Dark Theme",
+                                    text = "SMS detection",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
+                                Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = if (uiState.isDarkTheme) "RichPath dark mode active" else "Light alabaster mode active",
+                                    text = when {
+                                        smsStatusNotice != null -> smsStatusNotice
+                                        effectiveSmsEnabled ->
+                                            "Active on this device (Telebirr, CBE, Awash, BOA incoming alerts saved as pending)."
+                                        else ->
+                                            "Off by default. Turning off stops detection immediately and keeps saved data."
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (smsStatusNotice != null) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
                                 )
                             }
+                            Spacer(modifier = Modifier.width(12.dp))
                             Switch(
-                                checked = uiState.isDarkTheme,
-                                onCheckedChange = onToggleDarkTheme,
-                                modifier = Modifier.testTag("settings_theme_switch")
+                                checked = effectiveSmsEnabled,
+                                onCheckedChange = onToggleSmsDetection,
+                                modifier = Modifier.testTag("settings_sms_detection_switch")
                             )
                         }
                     }
                 }
 
-                // Data Management Section
-                item {
-                    FinanceCard(contentPadding = 12.dp) {
+                // 2. Export & Backup Actions (exactly 3 buttons: Export CSV, Backup (JSON), Restore (JSON))
+                item(key = "settings_backup_export") {
+                    FinanceCard(contentPadding = 16.dp) {
                         Text(
-                            text = "DATA & BACKUP",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            text = "Export & backup",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
                         )
-                        SettingsRow(
-                            icon = Icons.Rounded.Download,
-                            title = "Export Transactions (CSV)",
-                            subtitle = "Save a spreadsheet-ready CSV via system picker",
-                            onClick = onExportCsv,
-                            modifier = Modifier.testTag("settings_export_csv_row")
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Offline file export and local restore via your device file picker.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.7f))
-                        SettingsRow(
-                            icon = Icons.Rounded.Backup,
-                            title = "Backup Data (JSON)",
-                            subtitle = "Export all categories, transactions, and budgets",
-                            onClick = onBackupJson,
-                            modifier = Modifier.testTag("settings_backup_json_row")
-                        )
-                        HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.7f))
-                        SettingsRow(
-                            icon = Icons.Rounded.Restore,
-                            title = "Restore Backup (JSON)",
-                            subtitle = "Import a previously saved local JSON backup",
-                            onClick = onRestoreJson,
-                            modifier = Modifier.testTag("settings_restore_json_row")
-                        )
-                        HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.7f))
-                        SettingsRow(
-                            icon = Icons.Rounded.School,
-                            title = "Load Student Demo Data",
-                            subtitle = "Insert sample allowance, food, transport & study entries",
-                            onClick = onLoadStudentDemo,
-                            modifier = Modifier.testTag("settings_load_demo_row")
-                        )
-                        HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.7f))
-                        SettingsRow(
-                            icon = Icons.Rounded.DeleteForever,
-                            title = "Clear All Data",
-                            subtitle = "Delete all local transactions, budgets & custom categories",
-                            iconTint = financeColors.expense,
-                            titleColor = financeColors.expense,
-                            onClick = { showClearDataDialog = true },
-                            modifier = Modifier.testTag("settings_clear_data_row")
-                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SettingsActionButton(
+                                icon = Icons.Rounded.Download,
+                                label = "Export CSV",
+                                borderColor = financeColors.cardBorder,
+                                onClick = onExportCsv,
+                                modifier = Modifier.testTag("settings_export_csv_button")
+                            )
+                            SettingsActionButton(
+                                icon = Icons.Rounded.Backup,
+                                label = "Backup (JSON)",
+                                borderColor = financeColors.cardBorder,
+                                onClick = onBackupJson,
+                                modifier = Modifier.testTag("settings_backup_json_button")
+                            )
+                            SettingsActionButton(
+                                icon = Icons.Rounded.Restore,
+                                label = "Restore (JSON)",
+                                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                onClick = onRestoreJson,
+                                modifier = Modifier.testTag("settings_restore_json_button")
+                            )
+                        }
                     }
                 }
 
-                // Privacy & About Section
-                item {
-                    FinanceCard(contentPadding = 12.dp) {
-                        Text(
-                            text = "PRIVACY & INFO",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                        SettingsRow(
-                            icon = Icons.Rounded.Shield,
-                            title = "Privacy & Offline Guarantee",
-                            subtitle = "Zero cloud, zero bank linking, zero SMS access",
-                            onClick = { showPrivacyDialog = true },
-                            modifier = Modifier.testTag("settings_privacy_row")
-                        )
-                        HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.7f))
+                // 3. Permission Explanation
+                item(key = "settings_permission_info") {
+                    InfoSectionCard(
+                        icon = Icons.Rounded.Info,
+                        title = "About SMS permission",
+                        body = "Receive-SMS permission is optional and is requested only when you turn SMS detection on. This direct APK build does not read your past inbox messages and does not claim Google Play SMS approval. Manual transaction entry always works without SMS permission."
+                    )
+                }
+
+                // 4. Plain-language Privacy Explanation
+                item(key = "settings_privacy_info") {
+                    InfoSectionCard(
+                        icon = Icons.Rounded.Lock,
+                        title = "Privacy & offline storage",
+                        body = "All transactions, categories, and pending alerts stay strictly on your device in local storage. This app works offline with no cloud upload, no AI/cloud scanning, no analytics, and no bank login. When SMS detection is enabled, only incoming money alerts from Telebirr, CBE, Awash, and BOA are parsed locally into pending review items."
+                    )
+                }
+
+                // 5. App Version (read from BuildConfig, not hard-coded)
+                item(key = "settings_version") {
+                    FinanceCard(contentPadding = 16.dp) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 14.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Image(
                                 painter = painterResource(id = R.drawable.img_app_icon_foreground_1796310282415),
                                 contentDescription = stringResource(R.string.cd_app_logo),
                                 modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
                             )
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -513,22 +491,12 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Version ${BuildConfig.VERSION_NAME} • ${BuildConfig.APPLICATION_ID}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = "${uiState.transactionCount} transactions • ${uiState.categoryCount} categories • ${uiState.budgetCount} budgets",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
+                                    text = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.testTag("settings_app_version")
                                 )
                             }
-                            Icon(
-                                imageVector = Icons.Rounded.Info,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
                         }
                     }
                 }
@@ -538,42 +506,66 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsRow(
+private fun SettingsActionButton(
     icon: ImageVector,
-    title: String,
-    subtitle: String,
+    label: String,
+    borderColor: androidx.compose.ui.graphics.Color,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    iconTint: Color = MaterialTheme.colorScheme.primary,
-    titleColor: Color = MaterialTheme.colorScheme.onSurface
+    modifier: Modifier = Modifier
 ) {
-    Row(
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, borderColor),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .height(48.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = iconTint,
-            modifier = Modifier.size(22.dp)
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp)
         )
-        Spacer(modifier = Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@Composable
+private fun InfoSectionCard(
+    icon: ImageVector,
+    title: String,
+    body: String
+) {
+    FinanceCard(contentPadding = 16.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = titleColor
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -583,20 +575,12 @@ private fun SettingsScreenPreview() {
     PersonalFinanceTheme(darkTheme = true) {
         SettingsScreen(
             uiState = SettingsUiState(
+                smsDetectionEnabled = false,
                 currencyCode = "ETB",
-                isDarkTheme = true,
-                transactionCount = 15,
-                categoryCount = 15,
-                budgetCount = 5
+                isDarkTheme = true
             ),
-            snackbarHostState = remember { SnackbarHostState() },
-            onToggleDarkTheme = {},
-            onSelectCurrency = {},
-            onExportCsv = {},
-            onBackupJson = {},
-            onRestoreJson = {},
-            onLoadStudentDemo = {},
-            onClearAllData = {}
+            onNavigateBack = {},
+            onToggleSmsDetection = {}
         )
     }
 }

@@ -1,24 +1,26 @@
 package com.keneni.finance.data.repository
 
 import androidx.room.withTransaction
+import com.keneni.finance.data.backup.BackupExportCodec
+import com.keneni.finance.data.backup.BackupSettingsSnapshot
+import com.keneni.finance.data.backup.ValidatedBackupData
 import com.keneni.finance.data.local.DefaultCategories
 import com.keneni.finance.data.local.FinanceDatabase
 import com.keneni.finance.data.local.entity.BudgetEntity
 import com.keneni.finance.data.local.entity.CategoryEntity
+import com.keneni.finance.data.local.entity.HandledSmsKeyEntity
+import com.keneni.finance.data.local.entity.PendingSmsEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionSource
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
+import com.keneni.finance.sms.ParsedSmsIncome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
-import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 class FinanceRepository(
     private val database: FinanceDatabase
@@ -26,11 +28,15 @@ class FinanceRepository(
     private val categoryDao = database.categoryDao()
     private val transactionDao = database.transactionDao()
     private val budgetDao = database.budgetDao()
+    private val pendingSmsDao = database.pendingSmsDao()
+    private val handledSmsKeyDao = database.handledSmsKeyDao()
 
     val allCategories: Flow<List<CategoryEntity>> = categoryDao.observeAllCategories()
     val allTransactions: Flow<List<TransactionWithCategory>> =
         transactionDao.observeAllTransactionsWithCategory()
     val allBudgets: Flow<List<BudgetEntity>> = budgetDao.observeAllBudgets()
+    val pendingSmsCount: Flow<Int> = pendingSmsDao.observePendingCount()
+    val allPendingSms: Flow<List<PendingSmsEntity>> = pendingSmsDao.observeAllPendingSms()
 
     fun observeTransactionById(id: Long): Flow<TransactionWithCategory?> =
         transactionDao.observeTransactionById(id)
@@ -83,6 +89,92 @@ class FinanceRepository(
         transactionDao.deleteTransactionById(id)
     }
 
+    // Pending SMS (stored separately; duplicate-safe via unique dedupeKey index & handled keys)
+    suspend fun recordDetectedPendingSms(parsed: ParsedSmsIncome): Boolean = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            if (handledSmsKeyDao.hasKey(parsed.dedupeKey)) {
+                return@withTransaction false
+            }
+            val insertedId = pendingSmsDao.insertIgnoreDuplicate(
+                PendingSmsEntity(
+                    senderName = parsed.sender.displayName,
+                    rawSender = parsed.rawSender,
+                    amount = parsed.amount,
+                    dateEpochMillis = parsed.dateEpochMillis,
+                    referenceId = parsed.referenceId,
+                    dedupeKey = parsed.dedupeKey,
+                    bodyPreview = parsed.bodyPreview,
+                    isApproved = false
+                )
+            )
+            insertedId != -1L
+        }
+    }
+
+    suspend fun approvePendingSms(pendingId: Long, categoryId: Long? = null): Boolean = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            val pending = pendingSmsDao.getPendingById(pendingId) ?: return@withTransaction false
+            val deleted = pendingSmsDao.deleteById(pendingId)
+            if (deleted <= 0) return@withTransaction false
+
+            handledSmsKeyDao.insertIgnore(HandledSmsKeyEntity(pending.dedupeKey))
+
+            val allCats = categoryDao.getAllCategoriesSnapshot()
+            val chosenCat = categoryId?.let { id -> allCats.firstOrNull { it.id == id } }
+                ?: allCats.firstOrNull { it.type == TransactionType.INCOME }
+                ?: DefaultCategories.incomeDefaults.first()
+
+            val note = pending.referenceId?.let { "Ref: $it" }
+                ?: pending.bodyPreview.ifBlank { "SMS from ${pending.senderName}" }.take(80)
+
+            transactionDao.insertTransaction(
+                TransactionEntity(
+                    title = chosenCat.name,
+                    amount = pending.amount,
+                    type = TransactionType.INCOME,
+                    categoryId = chosenCat.id,
+                    dateEpochMillis = pending.dateEpochMillis,
+                    note = note,
+                    paymentMethod = pending.senderName,
+                    source = TransactionSource.SMS,
+                    isApproved = true,
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+            true
+        }
+    }
+
+    suspend fun approvePendingWithEdits(pendingId: Long, editedTx: TransactionEntity): Boolean = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            val pending = pendingSmsDao.getPendingById(pendingId) ?: return@withTransaction false
+            val deleted = pendingSmsDao.deleteById(pendingId)
+            if (deleted <= 0) return@withTransaction false
+
+            handledSmsKeyDao.insertIgnore(HandledSmsKeyEntity(pending.dedupeKey))
+
+            val approvedTx = editedTx.copy(
+                id = 0L,
+                source = TransactionSource.SMS,
+                isApproved = true,
+                paymentMethod = editedTx.paymentMethod.ifBlank { pending.senderName }
+            )
+            transactionDao.insertTransaction(approvedTx)
+            true
+        }
+    }
+
+    suspend fun rejectPendingSms(pendingId: Long): Boolean = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            val pending = pendingSmsDao.getPendingById(pendingId) ?: return@withTransaction false
+            val deleted = pendingSmsDao.deleteById(pendingId)
+            if (deleted <= 0) return@withTransaction false
+
+            handledSmsKeyDao.insertIgnore(HandledSmsKeyEntity(pending.dedupeKey))
+            true
+        }
+    }
+
     // Budgets
     suspend fun upsertBudget(yearMonth: String, categoryId: Long, limitAmount: Double) =
         withContext(Dispatchers.IO) {
@@ -99,178 +191,48 @@ class FinanceRepository(
         budgetDao.deleteBudgetById(id)
     }
 
-    // Export CSV (returns UTF-8 CSV content)
-    suspend fun generateCsvExport(currencyCode: String): String = withContext(Dispatchers.IO) {
+    // Export CSV (approved transactions only, UTF-8)
+    suspend fun generateCsvExport(): String = withContext(Dispatchers.IO) {
         val categoriesById = categoryDao.getAllCategoriesSnapshot().associateBy { it.id }
-        val transactions = transactionDao.getAllTransactionsSnapshot()
-        val dateFormatter = DateTimeFormatter.ISO_LOCAL_DATE
-        val zone = ZoneId.systemDefault()
-
-        val sb = StringBuilder()
-        sb.appendLine("Date,Type,Category,Title,Amount ($currencyCode),Payment Method,Note")
-        for (tx in transactions) {
-            val date = Instant.ofEpochMilli(tx.dateEpochMillis).atZone(zone).toLocalDate()
-                .format(dateFormatter)
-            val categoryName = categoriesById[tx.categoryId]?.name ?: "Other"
-            sb.appendLine(
-                listOf(
-                    csvEscape(date),
-                    csvEscape(tx.type.name),
-                    csvEscape(categoryName),
-                    csvEscape(tx.title),
-                    String.format(java.util.Locale.US, "%.2f", tx.amount),
-                    csvEscape(tx.paymentMethod),
-                    csvEscape(tx.note)
-                ).joinToString(",")
-            )
-        }
-        sb.toString()
+        val approvedTransactions = transactionDao.getAllTransactionsSnapshot()
+        BackupExportCodec.encodeApprovedTransactionsCsv(
+            transactions = approvedTransactions,
+            categoriesById = categoriesById
+        )
     }
 
-    private fun csvEscape(value: String): String {
-        val clean = value.replace("\"", "\"\"")
-        return if (clean.contains(",") || clean.contains("\"") || clean.contains("\n")) {
-            "\"$clean\""
-        } else {
-            clean
-        }
-    }
-
-    // Backup to JSON
-    suspend fun generateJsonBackup(): String = withContext(Dispatchers.IO) {
+    // Backup to JSON (includes categories, all transactions with IDs/source/approval, settings, version, timestamp)
+    suspend fun generateJsonBackup(settings: BackupSettingsSnapshot): String = withContext(Dispatchers.IO) {
         val categories = categoryDao.getAllCategoriesSnapshot()
-        val transactions = transactionDao.getAllTransactionsSnapshot()
-        val budgets = budgetDao.getAllBudgetsSnapshot()
-
-        val root = JSONObject().apply {
-            put("app", "Personal Finance Analyzer")
-            put("schemaVersion", 1)
-            put("exportedAt", System.currentTimeMillis())
-
-            put("categories", JSONArray().apply {
-                categories.forEach { cat ->
-                    put(JSONObject().apply {
-                        put("id", cat.id)
-                        put("name", cat.name)
-                        put("type", cat.type.name)
-                        put("iconKey", cat.iconKey)
-                        put("colorHex", cat.colorHex)
-                        put("isDefault", cat.isDefault)
-                    })
-                }
-            })
-
-            put("transactions", JSONArray().apply {
-                transactions.forEach { tx ->
-                    put(JSONObject().apply {
-                        put("id", tx.id)
-                        put("title", tx.title)
-                        put("amount", tx.amount)
-                        put("type", tx.type.name)
-                        put("categoryId", tx.categoryId)
-                        put("dateEpochMillis", tx.dateEpochMillis)
-                        put("note", tx.note)
-                        put("paymentMethod", tx.paymentMethod)
-                        put("source", tx.source.name)
-                        put("isApproved", tx.isApproved)
-                        put("createdAt", tx.createdAt)
-                    })
-                }
-            })
-
-            put("budgets", JSONArray().apply {
-                budgets.forEach { b ->
-                    put(JSONObject().apply {
-                        put("id", b.id)
-                        put("yearMonth", b.yearMonth)
-                        put("categoryId", b.categoryId)
-                        put("limitAmount", b.limitAmount)
-                    })
-                }
-            })
-        }
-        root.toString(2)
+        val transactions = transactionDao.getAllTransactionsForBackupSnapshot()
+        BackupExportCodec.encodeJsonBackup(
+            categories = categories,
+            transactions = transactions,
+            settings = settings
+        )
     }
 
-    // Restore from JSON
-    suspend fun restoreFromJsonBackup(jsonString: String): Result<Int> = withContext(Dispatchers.IO) {
+    fun validateJsonBackup(jsonString: String): Result<ValidatedBackupData> =
+        BackupExportCodec.parseAndValidateJsonBackup(jsonString)
+
+    // Atomic all-or-nothing Room restore from pre-validated backup
+    suspend fun applyValidatedBackup(validated: ValidatedBackupData): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
-            val root = JSONObject(jsonString)
-            val catArray = root.optJSONArray("categories") ?: JSONArray()
-            val txArray = root.optJSONArray("transactions") ?: JSONArray()
-            val budgetArray = root.optJSONArray("budgets") ?: JSONArray()
-
-            val restoredCategories = buildList {
-                for (i in 0 until catArray.length()) {
-                    val obj = catArray.getJSONObject(i)
-                    add(
-                        CategoryEntity(
-                            id = obj.getLong("id"),
-                            name = obj.getString("name"),
-                            type = TransactionType.valueOf(obj.getString("type")),
-                            iconKey = obj.optString("iconKey", "other_expense"),
-                            colorHex = obj.optLong("colorHex", 0xFF64748B),
-                            isDefault = obj.optBoolean("isDefault", false)
-                        )
-                    )
-                }
-            }
-
-            val restoredTransactions = buildList {
-                for (i in 0 until txArray.length()) {
-                    val obj = txArray.getJSONObject(i)
-                    add(
-                        TransactionEntity(
-                            id = obj.optLong("id", 0L),
-                            title = obj.getString("title"),
-                            amount = obj.getDouble("amount"),
-                            type = TransactionType.valueOf(obj.getString("type")),
-                            categoryId = obj.getLong("categoryId"),
-                            dateEpochMillis = obj.getLong("dateEpochMillis"),
-                            note = obj.optString("note", ""),
-                            paymentMethod = obj.optString("paymentMethod", "Cash"),
-                            source = runCatching {
-                                TransactionSource.valueOf(obj.optString("source", TransactionSource.MANUAL.name))
-                            }.getOrDefault(TransactionSource.MANUAL),
-                            isApproved = obj.optBoolean("isApproved", true),
-                            createdAt = obj.optLong("createdAt", System.currentTimeMillis())
-                        )
-                    )
-                }
-            }
-
-            val restoredBudgets = buildList {
-                for (i in 0 until budgetArray.length()) {
-                    val obj = budgetArray.getJSONObject(i)
-                    add(
-                        BudgetEntity(
-                            id = obj.optLong("id", 0L),
-                            yearMonth = obj.getString("yearMonth"),
-                            categoryId = obj.optLong("categoryId", BudgetEntity.OVERALL_BUDGET_CATEGORY_ID),
-                            limitAmount = obj.getDouble("limitAmount")
-                        )
-                    )
-                }
-            }
-
             database.withTransaction {
                 budgetDao.deleteAllBudgets()
                 transactionDao.deleteAllTransactions()
                 categoryDao.deleteAllCategories()
 
-                if (restoredCategories.isNotEmpty()) {
-                    categoryDao.insertAll(restoredCategories)
+                if (validated.categories.isNotEmpty()) {
+                    categoryDao.insertAll(validated.categories)
                 } else {
                     categoryDao.insertAll(DefaultCategories.allDefaults)
                 }
-                if (restoredTransactions.isNotEmpty()) {
-                    transactionDao.insertAll(restoredTransactions)
-                }
-                if (restoredBudgets.isNotEmpty()) {
-                    budgetDao.insertAll(restoredBudgets)
+                if (validated.transactions.isNotEmpty()) {
+                    transactionDao.insertAll(validated.transactions)
                 }
             }
-            restoredTransactions.size
+            validated.transactions.size
         }
     }
 

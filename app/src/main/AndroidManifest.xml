@@ -1,6 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Optional cellular telephony hardware so non-telephony devices can still install -->
+    <uses-feature
+        android:name="android.hardware.telephony"
+        android:required="false" />
+
+    <!--
+        Restricted SMS permission for direct APK distribution only (see docs/SMS_POLICY.md).
+        Requested at runtime ONLY if the user explicitly enables SMS detection in Settings.
+        READ_SMS is intentionally omitted; only newly received alerts are inspected locally.
+    -->
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+
     <application
         android:name=".FinanceApplication"
         android:allowBackup="true"
@@ -22,6 +34,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Protected by BROADCAST_SMS so only system telephony can deliver SMS_RECEIVED -->
+        <receiver
+            android:name=".sms.SmsTransactionReceiver"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

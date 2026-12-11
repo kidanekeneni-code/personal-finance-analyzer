@@ -16,7 +16,8 @@ private val Context.financeDataStore: DataStore<Preferences> by preferencesDataS
 
 data class UserPreferences(
     val currencyCode: String = DEFAULT_CURRENCY,
-    val isDarkTheme: Boolean = true
+    val isDarkTheme: Boolean = true,
+    val smsDetectionEnabled: Boolean = false
 ) {
     companion object {
         const val DEFAULT_CURRENCY = "ETB"
@@ -42,28 +43,50 @@ object SupportedCurrencies {
         options.firstOrNull { it.code == code }?.symbol ?: code
 }
 
-class UserPreferencesRepository(private val context: Context) {
+class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
+    constructor(context: Context) : this(context.financeDataStore)
+
     private object Keys {
         val CURRENCY_CODE = stringPreferencesKey("currency_code")
         val IS_DARK_THEME = booleanPreferencesKey("is_dark_theme")
+        val SMS_DETECTION_ENABLED = booleanPreferencesKey("sms_detection_enabled")
     }
 
-    val userPreferences: Flow<UserPreferences> = context.financeDataStore.data.map { prefs ->
+    val userPreferences: Flow<UserPreferences> = dataStore.data.map { prefs ->
         UserPreferences(
             currencyCode = prefs[Keys.CURRENCY_CODE] ?: UserPreferences.DEFAULT_CURRENCY,
-            isDarkTheme = prefs[Keys.IS_DARK_THEME] ?: true
+            isDarkTheme = prefs[Keys.IS_DARK_THEME] ?: true,
+            smsDetectionEnabled = prefs[Keys.SMS_DETECTION_ENABLED] ?: false
         )
     }
 
     suspend fun setCurrencyCode(code: String) {
-        context.financeDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.CURRENCY_CODE] = code
         }
     }
 
     suspend fun setDarkTheme(isDark: Boolean) {
-        context.financeDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.IS_DARK_THEME] = isDark
+        }
+    }
+
+    suspend fun setSmsDetectionEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[Keys.SMS_DETECTION_ENABLED] = enabled
+        }
+    }
+
+    suspend fun restoreSettings(
+        smsDetectionEnabled: Boolean,
+        currencyCode: String,
+        isDarkTheme: Boolean
+    ) {
+        dataStore.edit { prefs ->
+            prefs[Keys.SMS_DETECTION_ENABLED] = smsDetectionEnabled
+            prefs[Keys.CURRENCY_CODE] = currencyCode
+            prefs[Keys.IS_DARK_THEME] = isDarkTheme
         }
     }
 }

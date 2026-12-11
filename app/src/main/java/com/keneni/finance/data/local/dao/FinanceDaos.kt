@@ -9,6 +9,8 @@ import androidx.room.Transaction
 import androidx.room.Update
 import com.keneni.finance.data.local.entity.BudgetEntity
 import com.keneni.finance.data.local.entity.CategoryEntity
+import com.keneni.finance.data.local.entity.HandledSmsKeyEntity
+import com.keneni.finance.data.local.entity.PendingSmsEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
@@ -66,6 +68,9 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE isApproved = 1 ORDER BY dateEpochMillis DESC, createdAt DESC")
     suspend fun getAllTransactionsSnapshot(): List<TransactionEntity>
 
+    @Query("SELECT * FROM transactions ORDER BY dateEpochMillis DESC, createdAt DESC")
+    suspend fun getAllTransactionsForBackupSnapshot(): List<TransactionEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTransaction(transaction: TransactionEntity): Long
 
@@ -111,3 +116,37 @@ interface BudgetDao {
     @Query("DELETE FROM budgets")
     suspend fun deleteAllBudgets()
 }
+
+@Dao
+interface PendingSmsDao {
+    @Query("SELECT COUNT(*) FROM pending_sms")
+    fun observePendingCount(): Flow<Int>
+
+    @Query("SELECT * FROM pending_sms ORDER BY dateEpochMillis DESC, createdAt DESC")
+    fun observeAllPendingSms(): Flow<List<PendingSmsEntity>>
+
+    @Query("SELECT * FROM pending_sms WHERE id = :id LIMIT 1")
+    suspend fun getPendingById(id: Long): PendingSmsEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnoreDuplicate(item: PendingSmsEntity): Long
+
+    @Query("DELETE FROM pending_sms WHERE id = :id")
+    suspend fun deleteById(id: Long): Int
+
+    @Query("DELETE FROM pending_sms")
+    suspend fun deleteAllPending()
+}
+
+@Dao
+interface HandledSmsKeyDao {
+    @Query("SELECT EXISTS(SELECT 1 FROM handled_sms_keys WHERE dedupeKey = :dedupeKey)")
+    suspend fun hasKey(dedupeKey: String): Boolean
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(key: HandledSmsKeyEntity): Long
+
+    @Query("DELETE FROM handled_sms_keys")
+    suspend fun deleteAll()
+}
+
