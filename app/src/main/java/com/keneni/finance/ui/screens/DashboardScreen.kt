@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,12 +25,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.PieChartOutline
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -50,13 +53,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -72,6 +75,7 @@ import com.keneni.finance.sms.SmsBankSender
 import com.keneni.finance.sms.accountDisplayName
 import com.keneni.finance.ui.components.GlowingIndicatorDot
 import com.keneni.finance.ui.components.PendingSmsNoticeBanner
+import com.keneni.finance.ui.components.ProviderIcon
 import com.keneni.finance.ui.components.TransactionDetailSheet
 import com.keneni.finance.ui.components.TransactionEditorSheet
 import com.keneni.finance.ui.components.TransactionRowItem
@@ -79,8 +83,13 @@ import com.keneni.finance.ui.preview.SamplePreviewData
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
 import com.keneni.finance.ui.theme.RichPathSurface
+import com.keneni.finance.ui.util.CategoryIcons
 import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.util.StartupPromptGate
+import com.keneni.finance.ui.util.TrendDirection
+import com.keneni.finance.ui.util.TrendingExpenditureAggregator
+import com.keneni.finance.ui.util.TrendingExpenditureItem
+import com.keneni.finance.ui.util.TrendingExpenditureSummary
 import com.keneni.finance.ui.viewmodel.DashboardUiState
 import com.keneni.finance.ui.viewmodel.DashboardViewModel
 import java.time.Instant
@@ -96,12 +105,11 @@ fun DashboardRoute(
     unreadNotificationCount: Int = 0,
     isDarkTheme: Boolean = true,
     onNavigateToActivity: () -> Unit,
-    onNavigateToStatistics: () -> Unit = {},
-    onNavigateToSettings: () -> Unit,
     onNavigateToNotifications: () -> Unit,
     onToggleTheme: () -> Unit,
     onSelectAccount: (SmsBankSender) -> Unit,
-    onSelectTotal: () -> Unit
+    onSelectTotal: () -> Unit,
+    onSelectTrendingItem: (TrendingExpenditureItem) -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -168,12 +176,11 @@ fun DashboardRoute(
         onSaveTransaction = viewModel::saveTransaction,
         onDeleteTransaction = viewModel::deleteTransaction,
         onNavigateToActivity = onNavigateToActivity,
-        onNavigateToStatistics = onNavigateToStatistics,
-        onNavigateToSettings = onNavigateToSettings,
         onNavigateToNotifications = onNavigateToNotifications,
         onToggleTheme = onToggleTheme,
         onSelectAccount = onSelectAccount,
-        onSelectTotal = onSelectTotal
+        onSelectTotal = onSelectTotal,
+        onSelectTrendingItem = onSelectTrendingItem
     )
 }
 
@@ -188,12 +195,11 @@ fun DashboardScreen(
     onSaveTransaction: (TransactionEntity) -> Unit = {},
     onDeleteTransaction: (Long) -> Unit = {},
     onNavigateToActivity: () -> Unit = {},
-    onNavigateToStatistics: () -> Unit = {},
-    onNavigateToSettings: () -> Unit = {},
     onNavigateToNotifications: () -> Unit = {},
     onToggleTheme: () -> Unit = {},
     onSelectAccount: (SmsBankSender) -> Unit = {},
-    onSelectTotal: () -> Unit = {}
+    onSelectTotal: () -> Unit = {},
+    onSelectTrendingItem: (TrendingExpenditureItem) -> Unit = {}
 ) {
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var selectedDetailItem by remember { mutableStateOf<TransactionWithCategory?>(null) }
@@ -523,50 +529,14 @@ fun DashboardScreen(
                     }
                 }
 
-                // 3. QUICK ACTIONS SECTION (4 non-Add actions; centre + in bottom bar is the single Add button)
+                // 3. TRENDING TRANSACTIONS SECTION
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(
-                            text = "Quick Actions",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            QuickActionButton(
-                                label = "Activity",
-                                icon = Icons.Outlined.AccountBalanceWallet,
-                                onClick = onNavigateToActivity,
-                                isDarkTheme = isDarkTheme,
-                                badgeCount = uiState.pendingSmsCount,
-                                testTag = "quick_action_activity"
-                            )
-                            QuickActionButton(
-                                label = "Statistics",
-                                icon = Icons.Outlined.PieChartOutline,
-                                onClick = onNavigateToStatistics,
-                                isDarkTheme = isDarkTheme,
-                                testTag = "quick_action_statistics"
-                            )
-                            QuickActionButton(
-                                label = "Notifications",
-                                icon = Icons.Outlined.Notifications,
-                                onClick = onNavigateToNotifications,
-                                isDarkTheme = isDarkTheme,
-                                badgeCount = unreadNotificationCount,
-                                testTag = "quick_action_notifications"
-                            )
-                            QuickActionButton(
-                                label = "Settings",
-                                icon = Icons.Outlined.Settings,
-                                onClick = onNavigateToSettings,
-                                isDarkTheme = isDarkTheme,
-                                testTag = "quick_action_settings"
-                            )
-                        }
-                    }
+                    TrendingTransactionsSection(
+                        summary = uiState.trendingExpenditure,
+                        currencyCode = uiState.currencyCode,
+                        isDarkTheme = isDarkTheme,
+                        onSelectItem = onSelectTrendingItem
+                    )
                 }
 
                 if (uiState.pendingSmsCount > 0) {
@@ -768,72 +738,289 @@ private fun timeOfDayGreeting(hour: Int = LocalTime.now().hour): String = when (
 }
 
 @Composable
-private fun QuickActionButton(
-    label: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
+private fun TrendingTransactionsSection(
+    summary: TrendingExpenditureSummary,
+    currencyCode: String,
     isDarkTheme: Boolean,
-    badgeCount: Int = 0,
-    testTag: String = ""
+    onSelectItem: (TrendingExpenditureItem) -> Unit
 ) {
-    val circleBg = if (isDarkTheme) Color(0xFF131D38) else Color(0xFFFFFFFF)
-    val circleBorder = if (isDarkTheme) Color(0xFF233252) else Color(0xFFE6ECF2)
-    val iconTint = if (isDarkTheme) Color(0xFF60A5FA) else Color(0xFF1B2A4A)
+    val cardBg = if (isDarkTheme) Color(0xFF131D38) else Color(0xFFFFFFFF)
+    val cardBorder = if (isDarkTheme) Color(0xFF334155) else Color(0xFFE2E8F0)
+    val highlightBg = if (isDarkTheme) Color(0xFF1B2848) else Color(0xFFF4F7FA)
+    val navyBarColor = if (isDarkTheme) Color(0xFF60A5FA) else Color(0xFF1B2A4A)
+    val barTrackColor = if (isDarkTheme) Color(0xFF233252) else Color(0xFFE6ECF2)
 
     Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 6.dp)
-            .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier)
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.testTag("trending_transactions_section")
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Surface(
-                modifier = Modifier.size(52.dp),
-                shape = CircleShape,
-                color = circleBg,
-                tonalElevation = 0.dp,
-                shadowElevation = 2.dp,
-                border = BorderStroke(1.dp, circleBorder)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = label,
-                        tint = iconTint,
-                        modifier = Modifier.size(22.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Trending transactions",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            if (!summary.isEmpty) {
+                Text(
+                    text = "This month",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            color = cardBg,
+            tonalElevation = 0.dp,
+            shadowElevation = 4.dp,
+            border = BorderStroke(width = 1.dp, color = cardBorder)
+        ) {
+            if (summary.isEmpty) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp)
+                        .testTag("trending_empty_state"),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        modifier = Modifier.size(40.dp),
+                        shape = CircleShape,
+                        color = highlightBg
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.TrendingUp,
+                                contentDescription = null,
+                                tint = navyBarColor,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "No spending yet this month. Your trending reasons will show here.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
                     )
                 }
-            }
-            if (badgeCount > 0) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.error,
+            } else {
+                Column(
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .size(16.dp)
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = if (badgeCount > 9) "9+" else badgeCount.toString(),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = Color.White
-                        )
+                    // 1. Highlighted Greatest Expenditure Row
+                    summary.greatestItem?.let { greatest ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable { onSelectItem(greatest) }
+                                .testTag("trending_greatest_row"),
+                            shape = RoundedCornerShape(18.dp),
+                            color = highlightBg
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                TrendingItemIconCircle(
+                                    item = greatest,
+                                    isDarkTheme = isDarkTheme,
+                                    size = 42.dp
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "Greatest expenditure",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = navyBarColor
+                                    )
+                                    Text(
+                                        text = greatest.label,
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${FinanceFormatters.formatMoney(greatest.amount, currencyCode)} · ${greatest.sharePercent}% of spending",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    TrendDirectionArrow(direction = greatest.trendDirection)
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = "View spending details",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                    // 2. Top 3 Trending Reasons / Categories Ranked Greatest First
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        summary.topItems.forEachIndexed { index, item ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onSelectItem(item) }
+                                    .padding(vertical = 4.dp)
+                                    .testTag("trending_item_row_$index"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                TrendingItemIconCircle(
+                                    item = item,
+                                    isDarkTheme = isDarkTheme,
+                                    size = 38.dp
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = item.label,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(6.dp)
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .background(barTrackColor)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(item.shareFraction.coerceIn(0.06f, 1f))
+                                                .height(6.dp)
+                                                .clip(RoundedCornerShape(3.dp))
+                                                .background(navyBarColor)
+                                        )
+                                    }
+                                }
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = FinanceFormatters.formatMoney(item.amount, currencyCode),
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = MaterialTheme.colorScheme.onBackground
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Text(
+                                            text = "${item.sharePercent}%",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        TrendDirectionArrow(direction = item.trendDirection)
+                                    }
+                                }
+                            }
+                            if (index < summary.topItems.lastIndex) {
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1
+    }
+}
+
+@Composable
+private fun TrendingItemIconCircle(
+    item: TrendingExpenditureItem,
+    isDarkTheme: Boolean,
+    size: Dp
+) {
+    if (item.providerSender != null && item.categoryIconKey == null) {
+        ProviderIcon(
+            sender = item.providerSender,
+            size = size,
+            showInitialBadge = false
         )
+    } else {
+        val circleBg = if (isDarkTheme) Color(0xFF1E293B) else Color(0xFFEEF3F8)
+        val iconTint = if (isDarkTheme) Color(0xFF60A5FA) else Color(0xFF1B2A4A)
+        Surface(
+            modifier = Modifier.size(size),
+            shape = CircleShape,
+            color = circleBg
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = CategoryIcons.iconFor(item.categoryIconKey),
+                    contentDescription = item.label,
+                    tint = iconTint,
+                    modifier = Modifier.size(size * 0.5f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrendDirectionArrow(direction: TrendDirection) {
+    when (direction) {
+        TrendDirection.UP -> Icon(
+            imageVector = Icons.Rounded.ArrowUpward,
+            contentDescription = "Higher than last month",
+            tint = MaterialTheme.colorScheme.error,
+            modifier = Modifier.size(14.dp)
+        )
+        TrendDirection.DOWN -> Icon(
+            imageVector = Icons.Rounded.ArrowDownward,
+            contentDescription = "Lower than last month",
+            tint = Color(0xFF10B981),
+            modifier = Modifier.size(14.dp)
+        )
+        TrendDirection.NONE -> Unit
     }
 }
 
@@ -857,14 +1044,16 @@ private fun DashboardScreenDarkPreview() {
                 detectedBalances = listOf(
                     DetectedAccountBalance(SmsBankSender.CBE, 30.0, System.currentTimeMillis()),
                     DetectedAccountBalance(SmsBankSender.AWASH, 40.0, System.currentTimeMillis())
+                ),
+                trendingExpenditure = TrendingExpenditureAggregator.aggregate(
+                    transactions = SamplePreviewData.transactions,
+                    referenceMonth = YearMonth.now()
                 )
             ),
             hasSmsPermission = true,
             onSaveTransaction = {},
             onDeleteTransaction = {},
-            onNavigateToActivity = {},
-            onNavigateToStatistics = {},
-            onNavigateToSettings = {}
+            onNavigateToActivity = {}
         )
     }
 }
@@ -884,14 +1073,13 @@ private fun DashboardScreenEmptyPreview() {
                 pendingSmsCount = 0,
                 hasPromptedSmsPermissions = true,
                 isPreferencesLoaded = true,
-                detectedBalances = emptyList()
+                detectedBalances = emptyList(),
+                trendingExpenditure = TrendingExpenditureSummary()
             ),
             hasSmsPermission = false,
             onSaveTransaction = {},
             onDeleteTransaction = {},
-            onNavigateToActivity = {},
-            onNavigateToStatistics = {},
-            onNavigateToSettings = {}
+            onNavigateToActivity = {}
         )
     }
 }

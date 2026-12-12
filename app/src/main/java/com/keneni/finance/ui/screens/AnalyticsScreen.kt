@@ -30,6 +30,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,14 +76,18 @@ import java.util.Locale
 
 @Composable
 fun AnalyticsRoute(
-    viewModel: AnalyticsViewModel
+    viewModel: AnalyticsViewModel,
+    initialSelectedCategoryId: Long? = null,
+    onConsumeInitialCategory: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     AnalyticsScreen(
         uiState = uiState,
         onPeriodSelected = viewModel::setPeriod,
         onSaveTransaction = viewModel::saveTransaction,
-        onDeleteTransaction = viewModel::deleteTransaction
+        onDeleteTransaction = viewModel::deleteTransaction,
+        initialSelectedCategoryId = initialSelectedCategoryId,
+        onConsumeInitialCategory = onConsumeInitialCategory
     )
 }
 
@@ -92,7 +97,9 @@ fun AnalyticsScreen(
     uiState: AnalyticsUiState,
     onPeriodSelected: (StatisticsPeriod) -> Unit,
     onSaveTransaction: (TransactionEntity) -> Unit = {},
-    onDeleteTransaction: (Long) -> Unit = {}
+    onDeleteTransaction: (Long) -> Unit = {},
+    initialSelectedCategoryId: Long? = null,
+    onConsumeInitialCategory: () -> Unit = {}
 ) {
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
@@ -101,6 +108,13 @@ fun AnalyticsScreen(
     var selectedCategoryId by remember(uiState.selectedPeriod) { mutableStateOf<Long?>(null) }
     var selectedDetailItem by remember { mutableStateOf<TransactionWithCategory?>(null) }
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
+
+    LaunchedEffect(initialSelectedCategoryId) {
+        if (initialSelectedCategoryId != null) {
+            selectedCategoryId = initialSelectedCategoryId
+            onConsumeInitialCategory()
+        }
+    }
 
     val activeCategorySlice = remember(uiState.expenseCategorySlices, selectedCategoryId) {
         selectedCategoryId?.let { id ->

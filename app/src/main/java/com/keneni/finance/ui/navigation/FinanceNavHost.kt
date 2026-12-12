@@ -124,12 +124,25 @@ class FinanceNavigationState(
     var isNotificationsOpen by mutableStateOf(initialNotificationsOpen)
     var previousTabBeforeSettings by mutableStateOf(initialPreviousTab)
     var currentDetail by mutableStateOf<DetailDestination?>(initialDetail)
+    var pendingStatisticsCategoryId by mutableStateOf<Long?>(null)
 
     fun selectTab(tab: FinanceTab) {
         currentDetail = null
         isSettingsOpen = false
         isNotificationsOpen = false
         selectedTab = tab
+    }
+
+    fun openStatisticsForCategory(categoryId: Long?) {
+        currentDetail = null
+        isSettingsOpen = false
+        isNotificationsOpen = false
+        pendingStatisticsCategoryId = categoryId
+        selectedTab = FinanceTab.STATISTICS
+    }
+
+    fun consumePendingStatisticsCategory() {
+        pendingStatisticsCategoryId = null
     }
 
     fun openSettings() {
@@ -409,15 +422,28 @@ private fun FinanceContentArea(
                     unreadNotificationCount = unreadNotifCount,
                     isDarkTheme = settingsState.isDarkTheme,
                     onNavigateToActivity = { navState.selectTab(FinanceTab.ACTIVITY) },
-                    onNavigateToStatistics = { navState.selectTab(FinanceTab.STATISTICS) },
-                    onNavigateToSettings = { navState.openSettings() },
                     onNavigateToNotifications = { navState.openNotifications() },
                     onToggleTheme = { settingsViewModel.setDarkTheme(!settingsState.isDarkTheme) },
                     onSelectAccount = { sender -> navState.openDetail(DetailDestination.Account(sender)) },
-                    onSelectTotal = { navState.openDetail(DetailDestination.Total) }
+                    onSelectTotal = { navState.openDetail(DetailDestination.Total) },
+                    onSelectTrendingItem = { item ->
+                        if (item.categoryId != null) {
+                            analyticsViewModel.setPeriod(com.keneni.finance.ui.viewmodel.StatisticsPeriod.MONTH)
+                            navState.openStatisticsForCategory(item.categoryId)
+                        } else if (item.providerSender != null) {
+                            navState.openDetail(DetailDestination.Account(item.providerSender))
+                        } else {
+                            analyticsViewModel.setPeriod(com.keneni.finance.ui.viewmodel.StatisticsPeriod.MONTH)
+                            navState.selectTab(FinanceTab.STATISTICS)
+                        }
+                    }
                 )
                 FinanceTab.ACTIVITY -> TransactionsRoute(viewModel = transactionsViewModel)
-                FinanceTab.STATISTICS -> AnalyticsRoute(viewModel = analyticsViewModel)
+                FinanceTab.STATISTICS -> AnalyticsRoute(
+                    viewModel = analyticsViewModel,
+                    initialSelectedCategoryId = navState.pendingStatisticsCategoryId,
+                    onConsumeInitialCategory = { navState.consumePendingStatisticsCategory() }
+                )
             }
         }
     }

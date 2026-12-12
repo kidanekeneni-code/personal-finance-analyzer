@@ -1,4 +1,4 @@
-# Personal Finance Analyzer (v1.0.6)
+# Personal Finance Analyzer (v1.0.7)
 
 > **Understand your money. Control your spending.**  
 > A lightweight, offline-first personal finance tracker built specifically for Ethiopian Birr (ETB) with Jetpack Compose, Material 3, and the Payno App clean light/dark design system.
@@ -10,10 +10,23 @@
 Personal Finance Analyzer is designed to deliver crystal-clear visibility into your personal cashflow without complexity, account logins, subscriptions, or cloud tracking. All financial records and settings reside exclusively on your physical device.
 
 - **Application ID**: `com.keneni.finance`
-- **Version**: `1.0.6` (versionCode `7`)
+- **Version**: `1.0.7` (versionCode `8`)
 - **Target OS**: Android 8.0+ (API level 26+)
 - **Primary Currency**: Ethiopian Birr (ETB)
 - **Demo Asset**: [`docs/demo/intro-video.mp4`](docs/demo/intro-video.mp4) *(Demo animation preview; trim to 4–5s if converting to GIF)*
+
+---
+
+## What's New in v1.0.7
+
+1. **Quick Actions Removed**:
+   - Removed the redundant Quick Actions section from Home so the floating bottom pill bar remains the single navigation bar without duplicated buttons.
+2. **Trending Transactions (Expenditure) Added in Its Place**:
+   - Displays real monthly spending aggregated from approved expense transactions and outgoing SMS-detected movements (grouped by reason when available, otherwise category/provider), preserving the exact Payno light/dark card design.
+   - Highlights the **Greatest expenditure** reason/category at the top (amount in ETB + share % of spending), followed by the **Top 3** ranked spending reasons with horizontal navy share bars and honest previous-month trend arrows (hidden whenever no previous-month data exists).
+   - Tapping the greatest expenditure or any ranked row opens its Statistics category detail (or provider Account Detail for SMS-only movements).
+3. **Honest Empty State**:
+   - When there is no spending yet this month, displays `"No spending yet this month. Your trending reasons will show here."` with zero invented numbers.
 
 ---
 

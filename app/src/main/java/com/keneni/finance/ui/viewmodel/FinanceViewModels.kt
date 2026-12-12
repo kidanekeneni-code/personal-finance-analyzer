@@ -16,6 +16,8 @@ import com.keneni.finance.data.repository.FinanceRepository
 import com.keneni.finance.ui.components.CategorySlice
 import com.keneni.finance.ui.components.MonthlyChartPoint
 import com.keneni.finance.ui.util.FinanceFormatters
+import com.keneni.finance.ui.util.TrendingExpenditureAggregator
+import com.keneni.finance.ui.util.TrendingExpenditureSummary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -136,7 +138,8 @@ data class DashboardUiState(
     val pendingSmsCount: Int = 0,
     val hasPromptedSmsPermissions: Boolean = false,
     val detectedBalances: List<com.keneni.finance.sms.DetectedAccountBalance> = emptyList(),
-    val isPreferencesLoaded: Boolean = false
+    val isPreferencesLoaded: Boolean = false,
+    val trendingExpenditure: TrendingExpenditureSummary = TrendingExpenditureSummary()
 )
 
 class DashboardViewModel(
@@ -144,6 +147,8 @@ class DashboardViewModel(
     private val preferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
     private val selectedMonthFlow = MutableStateFlow(YearMonth.now())
+    private val _accountHistory = MutableStateFlow<com.keneni.finance.sms.ParsedAccountHistory?>(null)
+    val accountHistory: StateFlow<com.keneni.finance.sms.ParsedAccountHistory?> = _accountHistory
 
     val uiState: StateFlow<DashboardUiState> = combine(
         selectedMonthFlow,
@@ -151,10 +156,14 @@ class DashboardViewModel(
         combine(repository.allTransactions, repository.pendingSmsCount) { txs, pending ->
             txs to pending
         },
-        repository.allBudgets,
-        repository.allCategories
-    ) { month, prefs, txsAndPending, allBudgets, allCats ->
+        combine(repository.allBudgets, repository.allCategories) { budgets, cats ->
+            budgets to cats
+        },
+        _accountHistory
+    ) { month, prefs, txsAndPending, budgetsAndCats, history ->
         val (rawAllTxs, pendingCount) = txsAndPending
+        val (allBudgets, allCats) = budgetsAndCats
+        val smsMovements = history?.recentMovements?.values?.flatten().orEmpty()
         computeDashboard(
             month = month,
             currencyCode = prefs.currencyCode,
@@ -163,7 +172,8 @@ class DashboardViewModel(
             allBudgets = allBudgets,
             allCats = allCats,
             hasPromptedSmsPermissions = prefs.hasPromptedSmsPermissions,
-            detectedBalances = prefs.detectedBalances
+            detectedBalances = prefs.detectedBalances,
+            smsMovements = smsMovements
         )
     }.stateIn(
         scope = viewModelScope,
@@ -184,9 +194,6 @@ class DashboardViewModel(
             refreshBalances(context)
         }
     }
-
-    private val _accountHistory = MutableStateFlow<com.keneni.finance.sms.ParsedAccountHistory?>(null)
-    val accountHistory: StateFlow<com.keneni.finance.sms.ParsedAccountHistory?> = _accountHistory
 
     fun loadAccountHistory(context: android.content.Context) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -262,7 +269,8 @@ class DashboardViewModel(
             allBudgets: List<BudgetEntity> = emptyList(),
             allCats: List<CategoryEntity> = emptyList(),
             hasPromptedSmsPermissions: Boolean = false,
-            detectedBalances: List<com.keneni.finance.sms.DetectedAccountBalance> = emptyList()
+            detectedBalances: List<com.keneni.finance.sms.DetectedAccountBalance> = emptyList(),
+            smsMovements: List<com.keneni.finance.sms.AccountMovement> = emptyList()
         ): DashboardUiState {
             val allTxs = rawAllTxs.filter { it.transaction.isApproved }
             val totalIncomeAll = allTxs
@@ -315,6 +323,12 @@ class DashboardViewModel(
                 .sortedByDescending { it.percentageInt }
                 .take(3)
 
+            val trendingExpenditure = TrendingExpenditureAggregator.aggregate(
+                transactions = allTxs,
+                smsMovements = smsMovements,
+                referenceMonth = month
+            )
+
             return DashboardUiState(
                 selectedMonth = month,
                 currencyCode = currencyCode,
@@ -331,7 +345,8 @@ class DashboardViewModel(
                 pendingSmsCount = pendingCount,
                 hasPromptedSmsPermissions = hasPromptedSmsPermissions,
                 detectedBalances = detectedBalances,
-                isPreferencesLoaded = true
+                isPreferencesLoaded = true,
+                trendingExpenditure = trendingExpenditure
             )
         }
 
