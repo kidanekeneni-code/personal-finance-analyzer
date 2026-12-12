@@ -69,7 +69,6 @@ import com.keneni.finance.ui.components.FinanceCard
 import com.keneni.finance.ui.components.GlowingIndicatorDot
 import com.keneni.finance.ui.components.MonthSelectorBar
 import com.keneni.finance.ui.components.RichPathCategoryChip
-import com.keneni.finance.ui.components.RichPathPrimaryFab
 import com.keneni.finance.ui.preview.SamplePreviewData
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.theme.LocalRichPathTokens
@@ -155,18 +154,7 @@ fun BudgetsScreen(
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        floatingActionButton = {
-            RichPathPrimaryFab(
-                onClick = {
-                    val defaultCat = uiState.expenseCategories.firstOrNull()?.id
-                        ?: BudgetEntity.OVERALL_BUDGET_CATEGORY_ID
-                    editTarget = BudgetEditTarget(defaultCat, null)
-                },
-                contentDescription = "Create budget",
-                modifier = Modifier.testTag("budgets_add_fab")
-            )
-        }
+        containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
         Box(
             modifier = Modifier

@@ -30,8 +30,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -578,47 +576,6 @@ fun RichPathCategoryChip(
     }
 }
 
-/**
- * Primary Neon Orange (+) Floating Action Button with subtle glowing halo ring.
- */
-@Composable
-fun RichPathPrimaryFab(
-    onClick: () -> Unit,
-    contentDescription: String,
-    modifier: Modifier = Modifier,
-    icon: ImageVector = Icons.Rounded.Add
-) {
-    val financeColors = LocalFinanceColors.current
-    Box(
-        modifier = modifier,
-        contentAlignment = Alignment.Center
-    ) {
-        if (financeColors.isDark) {
-            Box(
-                modifier = Modifier
-                    .size(66.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(RichPathOrangePrimary.copy(alpha = 0.18f))
-            )
-        }
-        FloatingActionButton(
-            onClick = onClick,
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            shape = RoundedCornerShape(18.dp),
-            elevation = FloatingActionButtonDefaults.elevation(
-                defaultElevation = 2.dp,
-                pressedElevation = 4.dp
-            )
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                modifier = Modifier.size(26.dp)
-            )
-        }
-    }
-}
 
 @Composable
 fun MonthSelectorBar(

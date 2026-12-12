@@ -1,4 +1,4 @@
-# Personal Finance Analyzer (v1.0.5)
+# Personal Finance Analyzer (v1.0.6)
 
 > **Understand your money. Control your spending.**  
 > A lightweight, offline-first personal finance tracker built specifically for Ethiopian Birr (ETB) with Jetpack Compose, Material 3, and the Payno App clean light/dark design system.
@@ -10,10 +10,23 @@
 Personal Finance Analyzer is designed to deliver crystal-clear visibility into your personal cashflow without complexity, account logins, subscriptions, or cloud tracking. All financial records and settings reside exclusively on your physical device.
 
 - **Application ID**: `com.keneni.finance`
-- **Version**: `1.0.5` (versionCode `6`)
+- **Version**: `1.0.6` (versionCode `7`)
 - **Target OS**: Android 8.0+ (API level 26+)
 - **Primary Currency**: Ethiopian Birr (ETB)
 - **Demo Asset**: [`docs/demo/intro-video.mp4`](docs/demo/intro-video.mp4) *(Demo animation preview; trim to 4–5s if converting to GIF)*
+
+---
+
+## What's New in v1.0.6
+
+1. **Bottom Bar Corrected (Payno Floating Pill)**:
+   - Rebuilt `PaynoBottomBar` as a `70dp` fully rounded floating pill (`35dp` corner radius, `18dp` horizontal inset, `12dp` bottom margin above the system gesture bar) with 5 equal-width slots: **Home**, **Activity** (wallet icon), integrated centre **`+`**, **Statistics**, and **Settings**.
+   - Removed the awkward `-14dp` raised offset — the `50dp` navy centre `+` circle now sits cleanly centred (`0dp` offset) inside the pill with zero cutout or floating box, and every screen scrolls clear above the pill.
+2. **Startup Permission & Onboarding Flash Fixed**:
+   - Eliminated the brief flash of the SMS permission dialog (and onboarding screen) on relaunch by tracking DataStore load completion (`isPreferencesLoaded`) in `DashboardUiState` and `SettingsUiState`, checking `READ_SMS` synchronously on frame 1, and gating all startup prompts through `StartupPromptGate`.
+3. **Single Add Button App-Wide**:
+   - Removed the duplicate Home FAB and Quick Actions "Add" button so the bottom bar's navy centre `+` is the **only** Add button in the app.
+   - Replaced Home Quick Actions with 4 clean non-Add shortcuts: **Activity**, **Statistics**, **Notifications**, and **Settings**.
 
 ---
 
@@ -101,7 +114,7 @@ Personal Finance Analyzer is designed to deliver crystal-clear visibility into y
    - On opening the app for the first time, you are greeted with a welcome screen. Tap **Get Started** to enter Home. This flag is saved in local DataStore and will never appear again.
    - You will see a one-time explanation dialog regarding SMS balance reading. Tap **Allow** to detect bank balances, or **Not now** to keep manual entry only.
 2. **Add a Transaction**:
-   - On **Home**, tap the orange floating action button (`+`).
+   - Tap the navy centre **`+`** button in the floating bottom bar from any tab.
    - Select **Income** or **Expense**, enter the amount in ETB, select a built-in category, verify the date, and tap **Save**.
 3. **Review an Incoming SMS Alert**:
    - When SMS detection is enabled in Settings and an incoming credit arrives from Telebirr, CBE, Awash, or BOA, a **Pending Review** banner appears on Home.

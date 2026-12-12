@@ -22,10 +22,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
-import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.PieChartOutline
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material3.HorizontalDivider
@@ -91,8 +91,8 @@ enum class FinanceTab(
     ACTIVITY(
         route = "activity",
         label = "Activity",
-        selectedIcon = Icons.AutoMirrored.Rounded.ReceiptLong,
-        unselectedIcon = Icons.AutoMirrored.Outlined.ReceiptLong
+        selectedIcon = Icons.Rounded.AccountBalanceWallet,
+        unselectedIcon = Icons.Outlined.AccountBalanceWallet
     ),
     STATISTICS(
         route = "statistics",
@@ -409,6 +409,7 @@ private fun FinanceContentArea(
                     unreadNotificationCount = unreadNotifCount,
                     isDarkTheme = settingsState.isDarkTheme,
                     onNavigateToActivity = { navState.selectTab(FinanceTab.ACTIVITY) },
+                    onNavigateToStatistics = { navState.selectTab(FinanceTab.STATISTICS) },
                     onNavigateToSettings = { navState.openSettings() },
                     onNavigateToNotifications = { navState.openNotifications() },
                     onToggleTheme = { settingsViewModel.setDarkTheme(!settingsState.isDarkTheme) },

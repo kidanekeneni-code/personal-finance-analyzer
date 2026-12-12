@@ -160,9 +160,7 @@ fun AnalyticsScreen(
         ?.let { uiState.barPoints[it] }
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+        modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
@@ -174,7 +172,7 @@ fun AnalyticsScreen(
                 start = tokens.spacing.md,
                 end = tokens.spacing.md,
                 top = tokens.spacing.md,
-                bottom = 28.dp
+                bottom = 32.dp
             ),
             verticalArrangement = Arrangement.spacedBy(tokens.spacing.md)
         ) {

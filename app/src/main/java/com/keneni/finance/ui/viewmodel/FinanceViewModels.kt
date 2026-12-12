@@ -34,7 +34,8 @@ data class SettingsUiState(
     val smsDetectionEnabled: Boolean = false,
     val currencyCode: String = UserPreferences.DEFAULT_CURRENCY,
     val isDarkTheme: Boolean = true,
-    val hasCompletedOnboarding: Boolean = false
+    val hasCompletedOnboarding: Boolean = false,
+    val isPreferencesLoaded: Boolean = false
 )
 
 class AppSettingsViewModel(
@@ -47,12 +48,13 @@ class AppSettingsViewModel(
                 smsDetectionEnabled = prefs.smsDetectionEnabled,
                 currencyCode = prefs.currencyCode,
                 isDarkTheme = prefs.isDarkTheme,
-                hasCompletedOnboarding = prefs.hasCompletedOnboarding
+                hasCompletedOnboarding = prefs.hasCompletedOnboarding,
+                isPreferencesLoaded = true
             )
         }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = SettingsUiState()
+        initialValue = SettingsUiState(isPreferencesLoaded = false)
     )
 
     fun completeOnboarding() {
@@ -133,7 +135,8 @@ data class DashboardUiState(
     val hasAnyTransactions: Boolean = false,
     val pendingSmsCount: Int = 0,
     val hasPromptedSmsPermissions: Boolean = false,
-    val detectedBalances: List<com.keneni.finance.sms.DetectedAccountBalance> = emptyList()
+    val detectedBalances: List<com.keneni.finance.sms.DetectedAccountBalance> = emptyList(),
+    val isPreferencesLoaded: Boolean = false
 )
 
 class DashboardViewModel(
@@ -165,7 +168,7 @@ class DashboardViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = DashboardUiState()
+        initialValue = DashboardUiState(isPreferencesLoaded = false)
     )
 
     fun dismissSmsPermissionPrompt() {
@@ -327,7 +330,8 @@ class DashboardViewModel(
                 hasAnyTransactions = allTxs.isNotEmpty(),
                 pendingSmsCount = pendingCount,
                 hasPromptedSmsPermissions = hasPromptedSmsPermissions,
-                detectedBalances = detectedBalances
+                detectedBalances = detectedBalances,
+                isPreferencesLoaded = true
             )
         }
 

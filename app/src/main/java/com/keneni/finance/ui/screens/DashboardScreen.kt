@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,18 +20,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.PieChartOutline
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.WbSunny
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.MarkEmailUnread
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.sp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -38,12 +36,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,37 +48,39 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.keneni.finance.R
 import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionWithCategory
-import androidx.compose.ui.draw.clip
 import com.keneni.finance.sms.DetectedAccountBalance
 import com.keneni.finance.sms.SmsBankSender
 import com.keneni.finance.sms.accountDisplayName
-import com.keneni.finance.ui.components.FinanceCard
-import com.keneni.finance.ui.components.GlowingHeroBalanceCard
 import com.keneni.finance.ui.components.GlowingIndicatorDot
 import com.keneni.finance.ui.components.PendingSmsNoticeBanner
-import com.keneni.finance.ui.components.RichPathPrimaryFab
 import com.keneni.finance.ui.components.TransactionDetailSheet
 import com.keneni.finance.ui.components.TransactionEditorSheet
 import com.keneni.finance.ui.components.TransactionRowItem
 import com.keneni.finance.ui.preview.SamplePreviewData
 import com.keneni.finance.ui.theme.LocalFinanceColors
-import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
 import com.keneni.finance.ui.theme.RichPathSurface
 import com.keneni.finance.ui.util.FinanceFormatters
+import com.keneni.finance.ui.util.StartupPromptGate
 import com.keneni.finance.ui.viewmodel.DashboardUiState
 import com.keneni.finance.ui.viewmodel.DashboardViewModel
 import java.time.Instant
@@ -97,6 +96,7 @@ fun DashboardRoute(
     unreadNotificationCount: Int = 0,
     isDarkTheme: Boolean = true,
     onNavigateToActivity: () -> Unit,
+    onNavigateToStatistics: () -> Unit = {},
     onNavigateToSettings: () -> Unit,
     onNavigateToNotifications: () -> Unit,
     onToggleTheme: () -> Unit,
@@ -104,15 +104,28 @@ fun DashboardRoute(
     onSelectTotal: () -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    var hasSmsPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.READ_SMS
-            ) == PackageManager.PERMISSION_GRANTED
-        )
+    fun checkReadSmsGranted(): Boolean =
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_SMS
+        ) == PackageManager.PERMISSION_GRANTED
+
+    // Synchronous permission check on frame 1 so the prompt never flashes if already granted.
+    var hasSmsPermission by remember { mutableStateOf(checkReadSmsGranted()) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasSmsPermission = checkReadSmsGranted()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -128,8 +141,11 @@ fun DashboardRoute(
         }
     }
 
-    LaunchedEffect(hasSmsPermission) {
+    LaunchedEffect(hasSmsPermission, uiState.isPreferencesLoaded, uiState.hasPromptedSmsPermissions) {
         if (hasSmsPermission) {
+            if (uiState.isPreferencesLoaded && !uiState.hasPromptedSmsPermissions) {
+                viewModel.dismissSmsPermissionPrompt()
+            }
             viewModel.refreshBalances(context)
             viewModel.loadAccountHistory(context)
         }
@@ -152,6 +168,7 @@ fun DashboardRoute(
         onSaveTransaction = viewModel::saveTransaction,
         onDeleteTransaction = viewModel::deleteTransaction,
         onNavigateToActivity = onNavigateToActivity,
+        onNavigateToStatistics = onNavigateToStatistics,
         onNavigateToSettings = onNavigateToSettings,
         onNavigateToNotifications = onNavigateToNotifications,
         onToggleTheme = onToggleTheme,
@@ -171,23 +188,27 @@ fun DashboardScreen(
     onSaveTransaction: (TransactionEntity) -> Unit = {},
     onDeleteTransaction: (Long) -> Unit = {},
     onNavigateToActivity: () -> Unit = {},
+    onNavigateToStatistics: () -> Unit = {},
     onNavigateToSettings: () -> Unit = {},
     onNavigateToNotifications: () -> Unit = {},
     onToggleTheme: () -> Unit = {},
     onSelectAccount: (SmsBankSender) -> Unit = {},
     onSelectTotal: () -> Unit = {}
 ) {
-    val tokens = LocalRichPathTokens.current
-    var showAddSheet by remember { mutableStateOf(false) }
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var selectedDetailItem by remember { mutableStateOf<TransactionWithCategory?>(null) }
-    val greeting = remember { timeOfDayGreeting() }
     val latestTransactions = remember(uiState.recentTransactions) {
         uiState.recentTransactions.take(3)
     }
 
-    // Post-onboarding SMS Explanation Dialog (one-time choice, no nagging loops)
-    if (!uiState.hasPromptedSmsPermissions) {
+    // Post-onboarding SMS Explanation Dialog — strictly gated by loaded prefs + real permission state.
+    if (
+        StartupPromptGate.shouldShowSmsPermissionDialog(
+            isPreferencesLoaded = uiState.isPreferencesLoaded,
+            hasSmsPermission = hasSmsPermission,
+            hasPromptedSmsPermissions = uiState.hasPromptedSmsPermissions
+        )
+    ) {
         AlertDialog(
             onDismissRequest = onDismissSmsPermissionPrompt,
             title = {
@@ -213,7 +234,10 @@ fun DashboardScreen(
             },
             confirmButton = {
                 Button(
-                    onClick = onRequestSmsPermission,
+                    onClick = {
+                        onDismissSmsPermissionPrompt()
+                        onRequestSmsPermission()
+                    },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
@@ -239,23 +263,18 @@ fun DashboardScreen(
         )
     }
 
-    if (showAddSheet || editingTransaction != null) {
+    if (editingTransaction != null) {
         TransactionEditorSheet(
             categories = uiState.categories,
             currencyCode = uiState.currencyCode,
             existingTransaction = editingTransaction,
-            onDismiss = {
-                showAddSheet = false
-                editingTransaction = null
-            },
+            onDismiss = { editingTransaction = null },
             onSave = { tx ->
                 onSaveTransaction(tx)
-                showAddSheet = false
                 editingTransaction = null
             },
             onDelete = { id ->
                 onDeleteTransaction(id)
-                showAddSheet = false
                 editingTransaction = null
             }
         )
@@ -273,22 +292,10 @@ fun DashboardScreen(
         )
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        floatingActionButton = {
-            RichPathPrimaryFab(
-                onClick = { showAddSheet = true },
-                contentDescription = stringResource(R.string.cd_quick_add),
-                modifier = Modifier.testTag("dashboard_quick_add_fab")
-            )
-        }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentAlignment = Alignment.TopCenter
-        ) {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -516,7 +523,7 @@ fun DashboardScreen(
                     }
                 }
 
-                // 3. QUICK ACTIONS SECTION
+                // 3. QUICK ACTIONS SECTION (4 non-Add actions; centre + in bottom bar is the single Add button)
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
@@ -526,28 +533,37 @@ fun DashboardScreen(
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceAround
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             QuickActionButton(
-                                label = "Add",
-                                icon = Icons.Rounded.Add,
-                                onClick = { showAddSheet = true }
-                            )
-                            QuickActionButton(
-                                label = "Pending",
-                                icon = Icons.Rounded.MarkEmailUnread,
-                                onClick = onNavigateToActivity,
-                                badgeCount = uiState.pendingSmsCount
-                            )
-                            QuickActionButton(
                                 label = "Activity",
-                                icon = Icons.AutoMirrored.Rounded.ReceiptLong,
-                                onClick = onNavigateToActivity
+                                icon = Icons.Outlined.AccountBalanceWallet,
+                                onClick = onNavigateToActivity,
+                                isDarkTheme = isDarkTheme,
+                                badgeCount = uiState.pendingSmsCount,
+                                testTag = "quick_action_activity"
+                            )
+                            QuickActionButton(
+                                label = "Statistics",
+                                icon = Icons.Outlined.PieChartOutline,
+                                onClick = onNavigateToStatistics,
+                                isDarkTheme = isDarkTheme,
+                                testTag = "quick_action_statistics"
+                            )
+                            QuickActionButton(
+                                label = "Notifications",
+                                icon = Icons.Outlined.Notifications,
+                                onClick = onNavigateToNotifications,
+                                isDarkTheme = isDarkTheme,
+                                badgeCount = unreadNotificationCount,
+                                testTag = "quick_action_notifications"
                             )
                             QuickActionButton(
                                 label = "Settings",
                                 icon = Icons.Outlined.Settings,
-                                onClick = onNavigateToSettings
+                                onClick = onNavigateToSettings,
+                                isDarkTheme = isDarkTheme,
+                                testTag = "quick_action_settings"
                             )
                         }
                     }
@@ -732,7 +748,6 @@ fun DashboardScreen(
                 }
             }
         }
-    }
 }
 
 private fun formatDetectedDate(epochMillis: Long): String {
@@ -757,29 +772,41 @@ private fun QuickActionButton(
     label: String,
     icon: ImageVector,
     onClick: () -> Unit,
-    badgeCount: Int = 0
+    isDarkTheme: Boolean,
+    badgeCount: Int = 0,
+    testTag: String = ""
 ) {
+    val circleBg = if (isDarkTheme) Color(0xFF131D38) else Color(0xFFFFFFFF)
+    val circleBorder = if (isDarkTheme) Color(0xFF233252) else Color(0xFFE6ECF2)
+    val iconTint = if (isDarkTheme) Color(0xFF60A5FA) else Color(0xFF1B2A4A)
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
-            .padding(8.dp)
+            .padding(horizontal = 4.dp, vertical = 6.dp)
+            .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier)
     ) {
-        Box(
-            modifier = Modifier
-                .size(52.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surface),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp)
-            )
+        Box(contentAlignment = Alignment.Center) {
+            Surface(
+                modifier = Modifier.size(52.dp),
+                shape = CircleShape,
+                color = circleBg,
+                tonalElevation = 0.dp,
+                shadowElevation = 2.dp,
+                border = BorderStroke(1.dp, circleBorder)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = iconTint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
             if (badgeCount > 0) {
                 Surface(
                     shape = CircleShape,
@@ -790,8 +817,11 @@ private fun QuickActionButton(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
-                            text = badgeCount.toString(),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                            text = if (badgeCount > 9) "9+" else badgeCount.toString(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
                             color = Color.White
                         )
                     }
@@ -801,7 +831,8 @@ private fun QuickActionButton(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
         )
     }
 }
@@ -822,6 +853,7 @@ private fun DashboardScreenDarkPreview() {
                 hasAnyTransactions = true,
                 pendingSmsCount = 0,
                 hasPromptedSmsPermissions = true,
+                isPreferencesLoaded = true,
                 detectedBalances = listOf(
                     DetectedAccountBalance(SmsBankSender.CBE, 30.0, System.currentTimeMillis()),
                     DetectedAccountBalance(SmsBankSender.AWASH, 40.0, System.currentTimeMillis())
@@ -831,6 +863,7 @@ private fun DashboardScreenDarkPreview() {
             onSaveTransaction = {},
             onDeleteTransaction = {},
             onNavigateToActivity = {},
+            onNavigateToStatistics = {},
             onNavigateToSettings = {}
         )
     }
@@ -850,12 +883,14 @@ private fun DashboardScreenEmptyPreview() {
                 hasAnyTransactions = false,
                 pendingSmsCount = 0,
                 hasPromptedSmsPermissions = true,
+                isPreferencesLoaded = true,
                 detectedBalances = emptyList()
             ),
             hasSmsPermission = false,
             onSaveTransaction = {},
             onDeleteTransaction = {},
             onNavigateToActivity = {},
+            onNavigateToStatistics = {},
             onNavigateToSettings = {}
         )
     }

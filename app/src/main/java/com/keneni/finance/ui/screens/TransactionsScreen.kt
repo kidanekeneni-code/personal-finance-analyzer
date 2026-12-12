@@ -168,9 +168,7 @@ fun TransactionsScreen(
     }
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+        modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
@@ -182,7 +180,7 @@ fun TransactionsScreen(
                 start = tokens.spacing.md,
                 end = tokens.spacing.md,
                 top = tokens.spacing.md,
-                bottom = 24.dp
+                bottom = 32.dp
             ),
             verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm)
         ) {

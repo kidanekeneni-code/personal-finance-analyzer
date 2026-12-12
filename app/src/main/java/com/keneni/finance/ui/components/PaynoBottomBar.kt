@@ -1,30 +1,26 @@
 package com.keneni.finance.ui.components
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
-import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
-import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.PieChartOutline
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -37,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.keneni.finance.ui.navigation.FinanceTab
@@ -52,109 +49,109 @@ fun PaynoBottomBar(
     val financeColors = LocalFinanceColors.current
     val isDark = financeColors.isDark
     val pillBg = if (isDark) Color(0xFF131D38) else Color(0xFFFFFFFF)
+    val pillBorder = if (isDark) Color(0xFF233252) else Color(0xFFE6ECF2)
     val activeTint = if (isDark) Color(0xFF60A5FA) else Color(0xFF1B2A4A)
     val inactiveTint = if (isDark) Color(0xFF64748B) else Color(0xFF94A3B8)
+    val centerCircleBg = if (isDark) Color(0xFF1E3A5F) else Color(0xFF1B2A4A)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 12.dp),
         contentAlignment = Alignment.BottomCenter
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(72.dp),
-            shape = RoundedCornerShape(36.dp),
+                .height(70.dp),
+            shape = RoundedCornerShape(35.dp),
             color = pillBg,
-            tonalElevation = 8.dp,
+            tonalElevation = 0.dp,
             shadowElevation = 8.dp,
-            border = androidx.compose.foundation.BorderStroke(
-                width = 1.dp,
-                color = if (isDark) Color(0xFF334155) else Color(0xFFE2E8F0)
-            )
+            border = BorderStroke(width = 1.dp, color = pillBorder)
         ) {
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.SpaceAround,
+                    .fillMaxSize()
+                    .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 1. Home
+                // Slot 1: Home
                 PaynoBottomItem(
                     label = "Home",
                     icon = Icons.Outlined.Home,
-                    selectedIcon = Icons.Rounded.Home,
                     selected = selectedTab == FinanceTab.HOME,
                     activeTint = activeTint,
                     inactiveTint = inactiveTint,
                     onClick = { onSelectTab(FinanceTab.HOME) },
-                    testTag = "bottom_nav_home"
+                    testTag = "bottom_nav_home",
+                    modifier = Modifier.weight(1f)
                 )
 
-                // 2. Activity
+                // Slot 2: Activity (wallet icon)
                 PaynoBottomItem(
                     label = "Activity",
-                    icon = Icons.AutoMirrored.Outlined.ReceiptLong,
-                    selectedIcon = Icons.AutoMirrored.Rounded.ReceiptLong,
+                    icon = Icons.Outlined.AccountBalanceWallet,
                     selected = selectedTab == FinanceTab.ACTIVITY,
                     activeTint = activeTint,
                     inactiveTint = inactiveTint,
                     onClick = { onSelectTab(FinanceTab.ACTIVITY) },
-                    testTag = "bottom_nav_activity"
+                    testTag = "bottom_nav_activity",
+                    modifier = Modifier.weight(1f)
                 )
 
-                // 3. Centre Raised Plus Button (Add)
+                // Slot 3: Integrated Centre Plus Button (only Add button in the app, 0dp offset)
                 Box(
-                    modifier = Modifier.size(56.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                     contentAlignment = Alignment.Center
                 ) {
                     Surface(
                         modifier = Modifier
-                            .size(52.dp)
-                            .offset(y = (-14).dp)
+                            .size(50.dp)
                             .clip(CircleShape)
                             .clickable(onClick = onAddClick)
                             .testTag("bottom_nav_center_add"),
                         shape = CircleShape,
-                        color = Color(0xFF1B2A4A),
-                        shadowElevation = 8.dp
+                        color = centerCircleBg,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 4.dp
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.Add,
                                 contentDescription = "Add transaction",
                                 tint = Color(0xFFFFFFFF),
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(24.dp)
                             )
                         }
                     }
                 }
 
-                // 4. Statistics
+                // Slot 4: Statistics
                 PaynoBottomItem(
                     label = "Statistics",
                     icon = Icons.Outlined.PieChartOutline,
-                    selectedIcon = Icons.Rounded.PieChart,
                     selected = selectedTab == FinanceTab.STATISTICS,
                     activeTint = activeTint,
                     inactiveTint = inactiveTint,
                     onClick = { onSelectTab(FinanceTab.STATISTICS) },
-                    testTag = "bottom_nav_statistics"
+                    testTag = "bottom_nav_statistics",
+                    modifier = Modifier.weight(1f)
                 )
 
-                // 5. Settings
+                // Slot 5: Settings
                 PaynoBottomItem(
                     label = "Settings",
                     icon = Icons.Outlined.PersonOutline,
-                    selectedIcon = Icons.Rounded.Person,
                     selected = false,
                     activeTint = activeTint,
                     inactiveTint = inactiveTint,
                     onClick = onOpenSettings,
-                    testTag = "bottom_nav_settings"
+                    testTag = "bottom_nav_settings",
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
@@ -165,24 +162,24 @@ fun PaynoBottomBar(
 private fun PaynoBottomItem(
     label: String,
     icon: ImageVector,
-    selectedIcon: ImageVector,
     selected: Boolean,
     activeTint: Color,
     inactiveTint: Color,
     onClick: () -> Unit,
-    testTag: String
+    testTag: String,
+    modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
+        modifier = modifier
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp)
             .testTag(testTag),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        verticalArrangement = Arrangement.Center
     ) {
         Icon(
-            imageVector = if (selected) selectedIcon else icon,
+            imageVector = icon,
             contentDescription = label,
             tint = if (selected) activeTint else inactiveTint,
             modifier = Modifier.size(22.dp)
@@ -191,9 +188,13 @@ private fun PaynoBottomItem(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontSize = 10.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                lineHeight = 12.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
             ),
-            color = if (selected) activeTint else inactiveTint
+            color = if (selected) activeTint else inactiveTint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 3.dp)
         )
     }
 }

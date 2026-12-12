@@ -65,7 +65,6 @@ import com.keneni.finance.data.local.entity.CategoryEntity
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.ui.components.CategoryIconBadge
 import com.keneni.finance.ui.components.FinanceCard
-import com.keneni.finance.ui.components.RichPathPrimaryFab
 import com.keneni.finance.ui.preview.SamplePreviewData
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.theme.LocalRichPathTokens
@@ -145,14 +144,7 @@ fun CategoriesScreen(
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        floatingActionButton = {
-            RichPathPrimaryFab(
-                onClick = { showCreateSheet = true },
-                contentDescription = "Add custom category",
-                modifier = Modifier.testTag("categories_add_fab")
-            )
-        }
+        containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
         Box(
             modifier = Modifier
