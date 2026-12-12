@@ -63,14 +63,18 @@ class SmsTransactionReceiver : BroadcastReceiver() {
                         ?.takeIf { it > 0L }
                         ?: System.currentTimeMillis()
 
-                    val parsed = LocalSmsTransactionParser.parseIncomingAlert(
+                    val parsed = LocalSmsTransactionParser.parseMovementAlert(
                         rawSender = sender,
                         body = fullBody,
                         timestampMillis = timestampMillis
                     )
                     if (parsed != null) {
-                        if (repository.recordDetectedPendingSms(parsed)) {
-                            postSystemNotification(context, parsed.sender.displayName, parsed.amount)
+                        val imported = repository.importSmsMovements(
+                            movements = listOf(parsed),
+                            isLiveSms = true
+                        )
+                        if (imported > 0) {
+                            postSystemNotification(context, parsed)
                         }
                     }
                 }
@@ -80,7 +84,7 @@ class SmsTransactionReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun postSystemNotification(context: Context, senderName: String, amount: Double) {
+    private fun postSystemNotification(context: Context, movement: ParsedSmsMovement) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 return
@@ -94,7 +98,7 @@ class SmsTransactionReceiver : BroadcastReceiver() {
                 "Bank SMS Alerts",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Notifications for detected incoming bank and Telebirr money transfers."
+                description = "Notifications for detected bank and Telebirr money movements."
             }
             notificationManager.createNotificationChannel(channel)
         }
@@ -109,10 +113,14 @@ class SmsTransactionReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
+        val sign = if (movement.isIncoming) "+" else "-"
+        val amtStr = String.format(java.util.Locale.US, "%.2f", movement.amount)
+        val reasonPart = movement.reason.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+
         val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("New Bank SMS Detected")
-            .setContentText("$senderName: Received $amount ETB. Tap to review.")
+            .setContentTitle("New ${movement.sender.displayName} movement added")
+            .setContentText("${sign}ETB $amtStr$reasonPart · Tap to review/edit")
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()

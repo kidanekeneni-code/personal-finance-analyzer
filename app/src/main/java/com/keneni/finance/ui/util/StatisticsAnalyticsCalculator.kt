@@ -1,0 +1,711 @@
+package com.keneni.finance.ui.util
+
+import com.keneni.finance.data.local.entity.TransactionSource
+import com.keneni.finance.data.local.entity.TransactionType
+import com.keneni.finance.data.local.entity.TransactionWithCategory
+import com.keneni.finance.sms.SmsBankSender
+import com.keneni.finance.sms.accountDisplayName
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+data class SpendingReasonSlice(
+    val label: String,
+    val amount: Double,
+    val percentage: Float,
+    val transactionCount: Int,
+    val categoryId: Long?,
+    val categoryIconKey: String?,
+    val categoryColorHex: Long = 0xFF64748B,
+    val providerSender: SmsBankSender?,
+    val transactions: List<TransactionWithCategory> = emptyList()
+)
+
+data class IncomeSourceSlice(
+    val id: Long,
+    val label: String,
+    val amount: Double,
+    val percentage: Float,
+    val transactionCount: Int,
+    val colorHex: Long,
+    val providerSender: SmsBankSender?,
+    val transactions: List<TransactionWithCategory>
+)
+
+data class ExpenseExtremesSummary(
+    val biggestSingleExpense: TransactionWithCategory? = null,
+    val smallestSingleExpense: TransactionWithCategory? = null,
+    val biggestReasonTotal: SpendingReasonSlice? = null
+) {
+    val hasData: Boolean get() = biggestSingleExpense != null
+
+    /**
+     * True when the biggest grouped reason total represents multiple transactions
+     * or differs meaningfully from the single largest expense entry.
+     */
+    val showReasonTotalSeparately: Boolean
+        get() {
+            val single = biggestSingleExpense ?: return false
+            val reason = biggestReasonTotal ?: return false
+            return reason.transactionCount > 1 || abs(reason.amount - single.transaction.amount) > 0.01
+        }
+}
+
+data class DailySpendingPoint(
+    val dayOfWeek: DayOfWeek,
+    val shortLabel: String,
+    val amount: Double,
+    val isToday: Boolean
+)
+
+data class WeeklyReviewSummary(
+    val weekStart: LocalDate = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)),
+    val weekEnd: LocalDate = LocalDate.now().with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY)),
+    val thisWeekSpent: Double = 0.0,
+    val thisWeekReceived: Double = 0.0,
+    val thisWeekNet: Double = 0.0,
+    val thisWeekTransactionCount: Int = 0,
+    val lastWeekSpent: Double = 0.0,
+    val hasLastWeekSpending: Boolean = false,
+    val percentChangeVsLastWeek: Int? = null,
+    val biggestReasonThisWeek: String? = null,
+    val dailySpending: List<DailySpendingPoint> = emptyList(),
+    val thisWeekTransactions: List<TransactionWithCategory> = emptyList(),
+    val summarySentence: String = "No spending recorded this week yet."
+) {
+    val hasThisWeekActivity: Boolean
+        get() = thisWeekTransactionCount > 0 || thisWeekSpent > 0.0 || thisWeekReceived > 0.0
+}
+
+data class HourlySpendingBucket(
+    val label: String,
+    val startHour: Int,
+    val amount: Double
+)
+
+data class DailyReviewSummary(
+    val selectedDate: LocalDate = LocalDate.now(),
+    val isToday: Boolean = true,
+    val canGoNext: Boolean = false,
+    val daySpent: Double = 0.0,
+    val dayReceived: Double = 0.0,
+    val dayNet: Double = 0.0,
+    val dayTransactionCount: Int = 0,
+    val previousDaySpent: Double = 0.0,
+    val hasPreviousDaySpending: Boolean = false,
+    val percentChangeVsPreviousDay: Int? = null,
+    val biggestReason: String? = null,
+    val hourlyBuckets: List<HourlySpendingBucket> = emptyList(),
+    val dayTransactions: List<TransactionWithCategory> = emptyList(),
+    val summarySentence: String = "No transactions recorded today yet."
+) {
+    val hasActivity: Boolean
+        get() = dayTransactionCount > 0 || daySpent > 0.0 || dayReceived > 0.0
+}
+
+data class CategoryTimePoint(
+    val label: String,
+    val amount: Double
+)
+
+data class CategoryOrReasonDetailSummary(
+    val title: String,
+    val isReasonFilter: Boolean,
+    val categoryId: Long?,
+    val iconKey: String?,
+    val colorHex: Long,
+    val providerSender: SmsBankSender?,
+    val totalAmount: Double,
+    val sharePercent: Float,
+    val transactionCount: Int,
+    val averageAmount: Double,
+    val mostExpensive: TransactionWithCategory?,
+    val leastExpensive: TransactionWithCategory?,
+    val timelinePoints: List<CategoryTimePoint>,
+    val transactions: List<TransactionWithCategory>
+)
+
+data class TransactionDetailContext(
+    val reasonLabel: String,
+    val categoryName: String,
+    val categoryMonthTotal: Double,
+    val categorySharePercent: Float?,
+    val monthTypeTotal: Double,
+    val monthTypeSharePercent: Float?,
+    val sameReasonCount: Int,
+    val sameReasonTotal: Double
+)
+
+/**
+ * Pure analytics computations for Statistics, Category/Reason Detail, Daily & Weekly Review,
+ * and individual Transaction Detail context.
+ */
+object StatisticsAnalyticsCalculator {
+
+    private val incomePalette = listOf(
+        0xFF10B981,
+        0xFF2563EB,
+        0xFF0D9488,
+        0xFF8B5CF6,
+        0xFFF59E0B,
+        0xFFEC4899
+    )
+
+    fun computeSpendingByReason(
+        periodExpenses: List<TransactionWithCategory>
+    ): List<SpendingReasonSlice> {
+        val total = periodExpenses.sumOf { it.transaction.amount }
+        if (periodExpenses.isEmpty() || total <= 0.0) return emptyList()
+
+        return periodExpenses
+            .groupBy { normalizeKey(spendingReasonLabel(it)) }
+            .values
+            .map { group ->
+                val sum = group.sumOf { it.transaction.amount }
+                val sortedGroup = group.sortedWith(
+                    compareByDescending<TransactionWithCategory> { it.transaction.dateEpochMillis }
+                        .thenByDescending { it.transaction.createdAt }
+                )
+                val rep = group.maxByOrNull { it.transaction.amount } ?: sortedGroup.first()
+                val label = spendingReasonLabel(rep)
+                val dominantProvider = group
+                    .mapNotNull { inferSender(it.transaction.paymentMethod, it.transaction.source) }
+                    .groupingBy { it }
+                    .eachCount()
+                    .maxByOrNull { it.value }
+                    ?.key
+                SpendingReasonSlice(
+                    label = label,
+                    amount = sum,
+                    percentage = ((sum / total) * 100.0).toFloat(),
+                    transactionCount = group.size,
+                    categoryId = rep.category?.id ?: rep.transaction.categoryId.takeIf { it > 0L },
+                    categoryIconKey = rep.category?.iconKey,
+                    categoryColorHex = rep.category?.colorHex ?: 0xFF64748B,
+                    providerSender = dominantProvider,
+                    transactions = sortedGroup
+                )
+            }
+            .sortedWith(
+                compareByDescending<SpendingReasonSlice> { it.amount }
+                    .thenBy { it.label.lowercase(Locale.US) }
+            )
+    }
+
+    fun computeIncomeSources(
+        periodIncomes: List<TransactionWithCategory>
+    ): List<IncomeSourceSlice> {
+        val total = periodIncomes.sumOf { it.transaction.amount }
+        if (periodIncomes.isEmpty() || total <= 0.0) return emptyList()
+
+        return periodIncomes
+            .groupBy { normalizeKey(incomeSourceLabel(it)) }
+            .values
+            .map { group ->
+                val sum = group.sumOf { it.transaction.amount }
+                val rep = group.maxByOrNull { it.transaction.amount } ?: group.first()
+                val label = incomeSourceLabel(rep)
+                val provider = group
+                    .mapNotNull { inferSender(it.transaction.paymentMethod, it.transaction.source) }
+                    .groupingBy { it }
+                    .eachCount()
+                    .maxByOrNull { it.value }
+                    ?.key
+                val sortedTxs = group.sortedWith(
+                    compareByDescending<TransactionWithCategory> { it.transaction.dateEpochMillis }
+                        .thenByDescending { it.transaction.createdAt }
+                )
+                Triple(label, sum, Triple(provider, sortedTxs, rep.category?.colorHex))
+            }
+            .sortedWith(
+                compareByDescending<Triple<String, Double, Triple<SmsBankSender?, List<TransactionWithCategory>, Long?>>> { it.second }
+                    .thenBy { it.first.lowercase(Locale.US) }
+            )
+            .mapIndexed { idx, (label, sum, meta) ->
+                val (provider, sortedTxs, _) = meta
+                IncomeSourceSlice(
+                    id = (idx + 1).toLong(),
+                    label = label,
+                    amount = sum,
+                    percentage = ((sum / total) * 100.0).toFloat(),
+                    transactionCount = sortedTxs.size,
+                    colorHex = incomePalette[idx % incomePalette.size],
+                    providerSender = provider,
+                    transactions = sortedTxs
+                )
+            }
+    }
+
+    fun computeExpenseExtremes(
+        periodExpenses: List<TransactionWithCategory>
+    ): ExpenseExtremesSummary {
+        if (periodExpenses.isEmpty()) return ExpenseExtremesSummary()
+
+        val biggestSingle = periodExpenses.maxWithOrNull(
+            compareBy<TransactionWithCategory> { it.transaction.amount }
+                .thenBy { it.transaction.dateEpochMillis }
+        )
+        val smallestSingle = periodExpenses.minWithOrNull(
+            compareBy<TransactionWithCategory> { it.transaction.amount }
+                .thenByDescending { it.transaction.dateEpochMillis }
+        )
+        val biggestReason = computeSpendingByReason(periodExpenses).firstOrNull()
+
+        return ExpenseExtremesSummary(
+            biggestSingleExpense = biggestSingle,
+            smallestSingleExpense = smallestSingle,
+            biggestReasonTotal = biggestReason
+        )
+    }
+
+    fun computeCategoryOrReasonDetail(
+        title: String,
+        isReasonFilter: Boolean,
+        matchingTransactions: List<TransactionWithCategory>,
+        totalPeriodExpenses: Double,
+        categoryId: Long? = null,
+        iconKey: String? = null,
+        colorHex: Long = 0xFF64748B,
+        providerSender: SmsBankSender? = null,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): CategoryOrReasonDetailSummary {
+        val sorted = matchingTransactions.sortedWith(
+            compareByDescending<TransactionWithCategory> { it.transaction.dateEpochMillis }
+                .thenByDescending { it.transaction.createdAt }
+        )
+        val total = sorted.sumOf { it.transaction.amount }
+        val count = sorted.size
+        val average = if (count > 0) total / count else 0.0
+        val share = if (totalPeriodExpenses > 0.0) {
+            ((total / totalPeriodExpenses) * 100.0).toFloat().coerceIn(0f, 100f)
+        } else {
+            0f
+        }
+        val mostExpensive = sorted.maxWithOrNull(
+            compareBy<TransactionWithCategory> { it.transaction.amount }
+                .thenBy { it.transaction.dateEpochMillis }
+        )
+        val leastExpensive = sorted.minWithOrNull(
+            compareBy<TransactionWithCategory> { it.transaction.amount }
+                .thenByDescending { it.transaction.dateEpochMillis }
+        )
+
+        val dayFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.US)
+        val monthFormatter = DateTimeFormatter.ofPattern("MMM", Locale.US)
+        val distinctDays = sorted
+            .map { Instant.ofEpochMilli(it.transaction.dateEpochMillis).atZone(zoneId).toLocalDate() }
+            .distinct()
+            .sorted()
+
+        val timelinePoints: List<CategoryTimePoint> = if (distinctDays.size <= 10) {
+            distinctDays.map { day ->
+                val daySum = sorted
+                    .filter {
+                        Instant.ofEpochMilli(it.transaction.dateEpochMillis).atZone(zoneId).toLocalDate() == day
+                    }
+                    .sumOf { it.transaction.amount }
+                CategoryTimePoint(
+                    label = day.format(dayFormatter),
+                    amount = daySum
+                )
+            }
+        } else {
+            sorted
+                .groupBy { YearMonth.from(Instant.ofEpochMilli(it.transaction.dateEpochMillis).atZone(zoneId).toLocalDate()) }
+                .toSortedMap()
+                .map { (ym, list) ->
+                    CategoryTimePoint(
+                        label = ym.format(monthFormatter),
+                        amount = list.sumOf { it.transaction.amount }
+                    )
+                }
+        }
+
+        val resolvedProvider = providerSender ?: sorted
+            .mapNotNull { inferSender(it.transaction.paymentMethod, it.transaction.source) }
+            .groupingBy { it }
+            .eachCount()
+            .maxByOrNull { it.value }
+            ?.key
+
+        return CategoryOrReasonDetailSummary(
+            title = title,
+            isReasonFilter = isReasonFilter,
+            categoryId = categoryId ?: sorted.firstOrNull()?.category?.id,
+            iconKey = iconKey ?: sorted.firstOrNull()?.category?.iconKey,
+            colorHex = sorted.firstOrNull()?.category?.colorHex ?: colorHex,
+            providerSender = resolvedProvider,
+            totalAmount = total,
+            sharePercent = share,
+            transactionCount = count,
+            averageAmount = average,
+            mostExpensive = mostExpensive,
+            leastExpensive = leastExpensive,
+            timelinePoints = timelinePoints,
+            transactions = sorted
+        )
+    }
+
+    fun computeWeeklyReview(
+        approvedTransactions: List<TransactionWithCategory>,
+        currencyCode: String = "ETB",
+        referenceDate: LocalDate = LocalDate.now(),
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): WeeklyReviewSummary {
+        val thisWeekStart = referenceDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val thisWeekEnd = thisWeekStart.plusDays(6)
+        val lastWeekStart = thisWeekStart.minusWeeks(1)
+        val lastWeekEnd = thisWeekStart.minusDays(1)
+
+        fun localDateOf(item: TransactionWithCategory): LocalDate =
+            Instant.ofEpochMilli(item.transaction.dateEpochMillis).atZone(zoneId).toLocalDate()
+
+        val thisWeekTxs = approvedTransactions
+            .filter { item ->
+                val d = localDateOf(item)
+                !d.isBefore(thisWeekStart) && !d.isAfter(thisWeekEnd)
+            }
+            .sortedWith(
+                compareByDescending<TransactionWithCategory> { it.transaction.dateEpochMillis }
+                    .thenByDescending { it.transaction.createdAt }
+            )
+        val lastWeekTxs = approvedTransactions.filter { item ->
+            val d = localDateOf(item)
+            !d.isBefore(lastWeekStart) && !d.isAfter(lastWeekEnd)
+        }
+
+        val thisWeekExpenses = thisWeekTxs.filter { it.transaction.type == TransactionType.EXPENSE }
+        val thisWeekSpent = thisWeekExpenses.sumOf { it.transaction.amount }
+        val thisWeekReceived = thisWeekTxs
+            .filter { it.transaction.type == TransactionType.INCOME }
+            .sumOf { it.transaction.amount }
+        val thisWeekNet = thisWeekReceived - thisWeekSpent
+
+        val lastWeekSpent = lastWeekTxs
+            .filter { it.transaction.type == TransactionType.EXPENSE }
+            .sumOf { it.transaction.amount }
+
+        val hasLastWeekSpending = lastWeekSpent > 0.0
+        val percentChange: Int? = if (hasLastWeekSpending) {
+            (((thisWeekSpent - lastWeekSpent) / lastWeekSpent) * 100.0).roundToInt()
+        } else {
+            null
+        }
+
+        val biggestReasonThisWeek = computeSpendingByReason(thisWeekExpenses).firstOrNull()?.label
+
+        val dayLabels = listOf(
+            DayOfWeek.MONDAY to "Mon",
+            DayOfWeek.TUESDAY to "Tue",
+            DayOfWeek.WEDNESDAY to "Wed",
+            DayOfWeek.THURSDAY to "Thu",
+            DayOfWeek.FRIDAY to "Fri",
+            DayOfWeek.SATURDAY to "Sat",
+            DayOfWeek.SUNDAY to "Sun"
+        )
+        val spendingByDay = thisWeekExpenses.groupBy { localDateOf(it).dayOfWeek }
+        val dailyBars = dayLabels.map { (dow, short) ->
+            val dayAmount = spendingByDay[dow].orEmpty().sumOf { it.transaction.amount }
+            val barDate = thisWeekStart.plusDays((dow.value - 1).toLong())
+            DailySpendingPoint(
+                dayOfWeek = dow,
+                shortLabel = short,
+                amount = dayAmount,
+                isToday = barDate == referenceDate
+            )
+        }
+
+        val summarySentence = buildWeeklySummarySentence(
+            thisWeekSpent = thisWeekSpent,
+            thisWeekReceived = thisWeekReceived,
+            currencyCode = currencyCode,
+            biggestReason = biggestReasonThisWeek,
+            percentChange = percentChange
+        )
+
+        return WeeklyReviewSummary(
+            weekStart = thisWeekStart,
+            weekEnd = thisWeekEnd,
+            thisWeekSpent = thisWeekSpent,
+            thisWeekReceived = thisWeekReceived,
+            thisWeekNet = thisWeekNet,
+            thisWeekTransactionCount = thisWeekTxs.size,
+            lastWeekSpent = lastWeekSpent,
+            hasLastWeekSpending = hasLastWeekSpending,
+            percentChangeVsLastWeek = percentChange,
+            biggestReasonThisWeek = biggestReasonThisWeek,
+            dailySpending = dailyBars,
+            thisWeekTransactions = thisWeekTxs,
+            summarySentence = summarySentence
+        )
+    }
+
+    fun computeDailyReview(
+        approvedTransactions: List<TransactionWithCategory>,
+        selectedDate: LocalDate = LocalDate.now(),
+        today: LocalDate = LocalDate.now(),
+        currencyCode: String = "ETB",
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): DailyReviewSummary {
+        val effectiveDate = if (selectedDate.isAfter(today)) today else selectedDate
+        val previousDate = effectiveDate.minusDays(1)
+        val isToday = effectiveDate == today
+
+        fun localDateTimeOf(item: TransactionWithCategory) =
+            Instant.ofEpochMilli(item.transaction.dateEpochMillis).atZone(zoneId).toLocalDateTime()
+
+        val dayTxs = approvedTransactions
+            .filter { localDateTimeOf(it).toLocalDate() == effectiveDate }
+            .sortedWith(
+                compareByDescending<TransactionWithCategory> { it.transaction.dateEpochMillis }
+                    .thenByDescending { it.transaction.createdAt }
+            )
+        val prevDayTxs = approvedTransactions.filter {
+            localDateTimeOf(it).toLocalDate() == previousDate
+        }
+
+        val dayExpenses = dayTxs.filter { it.transaction.type == TransactionType.EXPENSE }
+        val daySpent = dayExpenses.sumOf { it.transaction.amount }
+        val dayReceived = dayTxs
+            .filter { it.transaction.type == TransactionType.INCOME }
+            .sumOf { it.transaction.amount }
+        val dayNet = dayReceived - daySpent
+
+        val prevDaySpent = prevDayTxs
+            .filter { it.transaction.type == TransactionType.EXPENSE }
+            .sumOf { it.transaction.amount }
+        val hasPrevDaySpending = prevDaySpent > 0.0
+        val percentChange: Int? = if (hasPrevDaySpending) {
+            (((daySpent - prevDaySpent) / prevDaySpent) * 100.0).roundToInt()
+        } else {
+            null
+        }
+
+        val biggestReason = computeSpendingByReason(dayExpenses).firstOrNull()?.label
+
+        // 6 clean 4-hour buckets (00h, 04h, 08h, 12h, 16h, 20h) when day has expenses
+        val bucketStarts = listOf(0, 4, 8, 12, 16, 20)
+        val hourlyBuckets = if (dayExpenses.isNotEmpty()) {
+            bucketStarts.map { start ->
+                val sum = dayExpenses
+                    .filter { localDateTimeOf(it).hour in start..(start + 3) }
+                    .sumOf { it.transaction.amount }
+                HourlySpendingBucket(
+                    label = String.format(Locale.US, "%02dh", start),
+                    startHour = start,
+                    amount = sum
+                )
+            }
+        } else {
+            emptyList()
+        }
+
+        val summarySentence = buildDailySummarySentence(
+            selectedDate = effectiveDate,
+            isToday = isToday,
+            daySpent = daySpent,
+            dayReceived = dayReceived,
+            currencyCode = currencyCode,
+            biggestReason = biggestReason,
+            percentChange = percentChange
+        )
+
+        return DailyReviewSummary(
+            selectedDate = effectiveDate,
+            isToday = isToday,
+            canGoNext = effectiveDate.isBefore(today),
+            daySpent = daySpent,
+            dayReceived = dayReceived,
+            dayNet = dayNet,
+            dayTransactionCount = dayTxs.size,
+            previousDaySpent = prevDaySpent,
+            hasPreviousDaySpending = hasPrevDaySpending,
+            percentChangeVsPreviousDay = percentChange,
+            biggestReason = biggestReason,
+            hourlyBuckets = hourlyBuckets,
+            dayTransactions = dayTxs,
+            summarySentence = summarySentence
+        )
+    }
+
+    fun computeTransactionDetailContext(
+        target: TransactionWithCategory,
+        allApprovedTransactions: List<TransactionWithCategory>
+    ): TransactionDetailContext {
+        val tx = target.transaction
+        val approved = allApprovedTransactions.filter { it.transaction.isApproved }
+        val txMonth = FinanceFormatters.toYearMonth(tx.dateEpochMillis)
+        val sameTypeAll = approved.filter { it.transaction.type == tx.type }
+        val sameTypeMonth = sameTypeAll.filter {
+            FinanceFormatters.toYearMonth(it.transaction.dateEpochMillis) == txMonth
+        }
+
+        val monthTypeTotal = sameTypeMonth.sumOf { it.transaction.amount }
+        val monthTypeShare = if (monthTypeTotal > 0.0) {
+            ((tx.amount / monthTypeTotal) * 100.0).toFloat().coerceIn(0f, 100f)
+        } else {
+            null
+        }
+
+        val categoryMonthTotal = sameTypeMonth
+            .filter { it.transaction.categoryId == tx.categoryId }
+            .sumOf { it.transaction.amount }
+        val categoryShare = if (categoryMonthTotal > 0.0) {
+            ((tx.amount / categoryMonthTotal) * 100.0).toFloat().coerceIn(0f, 100f)
+        } else {
+            null
+        }
+
+        val reasonLabel = if (tx.type == TransactionType.EXPENSE) {
+            spendingReasonLabel(target)
+        } else {
+            incomeSourceLabel(target)
+        }
+        val targetKey = normalizeKey(reasonLabel)
+        val sameReasonItems = sameTypeAll.filter { candidate ->
+            val candidateLabel = if (candidate.transaction.type == TransactionType.EXPENSE) {
+                spendingReasonLabel(candidate)
+            } else {
+                incomeSourceLabel(candidate)
+            }
+            normalizeKey(candidateLabel) == targetKey
+        }
+        val sameReasonCount = sameReasonItems.size.coerceAtLeast(1)
+        val sameReasonTotal = if (sameReasonItems.isNotEmpty()) {
+            sameReasonItems.sumOf { it.transaction.amount }
+        } else {
+            tx.amount
+        }
+
+        return TransactionDetailContext(
+            reasonLabel = reasonLabel,
+            categoryName = target.category?.name ?: tx.title.ifBlank { "Other" },
+            categoryMonthTotal = categoryMonthTotal,
+            categorySharePercent = categoryShare,
+            monthTypeTotal = monthTypeTotal,
+            monthTypeSharePercent = monthTypeShare,
+            sameReasonCount = sameReasonCount,
+            sameReasonTotal = sameReasonTotal
+        )
+    }
+
+    fun latestTransactionMonth(
+        approvedTransactions: List<TransactionWithCategory>
+    ): YearMonth? = approvedTransactions
+        .maxByOrNull { it.transaction.dateEpochMillis }
+        ?.let { FinanceFormatters.toYearMonth(it.transaction.dateEpochMillis) }
+
+    fun spendingReasonLabel(item: TransactionWithCategory): String {
+        val note = item.transaction.note.trim()
+        if (note.isNotEmpty() && !note.equals("not found", ignoreCase = true)) {
+            return note
+        }
+        return item.category?.name?.takeIf { it.isNotBlank() }
+            ?: item.transaction.title.takeIf { it.isNotBlank() }
+            ?: "Other"
+    }
+
+    fun incomeSourceLabel(item: TransactionWithCategory): String {
+        val note = item.transaction.note.trim()
+        if (note.isNotEmpty() && !note.equals("not found", ignoreCase = true)) {
+            return note
+        }
+        val catName = item.category?.name?.trim().orEmpty()
+        if (catName.isNotEmpty() && !catName.equals("Other income", ignoreCase = true)) {
+            return catName
+        }
+        val provider = inferSender(item.transaction.paymentMethod, item.transaction.source)
+        if (provider != null) {
+            return provider.accountDisplayName()
+        }
+        return catName.ifBlank { item.transaction.paymentMethod.ifBlank { "Other income" } }
+    }
+
+    fun inferSender(paymentMethod: String, source: TransactionSource): SmsBankSender? {
+        if (source != TransactionSource.SMS && paymentMethod.equals("Cash", ignoreCase = true)) {
+            return null
+        }
+        val lower = paymentMethod.lowercase(Locale.US)
+        return when {
+            "telebirr" in lower -> SmsBankSender.TELEBIRR
+            "cbe" in lower || "commercial bank" in lower -> SmsBankSender.CBE
+            "awash" in lower -> SmsBankSender.AWASH
+            "abyssinia" in lower || "boa" in lower -> SmsBankSender.BOA
+            else -> null
+        }
+    }
+
+    private fun buildWeeklySummarySentence(
+        thisWeekSpent: Double,
+        thisWeekReceived: Double,
+        currencyCode: String,
+        biggestReason: String?,
+        percentChange: Int?
+    ): String {
+        if (thisWeekSpent <= 0.0 && thisWeekReceived <= 0.0) {
+            return "No spending recorded this week yet."
+        }
+        if (thisWeekSpent <= 0.0) {
+            return "No spending this week yet. You received ${FinanceFormatters.formatMoney(thisWeekReceived, currencyCode)}."
+        }
+        val spentStr = FinanceFormatters.formatMoney(thisWeekSpent, currencyCode)
+        val base = if (!biggestReason.isNullOrBlank()) {
+            "You spent $spentStr this week, mostly on $biggestReason."
+        } else {
+            "You spent $spentStr this week."
+        }
+        return when {
+            percentChange == null -> base
+            percentChange > 0 -> "$base That is ${percentChange}% more than last week."
+            percentChange < 0 -> "$base That is ${abs(percentChange)}% less than last week."
+            else -> "$base That is the same as last week."
+        }
+    }
+
+    private fun buildDailySummarySentence(
+        selectedDate: LocalDate,
+        isToday: Boolean,
+        daySpent: Double,
+        dayReceived: Double,
+        currencyCode: String,
+        biggestReason: String?,
+        percentChange: Int?
+    ): String {
+        val dayPhrase = if (isToday) {
+            "today"
+        } else {
+            "on ${selectedDate.format(DateTimeFormatter.ofPattern("MMM d", Locale.US))}"
+        }
+        val prevPhrase = if (isToday) "yesterday" else "the day before"
+
+        if (daySpent <= 0.0 && dayReceived <= 0.0) {
+            return if (isToday) "No transactions recorded today yet."
+            else "No transactions recorded $dayPhrase."
+        }
+        if (daySpent <= 0.0) {
+            return "No spending $dayPhrase. You received ${FinanceFormatters.formatMoney(dayReceived, currencyCode)}."
+        }
+        val spentStr = FinanceFormatters.formatMoney(daySpent, currencyCode)
+        val base = if (!biggestReason.isNullOrBlank()) {
+            "You spent $spentStr $dayPhrase, mostly on $biggestReason."
+        } else {
+            "You spent $spentStr $dayPhrase."
+        }
+        return when {
+            percentChange == null -> base
+            percentChange > 0 -> "$base That is ${percentChange}% more than $prevPhrase."
+            percentChange < 0 -> "$base That is ${abs(percentChange)}% less than $prevPhrase."
+            else -> "$base That is the same as $prevPhrase."
+        }
+    }
+
+    private fun normalizeKey(label: String): String =
+        label.trim().replace(Regex("\\s+"), " ").lowercase(Locale.US)
+}

@@ -125,6 +125,7 @@ class FinanceNavigationState(
     var previousTabBeforeSettings by mutableStateOf(initialPreviousTab)
     var currentDetail by mutableStateOf<DetailDestination?>(initialDetail)
     var pendingStatisticsCategoryId by mutableStateOf<Long?>(null)
+    var pendingStatisticsReasonLabel by mutableStateOf<String?>(null)
 
     fun selectTab(tab: FinanceTab) {
         currentDetail = null
@@ -137,12 +138,23 @@ class FinanceNavigationState(
         currentDetail = null
         isSettingsOpen = false
         isNotificationsOpen = false
+        pendingStatisticsReasonLabel = null
         pendingStatisticsCategoryId = categoryId
+        selectedTab = FinanceTab.STATISTICS
+    }
+
+    fun openStatisticsForReason(reasonLabel: String) {
+        currentDetail = null
+        isSettingsOpen = false
+        isNotificationsOpen = false
+        pendingStatisticsCategoryId = null
+        pendingStatisticsReasonLabel = reasonLabel
         selectedTab = FinanceTab.STATISTICS
     }
 
     fun consumePendingStatisticsCategory() {
         pendingStatisticsCategoryId = null
+        pendingStatisticsReasonLabel = null
     }
 
     fun openSettings() {
@@ -380,23 +392,35 @@ private fun FinanceContentArea(
                     accountBalance = accBalance,
                     historyPoints = historyPoints,
                     movements = movements,
+                    allTransactions = uiState.allApprovedTransactions,
+                    categories = uiState.categories,
                     onNavigateBack = { navState.closeDetail() },
                     onUpdateReason = { newReason ->
                         dashboardViewModel.updateAccountReason(currentDetail.sender, newReason, context)
-                    }
+                    },
+                    onSaveTransaction = dashboardViewModel::saveTransaction,
+                    onDeleteTransaction = dashboardViewModel::deleteTransaction
                 )
             }
             DetailDestination.Total -> {
+                val allSmsMovements = history?.recentMovements?.values?.flatten().orEmpty()
+                val allBalanceHistory = history?.balanceHistory?.values?.flatten().orEmpty()
                 com.keneni.finance.ui.screens.TotalDetailScreen(
                     totalBalance = uiState.totalBalance,
                     monthlyIncome = uiState.incomeThisMonth,
                     monthlyExpense = uiState.expensesThisMonth,
                     currencyCode = uiState.currencyCode,
                     detectedBalances = uiState.detectedBalances,
+                    allTransactions = uiState.allApprovedTransactions,
+                    categories = uiState.categories,
+                    allSmsMovements = allSmsMovements,
+                    allBalanceHistory = allBalanceHistory,
                     onNavigateBack = { navState.closeDetail() },
                     onSelectAccount = { sender ->
                         navState.openDetail(DetailDestination.Account(sender))
-                    }
+                    },
+                    onSaveTransaction = dashboardViewModel::saveTransaction,
+                    onDeleteTransaction = dashboardViewModel::deleteTransaction
                 )
             }
         }
@@ -427,7 +451,10 @@ private fun FinanceContentArea(
                     onSelectAccount = { sender -> navState.openDetail(DetailDestination.Account(sender)) },
                     onSelectTotal = { navState.openDetail(DetailDestination.Total) },
                     onSelectTrendingItem = { item ->
-                        if (item.categoryId != null) {
+                        if (item.isFromReason) {
+                            analyticsViewModel.setPeriod(com.keneni.finance.ui.viewmodel.StatisticsPeriod.MONTH)
+                            navState.openStatisticsForReason(item.label)
+                        } else if (item.categoryId != null) {
                             analyticsViewModel.setPeriod(com.keneni.finance.ui.viewmodel.StatisticsPeriod.MONTH)
                             navState.openStatisticsForCategory(item.categoryId)
                         } else if (item.providerSender != null) {
@@ -442,6 +469,7 @@ private fun FinanceContentArea(
                 FinanceTab.STATISTICS -> AnalyticsRoute(
                     viewModel = analyticsViewModel,
                     initialSelectedCategoryId = navState.pendingStatisticsCategoryId,
+                    initialSelectedReasonLabel = navState.pendingStatisticsReasonLabel,
                     onConsumeInitialCategory = { navState.consumePendingStatisticsCategory() }
                 )
             }

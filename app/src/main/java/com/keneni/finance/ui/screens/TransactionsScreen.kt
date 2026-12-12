@@ -159,9 +159,14 @@ fun TransactionsScreen(
         TransactionDetailSheet(
             item = item,
             currencyCode = uiState.currencyCode,
+            allTransactions = uiState.transactions,
             onDismiss = { selectedDetailItem = null },
             onEdit = {
                 editingTransaction = item.transaction
+                selectedDetailItem = null
+            },
+            onDelete = { id ->
+                onDeleteTransaction(id)
                 selectedDetailItem = null
             }
         )

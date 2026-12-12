@@ -112,7 +112,7 @@ fun NotificationsScreen(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = if (isDark) Color(0xFF1E293B) else Color(0xFFFFFFFF),
+                                color = if (isDark) Color(0xFF202024) else Color(0xFFFFFFFF),
                                 shadowElevation = 2.dp,
                                 modifier = Modifier
                                     .size(44.dp)
@@ -236,9 +236,9 @@ fun NotificationCard(
             .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick),
         color = if (notification.isRead) {
-            if (isDark) Color(0xFF131D38) else Color(0xFFFFFFFF)
+            if (isDark) Color(0xFF1B1B1E) else Color(0xFFFFFFFF)
         } else {
-            if (isDark) Color(0xFF1E293B) else Color(0xFFEEF3F8)
+            if (isDark) Color(0xFF202024) else Color(0xFFEEF3F8)
         },
         shape = RoundedCornerShape(20.dp),
         shadowElevation = 1.dp

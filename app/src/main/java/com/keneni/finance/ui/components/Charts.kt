@@ -261,6 +261,7 @@ fun CategoryDonutChart(
     selectedCategoryId: Long? = null,
     onSliceClick: ((CategorySlice) -> Unit)? = null
 ) {
+    val financeColors = LocalFinanceColors.current
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
     val safeTotal = if (totalAmount.isFinite() && totalAmount > 0.0) totalAmount else 0.0
     val safeSlices = slices.mapNotNull { slice ->

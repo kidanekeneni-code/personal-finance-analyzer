@@ -15,13 +15,18 @@ import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionSource
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
+import com.keneni.finance.sms.LocalSmsTransactionParser
 import com.keneni.finance.sms.ParsedSmsIncome
+import com.keneni.finance.sms.ParsedSmsMovement
+import com.keneni.finance.sms.SmsCategorizer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import java.util.Locale
+import kotlin.math.abs
 
 class FinanceRepository(
     private val database: FinanceDatabase
@@ -91,6 +96,145 @@ class FinanceRepository(
 
     suspend fun deleteTransaction(id: Long) = withContext(Dispatchers.IO) {
         transactionDao.deleteTransactionById(id)
+    }
+
+    /**
+     * Imports parsed allowlisted SMS movements (both money in and money out) into Room as
+     * auto-approved SMS transactions so Activity, Statistics, Trending, and Account Details
+     * immediately stay in sync with messages.
+     *
+     * Deduplication guarantees zero duplicates across rescans, app restarts, updates, or
+     * backup/restore:
+     * 1) Checks [handledSmsKeyDao] for both the movement dedupeKey and legacy incoming dedupeKey.
+     * 2) Cross-checks existing SMS transactions in Room by provider + type + amount (±0.01) +
+     *    timestamp (±5 seconds), recording the handled key if already present.
+     * 3) Allows multiple same-day movements with identical amounts (e.g., two -5 ETB internet
+     *    payments) as long as their timestamps/references differ.
+     */
+    suspend fun importSmsMovements(
+        movements: List<ParsedSmsMovement>,
+        isLiveSms: Boolean = false
+    ): Int = withContext(Dispatchers.IO) {
+        if (movements.isEmpty()) return@withContext 0
+        ensureDefaultCategories()
+
+        database.withTransaction {
+            val categories = categoryDao.getAllCategoriesSnapshot()
+            val existingSmsTxs = transactionDao
+                .getAllTransactionsForBackupSnapshot()
+                .filter { it.source == TransactionSource.SMS }
+                .toMutableList()
+
+            val ordered = movements
+                .filter { it.amount > 0.0 }
+                .sortedBy { it.dateEpochMillis }
+
+            val newlyImported = mutableListOf<ParsedSmsMovement>()
+            val seenBatchKeys = mutableSetOf<String>()
+
+            for (movement in ordered) {
+                if (!seenBatchKeys.add(movement.dedupeKey)) continue
+                if (handledSmsKeyDao.hasKey(movement.dedupeKey)) continue
+
+                val legacyKey = if (movement.isIncoming) {
+                    LocalSmsTransactionParser.buildDedupeKey(
+                        sender = movement.sender,
+                        amount = movement.amount,
+                        timestampMillis = movement.dateEpochMillis,
+                        referenceId = movement.referenceId
+                    )
+                } else {
+                    null
+                }
+                if (legacyKey != null && handledSmsKeyDao.hasKey(legacyKey)) {
+                    handledSmsKeyDao.insertIgnore(HandledSmsKeyEntity(movement.dedupeKey))
+                    continue
+                }
+
+                val targetType = if (movement.isIncoming) TransactionType.INCOME else TransactionType.EXPENSE
+                val alreadyInRoom = existingSmsTxs.any { tx ->
+                    tx.type == targetType &&
+                        tx.paymentMethod.equals(movement.sender.displayName, ignoreCase = true) &&
+                        abs(tx.amount - movement.amount) <= 0.01 &&
+                        abs(tx.dateEpochMillis - movement.dateEpochMillis) <= 5_000L
+                }
+                if (alreadyInRoom) {
+                    handledSmsKeyDao.insertIgnore(HandledSmsKeyEntity(movement.dedupeKey))
+                    if (legacyKey != null) {
+                        handledSmsKeyDao.insertIgnore(HandledSmsKeyEntity(legacyKey))
+                    }
+                    continue
+                }
+
+                val categorized = SmsCategorizer.categorize(movement)
+                val chosenCategory = categories.firstOrNull {
+                    it.type == categorized.type && it.name.equals(categorized.categoryName, ignoreCase = true)
+                } ?: categories.firstOrNull {
+                    it.type == categorized.type && (
+                        it.name.equals("Other", ignoreCase = true) ||
+                            it.name.equals("Other income", ignoreCase = true)
+                        )
+                } ?: categories.firstOrNull {
+                    it.type == categorized.type
+                } ?: if (categorized.type == TransactionType.INCOME) {
+                    DefaultCategories.incomeDefaults.first()
+                } else {
+                    DefaultCategories.expenseDefaults.first()
+                }
+
+                val txEntity = TransactionEntity(
+                    title = chosenCategory.name,
+                    amount = movement.amount,
+                    type = categorized.type,
+                    categoryId = chosenCategory.id,
+                    dateEpochMillis = movement.dateEpochMillis,
+                    note = categorized.displayReason,
+                    paymentMethod = movement.sender.displayName,
+                    source = TransactionSource.SMS,
+                    isApproved = true,
+                    createdAt = movement.dateEpochMillis
+                )
+                val insertedId = transactionDao.insertTransaction(txEntity)
+                existingSmsTxs.add(txEntity.copy(id = insertedId))
+                handledSmsKeyDao.insertIgnore(HandledSmsKeyEntity(movement.dedupeKey))
+                if (legacyKey != null) {
+                    handledSmsKeyDao.insertIgnore(HandledSmsKeyEntity(legacyKey))
+                }
+                newlyImported.add(movement)
+            }
+
+            if (newlyImported.isNotEmpty()) {
+                if (isLiveSms) {
+                    newlyImported.forEach { m ->
+                        val sign = if (m.isIncoming) "+" else "-"
+                        val amtStr = String.format(Locale.US, "%.2f", m.amount)
+                        notificationDao.insertNotification(
+                            NotificationEntity(
+                                title = "New ${m.sender.displayName} movement added",
+                                message = "${sign}ETB $amtStr · Tap to review or edit",
+                                type = "SMS",
+                                dedupeKey = "notif_${m.dedupeKey}",
+                                timestamp = System.currentTimeMillis()
+                            )
+                        )
+                    }
+                } else {
+                    val count = newlyImported.size
+                    val plural = if (count == 1) "movement" else "movements"
+                    notificationDao.insertNotification(
+                        NotificationEntity(
+                            title = "Messages Imported",
+                            message = "Imported $count $plural from messages",
+                            type = "SMS",
+                            dedupeKey = "sms_import_${newlyImported.last().dedupeKey}",
+                            timestamp = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
+
+            newlyImported.size
+        }
     }
 
     // Pending SMS (stored separately; duplicate-safe via unique dedupeKey index & handled keys)

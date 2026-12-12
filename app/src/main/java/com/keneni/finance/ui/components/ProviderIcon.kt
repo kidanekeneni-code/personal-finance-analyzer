@@ -38,7 +38,7 @@ fun getProviderVisualSpec(sender: SmsBankSender?): ProviderVisualSpec {
             initial = "T",
             icon = Icons.Outlined.PhoneAndroid,
             containerColorLight = Color(0xFFDCFCE7), // soft green
-            containerColorDark = Color(0xFF064E3B),
+            containerColorDark = Color(0xFF143322),
             iconTintLight = Color(0xFF16A34A),
             iconTintDark = Color(0xFF4ADE80)
         )
@@ -46,17 +46,17 @@ fun getProviderVisualSpec(sender: SmsBankSender?): ProviderVisualSpec {
             label = "CBE",
             initial = "C",
             icon = Icons.Outlined.AccountBalance,
-            containerColorLight = Color(0xFFE0E7FF), // navy/purple
-            containerColorDark = Color(0xFF312E81),
+            containerColorLight = Color(0xFFE0E7FF), // indigo/purple
+            containerColorDark = Color(0xFF282040),
             iconTintLight = Color(0xFF3730A3),
-            iconTintDark = Color(0xFF818CF8)
+            iconTintDark = Color(0xFFA78BFA)
         )
         SmsBankSender.AWASH -> ProviderVisualSpec(
             label = "Awash",
             initial = "A",
             icon = Icons.Outlined.AccountBalance,
             containerColorLight = Color(0xFFCCFBF1), // teal
-            containerColorDark = Color(0xFF042F2E),
+            containerColorDark = Color(0xFF12302E),
             iconTintLight = Color(0xFF0D9488),
             iconTintDark = Color(0xFF2DD4BF)
         )
@@ -65,7 +65,7 @@ fun getProviderVisualSpec(sender: SmsBankSender?): ProviderVisualSpec {
             initial = "B",
             icon = Icons.Outlined.AccountBalance,
             containerColorLight = Color(0xFFFEF3C7), // amber
-            containerColorDark = Color(0xFF451A03),
+            containerColorDark = Color(0xFF3A2810),
             iconTintLight = Color(0xFFD97706),
             iconTintDark = Color(0xFFFBBF24)
         )
@@ -74,9 +74,9 @@ fun getProviderVisualSpec(sender: SmsBankSender?): ProviderVisualSpec {
             initial = "M",
             icon = Icons.Outlined.Wallet,
             containerColorLight = Color(0xFFEEF3F8),
-            containerColorDark = Color(0xFF1E293B),
+            containerColorDark = Color(0xFF26262A),
             iconTintLight = Color(0xFF475569),
-            iconTintDark = Color(0xFF94A3B8)
+            iconTintDark = Color(0xFFA3A3A3)
         )
     }
 }

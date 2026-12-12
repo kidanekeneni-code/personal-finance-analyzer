@@ -485,13 +485,74 @@ fun TransactionDetailSheet(
     item: TransactionWithCategory,
     currencyCode: String,
     onDismiss: () -> Unit,
-    onEdit: () -> Unit
+    onEdit: () -> Unit,
+    allTransactions: List<TransactionWithCategory> = emptyList(),
+    balanceAfter: Double? = null,
+    maskedReference: String? = null,
+    onDelete: ((Long) -> Unit)? = null
 ) {
     val financeColors = LocalFinanceColors.current
     val tx = item.transaction
     val cat = item.category
     val isIncome = tx.type == TransactionType.INCOME
+    val isSms = tx.source == TransactionSource.SMS
     val amountColor = if (isIncome) financeColors.income else financeColors.expense
+    val providerSender = remember(tx.paymentMethod, tx.source) {
+        com.keneni.finance.ui.util.StatisticsAnalyticsCalculator.inferSender(tx.paymentMethod, tx.source)
+    }
+    val detailContext = remember(item, allTransactions) {
+        if (allTransactions.isNotEmpty()) {
+            com.keneni.finance.ui.util.StatisticsAnalyticsCalculator.computeTransactionDetailContext(
+                target = item,
+                allApprovedTransactions = allTransactions
+            )
+        } else {
+            null
+        }
+    }
+    val dateTimeStr = remember(tx.dateEpochMillis) {
+        java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy • HH:mm", java.util.Locale.US).format(
+            java.time.Instant.ofEpochMilli(tx.dateEpochMillis).atZone(java.time.ZoneId.systemDefault())
+        )
+    }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    if (showDeleteConfirm && onDelete != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Delete transaction?", style = MaterialTheme.typography.titleLarge) },
+            text = {
+                Text(
+                    text = "Remove this ${FinanceFormatters.formatMoney(tx.amount, currencyCode)} entry from your records?",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDelete(tx.id)
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = financeColors.expense,
+                        contentColor = Color(0xFFFFFFFF)
+                    ),
+                    modifier = Modifier.testTag("tx_detail_confirm_delete")
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            containerColor = if (financeColors.isDark) RichPathCardElevated else MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(20.dp)
+        )
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -501,37 +562,51 @@ fun TransactionDetailSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
                 .navigationBarsPadding()
-                .padding(bottom = 24.dp),
+                .padding(bottom = 24.dp)
+                .testTag("tx_detail_sheet"),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Header: Provider or Category Icon + Prominent Reason + Category/Type
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CategoryIconBadge(
-                    iconKey = cat?.iconKey,
-                    colorHex = cat?.colorHex ?: 0xFF64748B,
-                    size = 52.dp,
-                    iconSize = 26.dp
-                )
+                if (providerSender != null) {
+                    ProviderIcon(
+                        sender = providerSender,
+                        size = 52.dp,
+                        showInitialBadge = true
+                    )
+                } else {
+                    CategoryIconBadge(
+                        iconKey = cat?.iconKey,
+                        colorHex = cat?.colorHex ?: 0xFF64748B,
+                        size = 52.dp,
+                        iconSize = 26.dp
+                    )
+                }
                 Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
+                    val headlineReason = tx.note.ifBlank { cat?.name ?: tx.title }
                     Text(
-                        text = cat?.name ?: tx.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
+                        text = headlineReason,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2
                     )
                     Text(
-                        text = if (isIncome) "Income" else "Expense",
+                        text = "${cat?.name ?: tx.title} • ${if (isIncome) "Income" else "Expense"}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
+            // Big Signed Amount Banner (Green Income / Red Expense in both light & dark)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(18.dp))
                     .background(if (isIncome) financeColors.incomeContainer else financeColors.expenseContainer)
                     .padding(vertical = 16.dp, horizontal = 20.dp)
             ) {
@@ -541,55 +616,193 @@ fun TransactionDetailSheet(
                         currencyCode,
                         showSign = true
                     ),
-                    style = MaterialTheme.typography.displaySmall,
+                    style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
                     color = amountColor
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Core Metadata Rows
+            Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
                 DetailRow(
                     icon = Icons.Rounded.CalendarToday,
-                    label = "Date",
-                    value = FinanceFormatters.formatDate(tx.dateEpochMillis)
+                    label = "Date & time",
+                    value = dateTimeStr
+                )
+                HorizontalDivider(color = financeColors.cardBorder)
+                DetailRow(
+                    icon = Icons.Rounded.Notes,
+                    label = if (isSms) "Reason (tap Edit)" else "Reason / Note",
+                    value = tx.note.ifBlank { if (isSms) "Not found" else "—" }
                 )
                 HorizontalDivider(color = financeColors.cardBorder)
                 DetailRow(
                     icon = Icons.Rounded.Tag,
-                    label = "Source",
-                    value = tx.source.label
+                    label = "Category",
+                    value = cat?.name ?: tx.title
                 )
                 HorizontalDivider(color = financeColors.cardBorder)
-                val isSms = tx.source == TransactionSource.SMS
                 DetailRow(
-                    icon = Icons.Rounded.Notes,
-                    label = if (isSms) "Reason" else "Note / Reason",
-                    value = tx.note.ifBlank { if (isSms) "Not found" else "—" }
+                    icon = Icons.Rounded.Tag,
+                    label = "Account & Source",
+                    value = if (tx.paymentMethod.isNotBlank()) "${tx.paymentMethod} (${tx.source.label})" else tx.source.label
                 )
+                if (balanceAfter != null) {
+                    HorizontalDivider(color = financeColors.cardBorder)
+                    DetailRow(
+                        icon = Icons.Rounded.Tag,
+                        label = "Balance after",
+                        value = FinanceFormatters.formatMoney(balanceAfter, currencyCode)
+                    )
+                }
+                if (!maskedReference.isNullOrBlank()) {
+                    HorizontalDivider(color = financeColors.cardBorder)
+                    DetailRow(
+                        icon = Icons.Rounded.Tag,
+                        label = "Reference",
+                        value = maskedReference
+                    )
+                }
             }
 
-            // Exactly 1 Edit button on Details view (plus system back / sheet close)
-            Button(
-                onClick = onEdit,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("tx_detail_edit_button")
+            // Rich Context Card (Category share %, Month share %, Repeated reason count + total)
+            if (detailContext != null) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (financeColors.isDark) RichPathCardElevated else MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, financeColors.cardBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tx_detail_context_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Context & insights",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+
+                        detailContext.categorySharePercent?.let { catShare ->
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Share of ${detailContext.categoryName} (month)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = String.format(java.util.Locale.US, "%.1f%%", catShare),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                androidx.compose.material3.LinearProgressIndicator(
+                                    progress = { (catShare / 100f).coerceIn(0f, 1f) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(3.dp)),
+                                    color = amountColor,
+                                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                                )
+                            }
+                        }
+
+                        detailContext.monthTypeSharePercent?.let { monthShare ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = if (isIncome) "Share of month income" else "Share of month spending",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = String.format(java.util.Locale.US, "%.1f%%", monthShare),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "\"${detailContext.reasonLabel}\" repeated",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "${detailContext.sameReasonCount}× • ${FinanceFormatters.formatMoney(detailContext.sameReasonTotal, currencyCode)}",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Action Buttons: Edit (+ optional Delete)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Edit",
-                    style = MaterialTheme.typography.labelLarge
-                )
+                if (onDelete != null) {
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = { showDeleteConfirm = true },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, financeColors.expense.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .weight(0.42f)
+                            .height(50.dp)
+                            .testTag("tx_detail_delete_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            tint = financeColors.expense,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Delete",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = financeColors.expense
+                        )
+                    }
+                }
+                Button(
+                    onClick = onEdit,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    modifier = Modifier
+                        .weight(if (onDelete != null) 0.58f else 1f)
+                        .height(50.dp)
+                        .testTag("tx_detail_edit_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Edit",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
             }
         }
     }

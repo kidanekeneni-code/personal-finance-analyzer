@@ -40,12 +40,26 @@ data class AccountBalancePoint(
     val reason: String = ""
 )
 
+data class ParsedSmsMovement(
+    val sender: SmsBankSender,
+    val rawSender: String,
+    val amount: Double,
+    val isIncoming: Boolean,
+    val dateEpochMillis: Long,
+    val referenceId: String?,
+    val dedupeKey: String,
+    val reason: String = "",
+    val bodyPreview: String = ""
+)
+
 data class AccountMovement(
     val sender: SmsBankSender,
     val amount: Double,
     val isIncoming: Boolean,
     val dateEpochMillis: Long,
-    val reason: String = ""
+    val reason: String = "",
+    val referenceId: String? = null,
+    val dedupeKey: String = ""
 )
 
 data class RawSmsMessage(
@@ -57,7 +71,8 @@ data class RawSmsMessage(
 data class ParsedAccountHistory(
     val latestBalances: List<DetectedAccountBalance>,
     val balanceHistory: Map<SmsBankSender, List<AccountBalancePoint>>,
-    val recentMovements: Map<SmsBankSender, List<AccountMovement>>
+    val recentMovements: Map<SmsBankSender, List<AccountMovement>>,
+    val allMovements: List<ParsedSmsMovement> = emptyList()
 )
 
 /**
@@ -123,15 +138,21 @@ object LocalSmsTransactionParser {
         "sent etb",
         "sent birr",
         "paid to",
+        "paid for",
         "you paid",
         "paid etb",
         "paid birr",
         "payment of",
         "purchase of",
+        "purchased",
+        "bought",
         "deducted",
         "cash out",
         "cash-out",
         "airtime",
+        "internet",
+        "package",
+        "service charge",
         "recharged"
     )
 
@@ -614,6 +635,103 @@ object LocalSmsTransactionParser {
         return "HASH:$hex"
     }
 
+    /**
+     * Strong movement dedupe key supporting BOTH money in and money out:
+     * - When provider reference ID exists: REF:{PROVIDER}:{REFERENCE} (matches legacy buildDedupeKey).
+     * - Otherwise: SHA-256 of provider + direction + exact amount + timestamp second + normalized reason,
+     *   so distinct same-day movements (e.g. two -5 ETB internet purchases) are both preserved while
+     *   rescanning/reopening the exact same inbox message never creates duplicates.
+     */
+    fun buildMovementDedupeKey(
+        sender: SmsBankSender,
+        isIncoming: Boolean,
+        amount: Double,
+        timestampMillis: Long,
+        referenceId: String?,
+        reason: String = ""
+    ): String {
+        val cleanRef = referenceId?.trim()?.uppercase(Locale.US)?.takeIf { it.isNotEmpty() }
+        if (cleanRef != null) {
+            return "REF:${sender.name}:$cleanRef"
+        }
+        val dir = if (isIncoming) "IN" else "OUT"
+        val amountKey = String.format(Locale.US, "%.2f", amount)
+        val epochSecond = timestampMillis / 1000L
+        val normReason = reason.trim().replace(Regex("\\s+"), " ").lowercase(Locale.US)
+        val payload = "${sender.name}|$dir|$amountKey|$epochSecond|$normReason"
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(payload.toByteArray(Charsets.UTF_8))
+        val hex = digest.joinToString("") { "%02x".format(it) }
+        return "MOV:$hex"
+    }
+
+    /**
+     * Parses BOTH incoming (money in) and outgoing (money out) alerts from allowlisted providers.
+     */
+    fun parseMovementAlert(
+        rawSender: String?,
+        body: String?,
+        timestampMillis: Long
+    ): ParsedSmsMovement? {
+        val sender = matchAllowlistedSender(rawSender) ?: return null
+        val normalizedBody = body?.trim()?.replace(Regex("\\s+"), " ") ?: return null
+        if (normalizedBody.isEmpty()) return null
+
+        val incoming = parseIncomingAlert(rawSender, body, timestampMillis)
+        if (incoming != null) {
+            val key = buildMovementDedupeKey(
+                sender = sender,
+                isIncoming = true,
+                amount = incoming.amount,
+                timestampMillis = timestampMillis,
+                referenceId = incoming.referenceId,
+                reason = incoming.reason
+            )
+            return ParsedSmsMovement(
+                sender = sender,
+                rawSender = rawSender.orEmpty(),
+                amount = incoming.amount,
+                isIncoming = true,
+                dateEpochMillis = timestampMillis,
+                referenceId = incoming.referenceId,
+                dedupeKey = key,
+                reason = incoming.reason,
+                bodyPreview = incoming.bodyPreview
+            )
+        }
+
+        val lower = normalizedBody.lowercase(Locale.US)
+        if (failureOrReversalKeywords.any { lower.contains(it) }) return null
+        if (otpOrPromoKeywords.any { lower.contains(it) }) return null
+        if (!outgoingKeywords.any { lower.contains(it) }) return null
+
+        val amount = extractTransactionAmount(normalizedBody, lower) ?: return null
+        if (!amount.isFinite() || amount <= 0.0) return null
+
+        val refId = extractReferenceId(normalizedBody)
+        val reason = extractReason(rawSender, body)
+        val key = buildMovementDedupeKey(
+            sender = sender,
+            isIncoming = false,
+            amount = amount,
+            timestampMillis = timestampMillis,
+            referenceId = refId,
+            reason = reason
+        )
+
+        return ParsedSmsMovement(
+            sender = sender,
+            rawSender = rawSender.orEmpty(),
+            amount = amount,
+            isIncoming = false,
+            dateEpochMillis = timestampMillis,
+            referenceId = refId,
+            dedupeKey = key,
+            reason = reason,
+            bodyPreview = normalizedBody.take(160)
+        )
+    }
+
     private fun extractTransactionAmount(body: String, lower: String): Double? {
         // 1. Prefer amount directly following an incoming verb ("credited with ETB 2,500.00")
         verbAmountRegex.find(body)?.groupValues?.getOrNull(1)?.let { num ->
@@ -649,6 +767,8 @@ object LocalSmsTransactionParser {
         val latestPerProvider = linkedMapOf<SmsBankSender, DetectedAccountBalance>()
         val historyMap = mutableMapOf<SmsBankSender, MutableList<AccountBalancePoint>>()
         val movementsMap = mutableMapOf<SmsBankSender, MutableList<AccountMovement>>()
+        val allMovements = mutableListOf<ParsedSmsMovement>()
+        val seenKeys = mutableSetOf<String>()
 
         val sortedDesc = messages.sortedByDescending { it.dateEpochMillis }
 
@@ -672,38 +792,20 @@ object LocalSmsTransactionParser {
                 )
             }
 
-            val sender = matchAllowlistedSender(address)
-            if (sender != null) {
-                val incoming = parseIncomingAlert(address, body, date)
-                if (incoming != null) {
-                    movementsMap.getOrPut(sender) { mutableListOf() }.add(
-                        AccountMovement(
-                            sender = sender,
-                            amount = incoming.amount,
-                            isIncoming = true,
-                            dateEpochMillis = date,
-                            reason = incoming.reason
-                        )
+            val parsedMovement = parseMovementAlert(address, body, date)
+            if (parsedMovement != null && seenKeys.add(parsedMovement.dedupeKey)) {
+                allMovements.add(parsedMovement)
+                movementsMap.getOrPut(parsedMovement.sender) { mutableListOf() }.add(
+                    AccountMovement(
+                        sender = parsedMovement.sender,
+                        amount = parsedMovement.amount,
+                        isIncoming = parsedMovement.isIncoming,
+                        dateEpochMillis = parsedMovement.dateEpochMillis,
+                        reason = parsedMovement.reason,
+                        referenceId = parsedMovement.referenceId,
+                        dedupeKey = parsedMovement.dedupeKey
                     )
-                } else {
-                    val normBody = body?.trim()?.replace(Regex("\\s+"), " ") ?: ""
-                    val lower = normBody.lowercase(Locale.US)
-                    if (outgoingKeywords.any { lower.contains(it) } && !otpOrPromoKeywords.any { lower.contains(it) }) {
-                        val amt = extractTransactionAmount(normBody, lower)
-                        if (amt != null && amt > 0.0) {
-                            val reason = extractReason(address, body)
-                            movementsMap.getOrPut(sender) { mutableListOf() }.add(
-                                AccountMovement(
-                                    sender = sender,
-                                    amount = amt,
-                                    isIncoming = false,
-                                    dateEpochMillis = date,
-                                    reason = reason
-                                )
-                            )
-                        }
-                    }
-                }
+                )
             }
         }
 
@@ -712,13 +814,14 @@ object LocalSmsTransactionParser {
         }
 
         val finalMovements = movementsMap.mapValues { (_, movements) ->
-            movements.sortedByDescending { it.dateEpochMillis }.take(20)
+            movements.sortedByDescending { it.dateEpochMillis }
         }
 
         return ParsedAccountHistory(
             latestBalances = latestPerProvider.values.toList(),
             balanceHistory = finalHistory,
-            recentMovements = finalMovements
+            recentMovements = finalMovements,
+            allMovements = allMovements.sortedByDescending { it.dateEpochMillis }
         )
     }
 }

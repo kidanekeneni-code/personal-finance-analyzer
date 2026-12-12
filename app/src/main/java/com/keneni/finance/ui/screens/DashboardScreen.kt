@@ -290,9 +290,14 @@ fun DashboardScreen(
         TransactionDetailSheet(
             item = item,
             currencyCode = uiState.currencyCode,
+            allTransactions = uiState.allApprovedTransactions,
             onDismiss = { selectedDetailItem = null },
             onEdit = {
                 editingTransaction = item.transaction
+                selectedDetailItem = null
+            },
+            onDelete = { id ->
+                onDeleteTransaction(id)
                 selectedDetailItem = null
             }
         )
@@ -328,13 +333,13 @@ fun DashboardScreen(
                             Surface(
                                 modifier = Modifier.size(48.dp),
                                 shape = CircleShape,
-                                color = if (isDarkTheme) Color(0xFF1E293B) else Color(0xFFE2E8F0)
+                                color = if (isDarkTheme) Color(0xFF202024) else Color(0xFFE2E8F0)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(
                                         text = "K",
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = if (isDarkTheme) Color(0xFF60A5FA) else Color(0xFF1B2A4A)
+                                        color = if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF1B2A4A)
                                     )
                                 }
                             }
@@ -363,7 +368,7 @@ fun DashboardScreen(
                                     modifier = Modifier
                                         .size(42.dp)
                                         .clip(CircleShape)
-                                        .background(if (isDarkTheme) Color(0xFF1E293B).copy(alpha = 0.6f) else Color(0xFFFFFFFF))
+                                        .background(if (isDarkTheme) Color(0xFF202024) else Color(0xFFFFFFFF))
                                         .testTag("home_notifications_button")
                                 ) {
                                     Icon(
@@ -402,7 +407,7 @@ fun DashboardScreen(
                                 modifier = Modifier
                                     .size(42.dp)
                                     .clip(CircleShape)
-                                    .background(if (isDarkTheme) Color(0xFF1E293B).copy(alpha = 0.6f) else Color(0xFFFFFFFF))
+                                    .background(if (isDarkTheme) Color(0xFF202024) else Color(0xFFFFFFFF))
                                     .testTag("home_theme_toggle_button")
                             ) {
                                 Icon(
@@ -425,11 +430,11 @@ fun DashboardScreen(
                             .clickable(onClick = onSelectTotal)
                             .testTag("hero_balance_card"),
                         shape = RoundedCornerShape(24.dp),
-                        color = if (isDarkTheme) Color(0xFF131D38) else Color(0xFFFFFFFF),
+                        color = if (isDarkTheme) Color(0xFF1B1B1E) else Color(0xFFFFFFFF),
                         shadowElevation = 4.dp,
                         border = androidx.compose.foundation.BorderStroke(
                             width = 1.dp,
-                            color = if (isDarkTheme) Color(0xFF334155) else Color(0xFFE2E8F0)
+                            color = if (isDarkTheme) Color(0xFF2C2C30) else Color(0xFFE2E8F0)
                         )
                     ) {
                         Column(
@@ -457,13 +462,13 @@ fun DashboardScreen(
                                 Surface(
                                     modifier = Modifier.size(36.dp),
                                     shape = CircleShape,
-                                    color = Color(0xFF1B2A4A)
+                                    color = if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF1B2A4A)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(
                                             text = "↗",
                                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = Color(0xFFFFFFFF)
+                                            color = if (isDarkTheme) Color(0xFF121214) else Color(0xFFFFFFFF)
                                         )
                                     }
                                 }
@@ -486,12 +491,12 @@ fun DashboardScreen(
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = Color(0xFF10B981).copy(alpha = 0.16f)
+                                    color = if (isDarkTheme) Color(0xFF26262A) else Color(0xFF10B981).copy(alpha = 0.16f)
                                 ) {
                                     Text(
-                                        text = "+12.4% this month",
+                                        text = if (uiState.hasAnyTransactions) "This month" else "Ready",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = Color(0xFF10B981),
+                                        color = if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF10B981),
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                     )
                                 }
@@ -504,24 +509,49 @@ fun DashboardScreen(
 
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
+                            val financeColors = LocalFinanceColors.current
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("Income", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ArrowDownward,
+                                            contentDescription = null,
+                                            tint = financeColors.income,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text("Income", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                     Text(
-                                        FinanceFormatters.formatMoney(uiState.incomeThisMonth, uiState.currencyCode),
+                                        text = if (isDarkTheme) "+${FinanceFormatters.formatMoney(uiState.incomeThisMonth, uiState.currencyCode)}"
+                                        else FinanceFormatters.formatMoney(uiState.incomeThisMonth, uiState.currencyCode),
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = Color(0xFF10B981)
+                                        color = financeColors.income
                                     )
                                 }
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp), horizontalAlignment = Alignment.End) {
-                                    Text("Expenses", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ArrowUpward,
+                                            contentDescription = null,
+                                            tint = financeColors.expense,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text("Expenses", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                     Text(
-                                        FinanceFormatters.formatMoney(uiState.expensesThisMonth, uiState.currencyCode),
+                                        text = if (isDarkTheme) "-${FinanceFormatters.formatMoney(uiState.expensesThisMonth, uiState.currencyCode)}"
+                                        else FinanceFormatters.formatMoney(uiState.expensesThisMonth, uiState.currencyCode),
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.error
+                                        color = financeColors.expense
                                     )
                                 }
                             }
@@ -553,11 +583,11 @@ fun DashboardScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(28.dp),
-                        color = if (isDarkTheme) Color(0xFF131D38) else Color(0xFFFFFFFF),
+                        color = if (isDarkTheme) Color(0xFF1B1B1E) else Color(0xFFFFFFFF),
                         shadowElevation = 4.dp,
                         border = androidx.compose.foundation.BorderStroke(
                             width = 1.dp,
-                            color = if (isDarkTheme) Color(0xFF334155) else Color(0xFFE2E8F0)
+                            color = if (isDarkTheme) Color(0xFF2C2C30) else Color(0xFFE2E8F0)
                         )
                     ) {
                         Column(
@@ -744,11 +774,11 @@ private fun TrendingTransactionsSection(
     isDarkTheme: Boolean,
     onSelectItem: (TrendingExpenditureItem) -> Unit
 ) {
-    val cardBg = if (isDarkTheme) Color(0xFF131D38) else Color(0xFFFFFFFF)
-    val cardBorder = if (isDarkTheme) Color(0xFF334155) else Color(0xFFE2E8F0)
-    val highlightBg = if (isDarkTheme) Color(0xFF1B2848) else Color(0xFFF4F7FA)
-    val navyBarColor = if (isDarkTheme) Color(0xFF60A5FA) else Color(0xFF1B2A4A)
-    val barTrackColor = if (isDarkTheme) Color(0xFF233252) else Color(0xFFE6ECF2)
+    val cardBg = if (isDarkTheme) Color(0xFF1B1B1E) else Color(0xFFFFFFFF)
+    val cardBorder = if (isDarkTheme) Color(0xFF2C2C30) else Color(0xFFE2E8F0)
+    val highlightBg = if (isDarkTheme) Color(0xFF202024) else Color(0xFFF4F7FA)
+    val navyBarColor = if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF1B2A4A)
+    val barTrackColor = if (isDarkTheme) Color(0xFF2E2E32) else Color(0xFFE6ECF2)
 
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -853,8 +883,9 @@ private fun TrendingTransactionsSection(
                                         ),
                                         color = navyBarColor
                                     )
+                                    val greatestCountSuffix = if (greatest.transactionCount > 1) " ×${greatest.transactionCount}" else ""
                                     Text(
-                                        text = greatest.label,
+                                        text = "${greatest.label}$greatestCountSuffix",
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontWeight = FontWeight.Bold
                                         ),
@@ -911,8 +942,9 @@ private fun TrendingTransactionsSection(
                                     modifier = Modifier.weight(1f),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
+                                    val itemCountSuffix = if (item.transactionCount > 1) " ×${item.transactionCount}" else ""
                                     Text(
-                                        text = item.label,
+                                        text = "${item.label}$itemCountSuffix",
                                         style = MaterialTheme.typography.titleSmall.copy(
                                             fontWeight = FontWeight.SemiBold
                                         ),
@@ -986,8 +1018,8 @@ private fun TrendingItemIconCircle(
             showInitialBadge = false
         )
     } else {
-        val circleBg = if (isDarkTheme) Color(0xFF1E293B) else Color(0xFFEEF3F8)
-        val iconTint = if (isDarkTheme) Color(0xFF60A5FA) else Color(0xFF1B2A4A)
+        val circleBg = if (isDarkTheme) Color(0xFF26262A) else Color(0xFFEEF3F8)
+        val iconTint = if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF1B2A4A)
         Surface(
             modifier = Modifier.size(size),
             shape = CircleShape,
@@ -1007,17 +1039,18 @@ private fun TrendingItemIconCircle(
 
 @Composable
 private fun TrendDirectionArrow(direction: TrendDirection) {
+    val financeColors = LocalFinanceColors.current
     when (direction) {
         TrendDirection.UP -> Icon(
             imageVector = Icons.Rounded.ArrowUpward,
             contentDescription = "Higher than last month",
-            tint = MaterialTheme.colorScheme.error,
+            tint = financeColors.expense,
             modifier = Modifier.size(14.dp)
         )
         TrendDirection.DOWN -> Icon(
             imageVector = Icons.Rounded.ArrowDownward,
             contentDescription = "Lower than last month",
-            tint = Color(0xFF10B981),
+            tint = financeColors.income,
             modifier = Modifier.size(14.dp)
         )
         TrendDirection.NONE -> Unit

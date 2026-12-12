@@ -19,14 +19,27 @@ Personal Finance Analyzer is designed to deliver crystal-clear visibility into y
 
 ## What's New in v1.0.7
 
-1. **Quick Actions Removed**:
-   - Removed the redundant Quick Actions section from Home so the floating bottom pill bar remains the single navigation bar without duplicated buttons.
-2. **Trending Transactions (Expenditure) Added in Its Place**:
-   - Displays real monthly spending aggregated from approved expense transactions and outgoing SMS-detected movements (grouped by reason when available, otherwise category/provider), preserving the exact Payno light/dark card design.
-   - Highlights the **Greatest expenditure** reason/category at the top (amount in ETB + share % of spending), followed by the **Top 3** ranked spending reasons with horizontal navy share bars and honest previous-month trend arrows (hidden whenever no previous-month data exists).
-   - Tapping the greatest expenditure or any ranked row opens its Statistics category detail (or provider Account Detail for SMS-only movements).
-3. **Honest Empty State**:
-   - When there is no spending yet this month, displays `"No spending yet this month. Your trending reasons will show here."` with zero invented numbers.
+1. **Full SMS-to-Transactions Pipeline & Auto-Categorization**:
+   - Inbox scan for allowlisted Ethiopian providers (**Telebirr**, **CBE**, **Awash**, **BOA**) now imports **both incoming and outgoing** movements directly into Room as approved transactions with strong deduplication (provider + reference or provider + timestamp + amount + reason hash), so **Activity**, **Statistics**, and **Trending** immediately reflect real SMS data without duplicates across rescans or restarts.
+   - Automatic categorization maps Internet/data bundles (`Internet` under `Bills`), electricity/water (`Bills`), Food, Transport, Shopping, Salary, Business, Gift, and Other — while keeping every imported transaction fully editable/deletable.
+   - New live SMS alerts auto-add deduplicated movements and show a dynamic provider notification (`"New <Provider> movement added · Tap to review or edit"`).
+2. **Trending Transactions (Expenditure) on Home**:
+   - Replaced Quick Actions with real monthly **Trending transactions** (Greatest expenditure + Top 3 ranked reasons with repeat counts `×N`, ETB totals, share `%`, and honest previous-month arrows) while preserving the Payno Home layout exactly.
+   - Tapping a trending reason or category opens its **Category / Reason Detail** breakdown directly.
+3. **Clickable Money In, Money Out & All Movements Timelines**:
+   - In **Account Detail** and **Total Wealth Breakdown**, tapping **Total In** opens `"Money In"` (incoming only, newest first) and tapping **Total Out** opens `"Money Out"` (outgoing only, newest first), with reconciled totals and entry counts.
+   - Added a single **"All movements"** button showing both incoming (`+` green) and outgoing (`-` red) together in one newest-first timeline with running balance when known.
+4. **Richer Statistics — Income Sources, Extremes, Daily & Weekly Reviews**:
+   - Added **"Where money is coming from"** income-source donut & percentage breakdown chart alongside Spending by Category and grouped Top Spending Reasons (e.g. `Internet ×3`, total ETB, `%`).
+   - Added **Expense Extremes** (`Biggest single expense`, `Biggest reason total`, and `Smallest expense`), all tappable to open Transaction Detail.
+   - Added **Daily Review** (today vs yesterday, `< date >` day arrows, 4-hour mini spending bars, simple English summary) and **Weekly Review** (this week vs last week Mon–Sun bars, honest `%` change hidden when no prior data exists, simple English summary).
+   - Smart latest-month fallback ensures Statistics automatically displays your latest active month when the current month has no entries yet.
+5. **Category / Reason Detail & Rich Individual Transaction Detail Everywhere**:
+   - Tapping any repeated reason or category opens **Category / Reason Detail** showing total, share `%`, count, average, most/least expensive, timeline chart, and every transaction **one by one** (newest first).
+   - Every individual transaction row across the entire app (Activity, Recent transactions, All movements, Money In/Out, Category Detail, Daily/Weekly Review, Statistics extremes) opens **Transaction Detail** with signed green/red amount, prominent editable reason, category, date & time, provider icon, source, running balance (when known), category/month share `%`, repeated reason count & total, and Edit/Delete actions.
+6. **Coal / Charcoal Dark Mode Theme**:
+   - Replaced the old blueish dark palette with neutral **coal / charcoal dark** surfaces (`#121214` background with subtle white-alpha pinstripes, `#1B1B1E` / `#202024` charcoal cards, `#2C2C30` borders, white highlights, charcoal floating bottom pill with white centre `+` circle and dark `+` icon).
+   - Preserved **green income (`+`) / red expense (`-`)** amounts and **coloured charts** in both dark and light modes, while leaving Payno light mode 100% unchanged.
 
 ---
 

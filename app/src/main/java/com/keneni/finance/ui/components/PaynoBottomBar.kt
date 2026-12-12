@@ -48,11 +48,12 @@ fun PaynoBottomBar(
 ) {
     val financeColors = LocalFinanceColors.current
     val isDark = financeColors.isDark
-    val pillBg = if (isDark) Color(0xFF131D38) else Color(0xFFFFFFFF)
-    val pillBorder = if (isDark) Color(0xFF233252) else Color(0xFFE6ECF2)
-    val activeTint = if (isDark) Color(0xFF60A5FA) else Color(0xFF1B2A4A)
-    val inactiveTint = if (isDark) Color(0xFF64748B) else Color(0xFF94A3B8)
-    val centerCircleBg = if (isDark) Color(0xFF1E3A5F) else Color(0xFF1B2A4A)
+    val pillBg = if (isDark) Color(0xFF1B1B1E) else Color(0xFFFFFFFF)
+    val pillBorder = if (isDark) Color(0xFF2C2C30) else Color(0xFFE6ECF2)
+    val activeTint = if (isDark) Color(0xFFFFFFFF) else Color(0xFF1B2A4A)
+    val inactiveTint = if (isDark) Color(0xFF8E8E93) else Color(0xFF94A3B8)
+    val centerCircleBg = if (isDark) Color(0xFFFFFFFF) else Color(0xFF1B2A4A)
+    val centerPlusTint = if (isDark) Color(0xFF121214) else Color(0xFFFFFFFF)
 
     Box(
         modifier = Modifier
@@ -123,7 +124,7 @@ fun PaynoBottomBar(
                             Icon(
                                 imageVector = Icons.Rounded.Add,
                                 contentDescription = "Add transaction",
-                                tint = Color(0xFFFFFFFF),
+                                tint = centerPlusTint,
                                 modifier = Modifier.size(24.dp)
                             )
                         }

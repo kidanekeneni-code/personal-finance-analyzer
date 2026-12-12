@@ -20,7 +20,7 @@ fun PaynoBackground(
     val financeColors = LocalFinanceColors.current
     val bgColor = MaterialTheme.colorScheme.background
     val stripeColor = if (financeColors.isDark) {
-        Color(0xFF334155).copy(alpha = 0.18f)
+        Color(0xFFFFFFFF).copy(alpha = 0.045f)
     } else {
         Color(0xFF1B2A4A).copy(alpha = 0.038f)
     }

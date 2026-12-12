@@ -52,15 +52,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.keneni.finance.R
 import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionWithCategory
+import com.keneni.finance.ui.components.CategoryDetailOverlay
 import com.keneni.finance.ui.components.CategoryDonutChart
 import com.keneni.finance.ui.components.CategoryIconBadge
 import com.keneni.finance.ui.components.CategorySlice
 import com.keneni.finance.ui.components.ChartLegendRow
+import com.keneni.finance.ui.components.DailyReviewCard
+import com.keneni.finance.ui.components.ExpenseExtremesCard
 import com.keneni.finance.ui.components.FinanceCard
+import com.keneni.finance.ui.components.IncomeSourceTransactionsSheet
+import com.keneni.finance.ui.components.IncomeSourcesCard
 import com.keneni.finance.ui.components.MonthlyCashflowBarChart
+import com.keneni.finance.ui.components.SpendingReasonsSubSection
 import com.keneni.finance.ui.components.TransactionDetailSheet
 import com.keneni.finance.ui.components.TransactionEditorSheet
 import com.keneni.finance.ui.components.TransactionRowItem
+import com.keneni.finance.ui.components.WeeklyReviewCard
 import com.keneni.finance.ui.preview.SamplePreviewData
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.theme.LocalRichPathTokens
@@ -68,6 +75,9 @@ import com.keneni.finance.ui.theme.PersonalFinanceTheme
 import com.keneni.finance.ui.theme.RichPathCardElevated
 import com.keneni.finance.ui.theme.RichPathCardPrimary
 import com.keneni.finance.ui.util.FinanceFormatters
+import com.keneni.finance.ui.util.IncomeSourceSlice
+import com.keneni.finance.ui.util.SpendingReasonSlice
+import com.keneni.finance.ui.util.StatisticsAnalyticsCalculator
 import com.keneni.finance.ui.viewmodel.AnalyticsUiState
 import com.keneni.finance.ui.viewmodel.AnalyticsViewModel
 import com.keneni.finance.ui.viewmodel.StatisticsPeriod
@@ -78,15 +88,19 @@ import java.util.Locale
 fun AnalyticsRoute(
     viewModel: AnalyticsViewModel,
     initialSelectedCategoryId: Long? = null,
+    initialSelectedReasonLabel: String? = null,
     onConsumeInitialCategory: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     AnalyticsScreen(
         uiState = uiState,
         onPeriodSelected = viewModel::setPeriod,
+        onPreviousReviewDay = viewModel::previousReviewDay,
+        onNextReviewDay = viewModel::nextReviewDay,
         onSaveTransaction = viewModel::saveTransaction,
         onDeleteTransaction = viewModel::deleteTransaction,
         initialSelectedCategoryId = initialSelectedCategoryId,
+        initialSelectedReasonLabel = initialSelectedReasonLabel,
         onConsumeInitialCategory = onConsumeInitialCategory
     )
 }
@@ -96,9 +110,12 @@ fun AnalyticsRoute(
 fun AnalyticsScreen(
     uiState: AnalyticsUiState,
     onPeriodSelected: (StatisticsPeriod) -> Unit,
+    onPreviousReviewDay: () -> Unit = {},
+    onNextReviewDay: () -> Unit = {},
     onSaveTransaction: (TransactionEntity) -> Unit = {},
     onDeleteTransaction: (Long) -> Unit = {},
     initialSelectedCategoryId: Long? = null,
+    initialSelectedReasonLabel: String? = null,
     onConsumeInitialCategory: () -> Unit = {}
 ) {
     val financeColors = LocalFinanceColors.current
@@ -106,12 +123,19 @@ fun AnalyticsScreen(
 
     var selectedBarIndex by remember(uiState.selectedPeriod) { mutableStateOf<Int?>(null) }
     var selectedCategoryId by remember(uiState.selectedPeriod) { mutableStateOf<Long?>(null) }
+    var selectedReasonLabel by remember(uiState.selectedPeriod) { mutableStateOf<String?>(null) }
+    var selectedIncomeSourceId by remember(uiState.selectedPeriod) { mutableStateOf<Long?>(null) }
     var selectedDetailItem by remember { mutableStateOf<TransactionWithCategory?>(null) }
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
 
-    LaunchedEffect(initialSelectedCategoryId) {
-        if (initialSelectedCategoryId != null) {
+    LaunchedEffect(initialSelectedCategoryId, initialSelectedReasonLabel) {
+        if (!initialSelectedReasonLabel.isNullOrBlank()) {
+            selectedReasonLabel = initialSelectedReasonLabel
+            selectedCategoryId = null
+            onConsumeInitialCategory()
+        } else if (initialSelectedCategoryId != null) {
             selectedCategoryId = initialSelectedCategoryId
+            selectedReasonLabel = null
             onConsumeInitialCategory()
         }
     }
@@ -122,10 +146,51 @@ fun AnalyticsScreen(
         }
     }
 
-    val categoryTransactions = remember(uiState.periodExpenseTransactions, activeCategorySlice) {
-        activeCategorySlice?.let { slice ->
-            uiState.periodExpenseTransactions.filter { it.transaction.categoryId == slice.categoryId }
-        }.orEmpty()
+    val activeReasonSlice = remember(uiState.spendingReasonSlices, selectedReasonLabel) {
+        selectedReasonLabel?.let { label ->
+            uiState.spendingReasonSlices.firstOrNull { it.label.equals(label, ignoreCase = true) }
+        }
+    }
+
+    val activeIncomeSource: IncomeSourceSlice? = remember(uiState.incomeSourceSlices, selectedIncomeSourceId) {
+        selectedIncomeSourceId?.let { id ->
+            uiState.incomeSourceSlices.firstOrNull { it.id == id }
+        }
+    }
+
+    val activeCategoryDetail = remember(
+        activeCategorySlice,
+        activeReasonSlice,
+        uiState.periodExpenseTransactions,
+        uiState.periodExpense
+    ) {
+        when {
+            activeReasonSlice != null -> StatisticsAnalyticsCalculator.computeCategoryOrReasonDetail(
+                title = activeReasonSlice.label,
+                isReasonFilter = true,
+                matchingTransactions = activeReasonSlice.transactions,
+                totalPeriodExpenses = uiState.periodExpense,
+                categoryId = activeReasonSlice.categoryId,
+                iconKey = activeReasonSlice.categoryIconKey,
+                colorHex = activeReasonSlice.categoryColorHex,
+                providerSender = activeReasonSlice.providerSender
+            )
+            activeCategorySlice != null -> {
+                val matching = uiState.periodExpenseTransactions.filter {
+                    it.transaction.categoryId == activeCategorySlice.categoryId
+                }
+                StatisticsAnalyticsCalculator.computeCategoryOrReasonDetail(
+                    title = activeCategorySlice.name,
+                    isReasonFilter = false,
+                    matchingTransactions = matching,
+                    totalPeriodExpenses = uiState.periodExpense,
+                    categoryId = activeCategorySlice.categoryId,
+                    iconKey = activeCategorySlice.iconKey,
+                    colorHex = activeCategorySlice.colorHex
+                )
+            }
+            else -> null
+        }
     }
 
     editingTransaction?.let { existing ->
@@ -149,23 +214,47 @@ fun AnalyticsScreen(
         TransactionDetailSheet(
             item = item,
             currencyCode = uiState.currencyCode,
+            allTransactions = uiState.allApprovedTransactions,
             onDismiss = { selectedDetailItem = null },
             onEdit = {
                 editingTransaction = item.transaction
                 selectedDetailItem = null
-            }
+            },
+            onDelete = onDeleteTransaction
         )
     }
 
-    activeCategorySlice?.let { slice ->
-        CategoryTransactionsSheet(
-            slice = slice,
-            periodLabel = uiState.selectedPeriod.label,
+    activeIncomeSource?.let { source ->
+        IncomeSourceTransactionsSheet(
+            slice = source,
+            periodLabel = if (uiState.isShowingFallbackMonth) {
+                FinanceFormatters.formatYearMonth(uiState.effectiveReferenceMonth)
+            } else {
+                uiState.selectedPeriod.label
+            },
             currencyCode = uiState.currencyCode,
-            transactions = categoryTransactions,
-            onDismiss = { selectedCategoryId = null },
+            onDismiss = { selectedIncomeSourceId = null },
             onTransactionClick = { item -> selectedDetailItem = item }
         )
+    }
+
+    // Full Category / Repeated Reason Detail screen overlay (Back returns to Statistics)
+    if (activeCategoryDetail != null) {
+        CategoryDetailOverlay(
+            detail = activeCategoryDetail,
+            periodLabel = if (uiState.isShowingFallbackMonth) {
+                FinanceFormatters.formatYearMonth(uiState.effectiveReferenceMonth)
+            } else {
+                uiState.selectedPeriod.label
+            },
+            currencyCode = uiState.currencyCode,
+            onNavigateBack = {
+                selectedCategoryId = null
+                selectedReasonLabel = null
+            },
+            onTransactionClick = { item -> selectedDetailItem = item }
+        )
+        return
     }
 
     val hasAnyCashflow = uiState.periodIncome > 0.0 || uiState.periodExpense > 0.0
@@ -208,10 +297,43 @@ fun AnalyticsScreen(
 
             // Exactly 1 period selector with 3 options: Month / 3 months / Year
             item(key = "stats_period_selector") {
-                PeriodSegmentedSelector(
-                    selectedPeriod = uiState.selectedPeriod,
-                    onPeriodSelected = onPeriodSelected
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PeriodSegmentedSelector(
+                        selectedPeriod = uiState.selectedPeriod,
+                        onPeriodSelected = onPeriodSelected
+                    )
+                    if (uiState.isShowingFallbackMonth) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("stats_fallback_month_banner")
+                        ) {
+                            Text(
+                                text = "Showing ${FinanceFormatters.formatYearMonth(uiState.effectiveReferenceMonth)} (latest month with data)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    } else if (uiState.hasOlderDataOutsidePeriod) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("stats_older_data_hint")
+                        ) {
+                            Text(
+                                text = "No entries in this period. Try a wider period like Year to see earlier messages.",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
             }
 
             // Chart 1: Income vs Expenses Bar Chart
@@ -330,7 +452,7 @@ fun AnalyticsScreen(
                         )
                     } else {
                         Text(
-                            text = "Tap a slice or category to view expenses",
+                            text = "Tap a category or reason to see details & transactions",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -339,13 +461,59 @@ fun AnalyticsScreen(
                             uiState.expenseCategorySlices.forEach { slice ->
                                 CategoryLegendRow(
                                     slice = slice,
+                                    transactionCount = uiState.categoryTransactionCounts[slice.categoryId] ?: 0,
                                     currencyCode = uiState.currencyCode,
                                     onClick = { selectedCategoryId = slice.categoryId }
                                 )
                             }
                         }
+                        SpendingReasonsSubSection(
+                            reasons = uiState.spendingReasonSlices,
+                            currencyCode = uiState.currencyCode,
+                            onReasonClick = { reason -> selectedReasonLabel = reason.label }
+                        )
                     }
                 }
+            }
+
+            // Chart 3: Where money is coming from (Income sources donut + %)
+            item(key = "stats_income_sources") {
+                IncomeSourcesCard(
+                    slices = uiState.incomeSourceSlices,
+                    totalIncome = uiState.periodIncome,
+                    currencyCode = uiState.currencyCode,
+                    onSelectSource = { source -> selectedIncomeSourceId = source.id }
+                )
+            }
+
+            // Spending Highlights: Biggest single expense, Biggest reason total, Smallest expense
+            item(key = "stats_expense_extremes") {
+                ExpenseExtremesCard(
+                    extremes = uiState.expenseExtremes,
+                    currencyCode = uiState.currencyCode,
+                    onTransactionClick = { item -> selectedDetailItem = item },
+                    onReasonTotalClick = { reason -> selectedReasonLabel = reason.label }
+                )
+            }
+
+            // Daily Review (today vs yesterday, < date > arrows, hourly mini bars)
+            item(key = "stats_daily_review") {
+                DailyReviewCard(
+                    review = uiState.dailyReview,
+                    currencyCode = uiState.currencyCode,
+                    onPreviousDay = onPreviousReviewDay,
+                    onNextDay = onNextReviewDay,
+                    onTransactionClick = { item -> selectedDetailItem = item }
+                )
+            }
+
+            // Weekly Review (Mon-Sun this week vs last week, 7-day bars, summary)
+            item(key = "stats_weekly_review") {
+                WeeklyReviewCard(
+                    review = uiState.weeklyReview,
+                    currencyCode = uiState.currencyCode,
+                    onTransactionClick = { item -> selectedDetailItem = item }
+                )
             }
         }
     }
@@ -505,10 +673,12 @@ private fun BarFiguresDetailArea(
 @Composable
 private fun CategoryLegendRow(
     slice: CategorySlice,
+    transactionCount: Int,
     currencyCode: String,
     onClick: () -> Unit
 ) {
     val sliceColor = Color(slice.colorHex)
+    val countSuffix = if (transactionCount > 1) " ×$transactionCount" else ""
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -533,7 +703,7 @@ private fun CategoryLegendRow(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = slice.name,
+                    text = "${slice.name}$countSuffix",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -558,92 +728,6 @@ private fun CategoryLegendRow(
                 trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 strokeCap = StrokeCap.Round
             )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun CategoryTransactionsSheet(
-    slice: CategorySlice,
-    periodLabel: String,
-    currencyCode: String,
-    transactions: List<TransactionWithCategory>,
-    onDismiss: () -> Unit,
-    onTransactionClick: (TransactionWithCategory) -> Unit
-) {
-    val financeColors = LocalFinanceColors.current
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = if (financeColors.isDark) RichPathCardPrimary else MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CategoryIconBadge(
-                    iconKey = slice.iconKey,
-                    colorHex = slice.colorHex,
-                    size = 44.dp,
-                    iconSize = 22.dp
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = slice.name,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "$periodLabel • ${FinanceFormatters.formatMoney(slice.amount, currencyCode)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            HorizontalDivider(color = financeColors.cardBorder)
-
-            if (transactions.isEmpty()) {
-                Text(
-                    text = "No approved expenses for ${slice.name} in this period.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    itemsIndexed(
-                        items = transactions,
-                        key = { _, item -> item.transaction.id }
-                    ) { index, item ->
-                        TransactionRowItem(
-                            item = item,
-                            currencyCode = currencyCode,
-                            showSourceLabel = true,
-                            onClick = { onTransactionClick(item) }
-                        )
-                        if (index < transactions.lastIndex) {
-                            HorizontalDivider(
-                                color = financeColors.cardBorder.copy(alpha = 0.7f)
-                            )
-                        }
-                    }
-                }
-            }
         }
     }
 }

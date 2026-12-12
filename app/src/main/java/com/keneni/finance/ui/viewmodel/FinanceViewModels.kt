@@ -15,9 +15,15 @@ import com.keneni.finance.data.preferences.UserPreferencesRepository
 import com.keneni.finance.data.repository.FinanceRepository
 import com.keneni.finance.ui.components.CategorySlice
 import com.keneni.finance.ui.components.MonthlyChartPoint
+import com.keneni.finance.ui.util.DailyReviewSummary
+import com.keneni.finance.ui.util.ExpenseExtremesSummary
 import com.keneni.finance.ui.util.FinanceFormatters
+import com.keneni.finance.ui.util.IncomeSourceSlice
+import com.keneni.finance.ui.util.SpendingReasonSlice
+import com.keneni.finance.ui.util.StatisticsAnalyticsCalculator
 import com.keneni.finance.ui.util.TrendingExpenditureAggregator
 import com.keneni.finance.ui.util.TrendingExpenditureSummary
+import com.keneni.finance.ui.util.WeeklyReviewSummary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -139,7 +145,8 @@ data class DashboardUiState(
     val hasPromptedSmsPermissions: Boolean = false,
     val detectedBalances: List<com.keneni.finance.sms.DetectedAccountBalance> = emptyList(),
     val isPreferencesLoaded: Boolean = false,
-    val trendingExpenditure: TrendingExpenditureSummary = TrendingExpenditureSummary()
+    val trendingExpenditure: TrendingExpenditureSummary = TrendingExpenditureSummary(),
+    val allApprovedTransactions: List<TransactionWithCategory> = emptyList()
 )
 
 class DashboardViewModel(
@@ -201,6 +208,12 @@ class DashboardViewModel(
             _accountHistory.value = history
             if (history.latestBalances.isNotEmpty()) {
                 preferencesRepository.setDetectedBalances(history.latestBalances)
+            }
+            if (history.allMovements.isNotEmpty()) {
+                repository.importSmsMovements(
+                    movements = history.allMovements,
+                    isLiveSms = false
+                )
             }
         }
     }
@@ -346,7 +359,8 @@ class DashboardViewModel(
                 hasPromptedSmsPermissions = hasPromptedSmsPermissions,
                 detectedBalances = detectedBalances,
                 isPreferencesLoaded = true,
-                trendingExpenditure = trendingExpenditure
+                trendingExpenditure = trendingExpenditure,
+                allApprovedTransactions = allTxs
             )
         }
 
@@ -444,12 +458,22 @@ enum class StatisticsPeriod(val label: String) {
 data class AnalyticsUiState(
     val selectedPeriod: StatisticsPeriod = StatisticsPeriod.MONTH,
     val referenceMonth: YearMonth = YearMonth.now(),
+    val effectiveReferenceMonth: YearMonth = YearMonth.now(),
+    val isShowingFallbackMonth: Boolean = false,
+    val hasOlderDataOutsidePeriod: Boolean = false,
     val currencyCode: String = UserPreferences.DEFAULT_CURRENCY,
     val barPoints: List<MonthlyChartPoint> = emptyList(),
     val periodIncome: Double = 0.0,
     val periodExpense: Double = 0.0,
     val expenseCategorySlices: List<CategorySlice> = emptyList(),
+    val categoryTransactionCounts: Map<Long, Int> = emptyMap(),
+    val spendingReasonSlices: List<SpendingReasonSlice> = emptyList(),
+    val incomeSourceSlices: List<IncomeSourceSlice> = emptyList(),
+    val expenseExtremes: ExpenseExtremesSummary = ExpenseExtremesSummary(),
+    val weeklyReview: WeeklyReviewSummary = WeeklyReviewSummary(),
+    val dailyReview: DailyReviewSummary = DailyReviewSummary(),
     val periodExpenseTransactions: List<TransactionWithCategory> = emptyList(),
+    val allApprovedTransactions: List<TransactionWithCategory> = emptyList(),
     val categories: List<CategoryEntity> = emptyList()
 )
 
@@ -458,19 +482,23 @@ class AnalyticsViewModel(
     private val preferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
     private val selectedPeriodFlow = MutableStateFlow(StatisticsPeriod.MONTH)
+    private val selectedReviewDateFlow = MutableStateFlow(LocalDate.now())
 
     val uiState: StateFlow<AnalyticsUiState> = combine(
         selectedPeriodFlow,
+        selectedReviewDateFlow,
         preferencesRepository.userPreferences,
         repository.allTransactions,
         repository.allCategories
-    ) { period, prefs, rawAllTxs, allCats ->
+    ) { period, reviewDate, prefs, rawAllTxs, allCats ->
         computeStatistics(
             period = period,
             referenceMonth = YearMonth.now(),
             currencyCode = prefs.currencyCode,
             rawAllTransactions = rawAllTxs,
-            categories = allCats
+            categories = allCats,
+            referenceDate = LocalDate.now(),
+            selectedDailyReviewDate = reviewDate
         )
     }.stateIn(
         scope = viewModelScope,
@@ -480,6 +508,18 @@ class AnalyticsViewModel(
 
     fun setPeriod(period: StatisticsPeriod) {
         selectedPeriodFlow.value = period
+    }
+
+    fun previousReviewDay() {
+        selectedReviewDateFlow.update { it.minusDays(1) }
+    }
+
+    fun nextReviewDay() {
+        val today = LocalDate.now()
+        selectedReviewDateFlow.update { current ->
+            val next = current.plusDays(1)
+            if (next.isAfter(today)) today else next
+        }
     }
 
     fun saveTransaction(transaction: TransactionEntity) {
@@ -514,14 +554,36 @@ class AnalyticsViewModel(
             referenceMonth: YearMonth = YearMonth.now(),
             currencyCode: String = UserPreferences.DEFAULT_CURRENCY,
             rawAllTransactions: List<TransactionWithCategory>,
-            categories: List<CategoryEntity> = emptyList()
+            categories: List<CategoryEntity> = emptyList(),
+            referenceDate: LocalDate = LocalDate.now(),
+            selectedDailyReviewDate: LocalDate = referenceDate
         ): AnalyticsUiState {
             val approvedTxs = rawAllTransactions.filter { it.transaction.isApproved }
-            val months = monthsForPeriod(period, referenceMonth)
-            val monthSet = months.toSet()
+            var effectiveMonth = referenceMonth
+            var months = monthsForPeriod(period, effectiveMonth)
+            var monthSet = months.toSet()
 
-            val periodTxs = approvedTxs.filter {
+            var periodTxs = approvedTxs.filter {
                 FinanceFormatters.toYearMonth(it.transaction.dateEpochMillis) in monthSet
+            }
+
+            var isFallbackMonth = false
+            var hasOlderOutside = false
+            if (periodTxs.isEmpty() && approvedTxs.isNotEmpty()) {
+                if (period == StatisticsPeriod.MONTH) {
+                    val latestMonth = StatisticsAnalyticsCalculator.latestTransactionMonth(approvedTxs)
+                    if (latestMonth != null && latestMonth != referenceMonth) {
+                        effectiveMonth = latestMonth
+                        months = monthsForPeriod(period, effectiveMonth)
+                        monthSet = months.toSet()
+                        periodTxs = approvedTxs.filter {
+                            FinanceFormatters.toYearMonth(it.transaction.dateEpochMillis) in monthSet
+                        }
+                        isFallbackMonth = periodTxs.isNotEmpty()
+                    }
+                } else {
+                    hasOlderOutside = true
+                }
             }
 
             val txByMonth = periodTxs.groupBy {
@@ -541,9 +603,13 @@ class AnalyticsViewModel(
                 )
             }
 
-            val periodIncome = periodTxs
+            val periodIncomes = periodTxs
                 .filter { it.transaction.type == TransactionType.INCOME }
-                .sumOf { it.transaction.amount }
+                .sortedWith(
+                    compareByDescending<TransactionWithCategory> { it.transaction.dateEpochMillis }
+                        .thenByDescending { it.transaction.createdAt }
+                )
+            val periodIncome = periodIncomes.sumOf { it.transaction.amount }
 
             val periodExpenses = periodTxs
                 .filter { it.transaction.type == TransactionType.EXPENSE }
@@ -554,8 +620,9 @@ class AnalyticsViewModel(
 
             val periodExpense = periodExpenses.sumOf { it.transaction.amount }
 
-            val expenseSlices = periodExpenses
-                .groupBy { it.transaction.categoryId }
+            val groupedByCategory = periodExpenses.groupBy { it.transaction.categoryId }
+            val categoryCounts = groupedByCategory.mapValues { (_, list) -> list.size }
+            val expenseSlices = groupedByCategory
                 .map { (catId, list) ->
                     val cat = list.firstNotNullOfOrNull { it.category }
                     val sum = list.sumOf { it.transaction.amount }
@@ -574,15 +641,40 @@ class AnalyticsViewModel(
                 }
                 .sortedByDescending { it.amount }
 
+            val spendingReasonSlices = StatisticsAnalyticsCalculator.computeSpendingByReason(periodExpenses)
+            val incomeSourceSlices = StatisticsAnalyticsCalculator.computeIncomeSources(periodIncomes)
+            val expenseExtremes = StatisticsAnalyticsCalculator.computeExpenseExtremes(periodExpenses)
+            val weeklyReview = StatisticsAnalyticsCalculator.computeWeeklyReview(
+                approvedTransactions = approvedTxs,
+                currencyCode = currencyCode,
+                referenceDate = referenceDate
+            )
+            val dailyReview = StatisticsAnalyticsCalculator.computeDailyReview(
+                approvedTransactions = approvedTxs,
+                selectedDate = selectedDailyReviewDate,
+                today = referenceDate,
+                currencyCode = currencyCode
+            )
+
             return AnalyticsUiState(
                 selectedPeriod = period,
                 referenceMonth = referenceMonth,
+                effectiveReferenceMonth = effectiveMonth,
+                isShowingFallbackMonth = isFallbackMonth,
+                hasOlderDataOutsidePeriod = hasOlderOutside,
                 currencyCode = currencyCode,
                 barPoints = barPoints,
                 periodIncome = periodIncome,
                 periodExpense = periodExpense,
                 expenseCategorySlices = expenseSlices,
+                categoryTransactionCounts = categoryCounts,
+                spendingReasonSlices = spendingReasonSlices,
+                incomeSourceSlices = incomeSourceSlices,
+                expenseExtremes = expenseExtremes,
+                weeklyReview = weeklyReview,
+                dailyReview = dailyReview,
                 periodExpenseTransactions = periodExpenses,
+                allApprovedTransactions = approvedTxs,
                 categories = categories
             )
         }

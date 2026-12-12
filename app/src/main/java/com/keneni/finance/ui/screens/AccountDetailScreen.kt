@@ -1,6 +1,6 @@
 package com.keneni.finance.ui.screens
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,16 +11,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.TrendingDown
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.AlertDialog
@@ -30,8 +30,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -49,18 +49,29 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.keneni.finance.data.local.entity.CategoryEntity
+import com.keneni.finance.data.local.entity.TransactionEntity
+import com.keneni.finance.data.local.entity.TransactionWithCategory
 import com.keneni.finance.sms.AccountBalancePoint
 import com.keneni.finance.sms.AccountMovement
 import com.keneni.finance.sms.DetectedAccountBalance
 import com.keneni.finance.sms.SmsBankSender
 import com.keneni.finance.ui.components.BalanceHistoryLineChart
 import com.keneni.finance.ui.components.FinanceCard
+import com.keneni.finance.ui.components.MovementsTimelineOverlay
+import com.keneni.finance.ui.components.ProviderIcon
+import com.keneni.finance.ui.components.TimelineMovementRow
+import com.keneni.finance.ui.components.TransactionDetailSheet
+import com.keneni.finance.ui.components.TransactionEditorSheet
+import com.keneni.finance.ui.components.toDisplayTransaction
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.theme.LocalRichPathTokens
-import com.keneni.finance.ui.theme.RichPathCardElevated
 import com.keneni.finance.ui.theme.RichPathCardPrimary
 import com.keneni.finance.ui.theme.RichPathSurface
+import com.keneni.finance.ui.util.AccountMovementsTimeline
 import com.keneni.finance.ui.util.FinanceFormatters
+import com.keneni.finance.ui.util.MovementFilterMode
+import com.keneni.finance.ui.util.TimelineMovementItem
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -72,13 +83,29 @@ fun AccountDetailScreen(
     accountBalance: DetectedAccountBalance?,
     historyPoints: List<AccountBalancePoint>,
     movements: List<AccountMovement>,
+    allTransactions: List<TransactionWithCategory> = emptyList(),
+    categories: List<CategoryEntity> = emptyList(),
     onNavigateBack: () -> Unit,
-    onUpdateReason: (String) -> Unit
+    onUpdateReason: (String) -> Unit,
+    onSaveTransaction: (TransactionEntity) -> Unit = {},
+    onDeleteTransaction: (Long) -> Unit = {}
 ) {
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
     var showEditReasonDialog by remember { mutableStateOf(false) }
     var draftReason by remember(accountBalance?.reason) { mutableStateOf(accountBalance?.reason ?: "") }
+    var activeFilterMode by remember(sender) { mutableStateOf<MovementFilterMode?>(null) }
+    var selectedMovement by remember { mutableStateOf<TimelineMovementItem?>(null) }
+    var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
+
+    val timelineSummary = remember(allTransactions, movements, historyPoints, sender) {
+        AccountMovementsTimeline.build(
+            transactions = allTransactions,
+            smsMovements = movements,
+            balanceHistory = historyPoints,
+            senderFilter = sender
+        )
+    }
 
     val currentBalance = accountBalance?.balance ?: historyPoints.lastOrNull()?.balance ?: 0.0
     val lastDateStr = accountBalance?.dateEpochMillis?.let {
@@ -87,8 +114,65 @@ fun AccountDetailScreen(
         )
     } ?: "No recent message"
 
-    val totalIn = movements.filter { it.isIncoming }.sumOf { it.amount }
-    val totalOut = movements.filter { !it.isIncoming }.sumOf { it.amount }
+    // Edit transaction modal (for persisted Room transactions)
+    editingTransaction?.let { existing ->
+        TransactionEditorSheet(
+            categories = categories,
+            currencyCode = currencyCode,
+            existingTransaction = existing,
+            onDismiss = { editingTransaction = null },
+            onSave = { tx ->
+                onSaveTransaction(tx)
+                editingTransaction = null
+            },
+            onDelete = { id ->
+                onDeleteTransaction(id)
+                editingTransaction = null
+            }
+        )
+    }
+
+    // Individual Transaction Detail modal (tappable from Recent Movements OR Money In/Out/All timelines)
+    selectedMovement?.let { movement ->
+        val displayItem = remember(movement, categories) {
+            movement.toDisplayTransaction(categories)
+        }
+        val persistedTx = movement.transaction?.transaction
+        TransactionDetailSheet(
+            item = displayItem,
+            currencyCode = currencyCode,
+            allTransactions = allTransactions,
+            balanceAfter = movement.runningBalanceAfter,
+            onDismiss = { selectedMovement = null },
+            onEdit = {
+                if (persistedTx != null) {
+                    editingTransaction = persistedTx
+                }
+                selectedMovement = null
+            },
+            onDelete = if (persistedTx != null) {
+                { id ->
+                    onDeleteTransaction(id)
+                    selectedMovement = null
+                }
+            } else {
+                null
+            }
+        )
+    }
+
+    // Full-screen overlay for Money In / Money Out / All Movements
+    activeFilterMode?.let { mode ->
+        MovementsTimelineOverlay(
+            mode = mode,
+            scopeTitle = sender.displayName,
+            summary = timelineSummary,
+            currencyCode = currencyCode,
+            onBack = { activeFilterMode = null },
+            onSelectMovement = { item -> selectedMovement = item }
+        )
+        return
+    }
 
     if (showEditReasonDialog) {
         AlertDialog(
@@ -120,7 +204,10 @@ fun AccountDetailScreen(
                         onUpdateReason(draftReason.trim())
                         showEditReasonDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
                     modifier = Modifier.testTag("save_account_reason_button")
                 ) {
                     Text("Save")
@@ -174,7 +261,7 @@ fun AccountDetailScreen(
                                 tint = MaterialTheme.colorScheme.onBackground
                             )
                         }
-                        com.keneni.finance.ui.components.ProviderIcon(
+                        ProviderIcon(
                             sender = sender,
                             size = 36.dp,
                             showInitialBadge = false
@@ -200,7 +287,7 @@ fun AccountDetailScreen(
                 }
             }
 
-            // Big Glowing Balance Hero Card
+            // Big Balance Hero Card
             item {
                 FinanceCard(
                     modifier = Modifier.fillMaxWidth(),
@@ -279,94 +366,152 @@ fun AccountDetailScreen(
                 }
             }
 
-            // Cashflow Summary (Total In / Total Out)
+            // Cashflow Summary: Tappable Total In / Total Out + single All movements button
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(tokens.spacing.sm)
-                ) {
-                    FinanceCard(
-                        modifier = Modifier.weight(1f),
-                        contentPadding = 14.dp
+                Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(tokens.spacing.sm)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        FinanceCard(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { activeFilterMode = MovementFilterMode.MONEY_IN }
+                                .testTag("account_total_in_card"),
+                            contentPadding = 14.dp
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = financeColors.incomeContainer
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.TrendingUp,
-                                    contentDescription = null,
-                                    tint = financeColors.income,
-                                    modifier = Modifier
-                                        .padding(8.dp)
-                                        .size(20.dp)
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = financeColors.incomeContainer
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.TrendingUp,
+                                        contentDescription = "Money In",
+                                        tint = financeColors.income,
+                                        modifier = Modifier
+                                            .padding(8.dp)
+                                            .size(20.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Total In",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = FinanceFormatters.formatMoney(timelineSummary.totalIn, currencyCode),
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = financeColors.income,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${timelineSummary.inCount} ${if (timelineSummary.inCount == 1) "entry" else "entries"}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
-                            Column {
-                                Text(
-                                    text = "Total In",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = FinanceFormatters.formatMoney(totalIn, currencyCode),
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = financeColors.income
-                                )
+                        }
+                        FinanceCard(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { activeFilterMode = MovementFilterMode.MONEY_OUT }
+                                .testTag("account_total_out_card"),
+                            contentPadding = 14.dp
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = financeColors.expenseContainer
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.TrendingDown,
+                                        contentDescription = "Money Out",
+                                        tint = financeColors.expense,
+                                        modifier = Modifier
+                                            .padding(8.dp)
+                                            .size(20.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Total Out",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = FinanceFormatters.formatMoney(timelineSummary.totalOut, currencyCode),
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = financeColors.expense,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${timelineSummary.outCount} ${if (timelineSummary.outCount == 1) "entry" else "entries"}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
-                    FinanceCard(
-                        modifier = Modifier.weight(1f),
-                        contentPadding = 14.dp
+
+                    // Single clear "All movements" button showing both in + out in one timeline
+                    OutlinedButton(
+                        onClick = { activeFilterMode = MovementFilterMode.ALL_MOVEMENTS },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, financeColors.cardBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("account_all_movements_button")
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = financeColors.expenseContainer
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.TrendingDown,
-                                    contentDescription = null,
-                                    tint = financeColors.expense,
-                                    modifier = Modifier
-                                        .padding(8.dp)
-                                        .size(20.dp)
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = "Total Out",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = FinanceFormatters.formatMoney(totalOut, currencyCode),
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = financeColors.expense
-                                )
-                            }
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.History,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "All movements (${timelineSummary.allItems.size})",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.weight(1f))
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
 
-            // Recent Movements List from Inbox
+            // Recent Movements List (every row tappable -> Transaction Detail)
             item {
+                val recentItems = remember(timelineSummary) { timelineSummary.allItems.take(20) }
                 Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.xs)) {
                     Text(
-                        text = "Recent Movements in Inbox",
+                        text = "Recent Movements",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onBackground
                     )
-                    if (movements.isEmpty()) {
+                    if (recentItems.isEmpty()) {
                         FinanceCard {
                             Text(
                                 text = "No recent movements detected for ${sender.displayName}.",
@@ -376,10 +521,14 @@ fun AccountDetailScreen(
                         }
                     } else {
                         FinanceCard(contentPadding = 12.dp) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                movements.forEachIndexed { index, movement ->
-                                    AccountMovementRow(movement = movement, currencyCode = currencyCode)
-                                    if (index < movements.lastIndex) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                recentItems.forEachIndexed { index, movement ->
+                                    TimelineMovementRow(
+                                        movement = movement,
+                                        currencyCode = currencyCode,
+                                        onClick = { selectedMovement = movement }
+                                    )
+                                    if (index < recentItems.lastIndex) {
                                         HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.5f))
                                     }
                                 }
@@ -389,49 +538,5 @@ fun AccountDetailScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun AccountMovementRow(
-    movement: AccountMovement,
-    currencyCode: String
-) {
-    val financeColors = LocalFinanceColors.current
-    val amountColor = if (movement.isIncoming) financeColors.income else financeColors.expense
-    val signStr = if (movement.isIncoming) "+" else "-"
-    val dateStr = DateTimeFormatter.ofPattern("MMM d, yyyy").format(
-        Instant.ofEpochMilli(movement.dateEpochMillis).atZone(ZoneId.systemDefault())
-    )
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = if (movement.reason.isNotBlank()) movement.reason else "Reason: Not found",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
-                color = if (movement.reason.isNotBlank()) MaterialTheme.colorScheme.onSurface
-                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = dateStr,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = "$signStr${FinanceFormatters.formatMoney(movement.amount, currencyCode)}",
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            color = amountColor
-        )
     }
 }

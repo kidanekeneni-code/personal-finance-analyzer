@@ -70,6 +70,7 @@ import com.keneni.finance.ui.theme.RichPathOrangeSecondary
 import com.keneni.finance.ui.theme.RichPathSurface
 import com.keneni.finance.ui.util.CategoryIcons
 import com.keneni.finance.ui.util.FinanceFormatters
+import com.keneni.finance.ui.util.StatisticsAnalyticsCalculator
 import java.time.YearMonth
 
 /**
@@ -251,8 +252,8 @@ fun GlowingHeroBalanceCard(
     } else {
         Brush.linearGradient(
             colors = listOf(
-                Color(0xFF0F172A),
-                Color(0xFF1E293B)
+                Color(0xFF1B1B1E),
+                Color(0xFF202024)
             )
         )
     }
@@ -683,6 +684,11 @@ fun TransactionRowItem(
     val isIncome = tx.type == TransactionType.INCOME
     val amountColor = if (isIncome) financeColors.income else financeColors.expense
     val signedAmount = if (isIncome) tx.amount else -tx.amount
+    val smsSender = if (tx.source == TransactionSource.SMS) {
+        StatisticsAnalyticsCalculator.inferSender(tx.paymentMethod, tx.source)
+    } else {
+        null
+    }
 
     Row(
         modifier = modifier
@@ -692,10 +698,18 @@ fun TransactionRowItem(
             .padding(horizontal = 4.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CategoryIconBadge(
-            iconKey = category?.iconKey,
-            colorHex = category?.colorHex ?: 0xFF64748B
-        )
+        if (smsSender != null) {
+            ProviderIcon(
+                sender = smsSender,
+                size = 44.dp,
+                showInitialBadge = true
+            )
+        } else {
+            CategoryIconBadge(
+                iconKey = category?.iconKey,
+                colorHex = category?.colorHex ?: 0xFF64748B
+            )
+        }
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -761,12 +775,25 @@ fun TransactionRowItem(
         }
         Spacer(modifier = Modifier.width(12.dp))
         Column(horizontalAlignment = Alignment.End) {
-            Text(
-                text = FinanceFormatters.formatMoney(signedAmount, currencyCode, showSign = true),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = amountColor,
-                maxLines = 1
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                if (financeColors.isDark) {
+                    Icon(
+                        imageVector = if (isIncome) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward,
+                        contentDescription = if (isIncome) "Money in" else "Money out",
+                        tint = amountColor,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+                Text(
+                    text = FinanceFormatters.formatMoney(signedAmount, currencyCode, showSign = true),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = amountColor,
+                    maxLines = 1
+                )
+            }
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = FinanceFormatters.formatDate(tx.dateEpochMillis),
