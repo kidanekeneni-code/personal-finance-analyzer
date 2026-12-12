@@ -114,11 +114,11 @@ class SmsPipelineAndStatisticsTest {
         assertEquals(2, fiveBirrKeys.size)
         assertNotEquals(fiveBirrKeys[0], fiveBirrKeys[1])
 
-        // Categorizer maps internet spending to Bills with clean "Internet" display reason
+        // Categorizer maps internet spending directly to the "Internet" reason category
         outgoing.forEach { m ->
             val cat = SmsCategorizer.categorize(m)
-            assertEquals("Bills", cat.categoryName)
-            assertEquals("Internet", cat.displayReason)
+            assertEquals("Internet", cat.categoryName)
+            assertTrue(cat.displayReason.contains("internet", ignoreCase = true))
             assertEquals(TransactionType.EXPENSE, cat.type)
         }
     }
@@ -158,7 +158,7 @@ class SmsPipelineAndStatisticsTest {
 
         val reasons = StatisticsAnalyticsCalculator.computeSpendingByReason(expenses)
         assertEquals(2, reasons.size)
-        assertEquals("Lunch", reasons[0].label)
+        assertEquals("Food", reasons[0].label)
         assertEquals(80.0, reasons[0].amount, 0.01)
         assertEquals(1, reasons[0].transactionCount)
 
@@ -490,13 +490,13 @@ class SmsPipelineAndStatisticsTest {
         // Both same-day 5 ETB payments kept separate
         assertEquals(3, handledKeys.size)
 
-        // Category mapping covers bills, food, transport, shopping, and income
+        // Category mapping covers specific reason categories like Coffee, Internet, Transport, Shopping, and Income
         val liveCoffee = LocalSmsTransactionParser.parseMovementAlert(
             rawSender = "127",
             body = "You have paid ETB 20.00 for coffee shop. Balance ETB 3,540.00.",
             timestampMillis = epochAt(2026, 12, 11, 8, 30)
         )!!
-        assertEquals("Food", SmsCategorizer.categorize(liveCoffee).categoryName)
+        assertEquals("Coffee", SmsCategorizer.categorize(liveCoffee).categoryName)
         assertTrue(handledKeys.add(liveCoffee.dedupeKey))
     }
 }

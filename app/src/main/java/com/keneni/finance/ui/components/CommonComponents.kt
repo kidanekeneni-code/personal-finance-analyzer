@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.keneni.finance.R
+import com.keneni.finance.data.local.ReasonCategoryClassifier
 import com.keneni.finance.data.local.entity.TransactionSource
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
@@ -680,7 +681,7 @@ fun TransactionRowItem(
 ) {
     val financeColors = LocalFinanceColors.current
     val tx = item.transaction
-    val category = item.category
+    val resolvedCategory = ReasonCategoryClassifier.resolveForTransaction(item)
     val isIncome = tx.type == TransactionType.INCOME
     val amountColor = if (isIncome) financeColors.income else financeColors.expense
     val signedAmount = if (isIncome) tx.amount else -tx.amount
@@ -706,14 +707,14 @@ fun TransactionRowItem(
             )
         } else {
             CategoryIconBadge(
-                iconKey = category?.iconKey,
-                colorHex = category?.colorHex ?: 0xFF64748B
+                iconKey = resolvedCategory.iconKey,
+                colorHex = resolvedCategory.colorHex
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = category?.name ?: tx.title,
+                text = resolvedCategory.name,
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -721,12 +722,14 @@ fun TransactionRowItem(
             )
             Spacer(modifier = Modifier.height(2.dp))
             val isSms = tx.source == TransactionSource.SMS
+            val trimmedNote = tx.note.trim()
             val subtitleText = when {
-                tx.note.isNotBlank() -> tx.note
-                isSms -> "Reason: Not found"
+                trimmedNote.isNotBlank() && !trimmedNote.equals(resolvedCategory.name, ignoreCase = true) -> trimmedNote
+                isSms && trimmedNote.isBlank() -> if (tx.paymentMethod.isNotBlank()) "${tx.paymentMethod} • Reason: Not found" else "Reason: Not found"
+                isSms && tx.paymentMethod.isNotBlank() -> tx.paymentMethod
                 else -> if (isIncome) "Income" else "Expense"
             }
-            val isMissingSmsReason = isSms && tx.note.isBlank()
+            val isMissingSmsReason = isSms && trimmedNote.isBlank()
             val subtitleColor = if (isMissingSmsReason) {
                 MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
             } else {

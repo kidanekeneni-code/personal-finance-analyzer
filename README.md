@@ -1,4 +1,4 @@
-# Personal Finance Analyzer (v1.0.7)
+# Personal Finance Analyzer (v1.0.8)
 
 > **Understand your money. Control your spending.**  
 > A lightweight, offline-first personal finance tracker built specifically for Ethiopian Birr (ETB) with Jetpack Compose, Material 3, and the Payno App clean light/dark design system.
@@ -10,10 +10,30 @@
 Personal Finance Analyzer is designed to deliver crystal-clear visibility into your personal cashflow without complexity, account logins, subscriptions, or cloud tracking. All financial records and settings reside exclusively on your physical device.
 
 - **Application ID**: `com.keneni.finance`
-- **Version**: `1.0.7` (versionCode `8`)
+- **Version**: `1.0.8` (versionCode `9`)
 - **Target OS**: Android 8.0+ (API level 26+)
 - **Primary Currency**: Ethiopian Birr (ETB)
 - **Demo Asset**: [`docs/demo/intro-video.mp4`](docs/demo/intro-video.mp4) *(Demo animation preview; trim to 4–5s if converting to GIF)*
+
+---
+
+## What's New in v1.0.8
+
+1. **Accurate Available Balance Calculation + Account Breakdown**:
+   - Fixed the inflated balance bug where Home Available Balance summed historical imported SMS `Total In - Total Out` instead of reading each account's latest true balance.
+   - Home Available Balance, **My accounts**, **Total Wealth Breakdown**, and **Account Detail** now all reconcile to the exact sum of the **latest true SMS balance per unique provider** (`Telebirr`, `CBE`, `Awash`, `BOA`), ignoring older balance messages, never double-counting accounts, and excluding (with an honest label) any account whose SMS does not report a balance.
+   - Added a compact breakdown line directly under Home Available Balance (e.g., `Telebirr 1.19 + CBE 30`) so you can verify the total at a glance.
+2. **Reason Categories Everywhere + Automatic Upgrade Migration**:
+   - Replaced payment-nature buckets (`Bills`, `Fees`, `Transfer`) with meaningful **Reason Categories** across Home Trending, Statistics, Activity, and Add/Edit:
+     - **Expense**: `Coffee`, `Internet`, `Transport`, `Food`, `Airtime`, `Electricity`, `Water`, `Shopping`, `Rent`, `Health`, `Education`, `Cash`, `Transfer to <Name>` / `Transfer to person`, `Other`, and `Not found`.
+     - **Income**: `Salary`, `Business`, `Gift`, `Received from <Source>` / `Received from`, `Other income`, and `Not found`.
+   - Typing a reason when adding or editing a transaction automatically maps it to its matching Reason Category (e.g., `"Coffee"` → `Coffee`) or creates a clean title-cased custom category (e.g., `"gym membership"` → `Gym Membership`).
+   - Included an idempotent startup migration that automatically re-categorizes existing imported/legacy transactions into Reason Categories with zero duplicates and zero data loss.
+3. **Compact Home Trending Transactions**:
+   - Slimmed down **Trending transactions** on Home to save vertical space: small `28dp` circular icons in compact rows displaying only the reason/category name, repeat count (`×N`), expense total in ETB, and share `%`. Tapping any row opens its Reason Category Detail breakdown.
+4. **Activity Find Tools (Categories, Search, Sort & Amount Filters)**:
+   - Added compact Payno find tools in **Activity**: horizontal scrollable **Reason Category chips** (only categories present in your history), instant **search** (by reason, category, or provider), **Sort menu** (`Newest`, `Oldest`, `Highest amount`, `Lowest amount`), and a compact **Filter** panel with `All / In / Out` toggle plus amount thresholds (`All`, `>100`, `>500`, `>1000`, and custom `> ETB` input).
+   - All filters combine seamlessly, show live result count + filtered total, include a one-tap **Clear filters** button and honest `"No transactions match"` empty state, and stay preserved when viewing a transaction detail and returning back.
 
 ---
 

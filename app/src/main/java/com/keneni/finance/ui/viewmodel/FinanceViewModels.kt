@@ -13,8 +13,16 @@ import com.keneni.finance.data.local.entity.TransactionWithCategory
 import com.keneni.finance.data.preferences.UserPreferences
 import com.keneni.finance.data.preferences.UserPreferencesRepository
 import com.keneni.finance.data.repository.FinanceRepository
+import com.keneni.finance.data.local.ReasonCategoryClassifier
+import com.keneni.finance.sms.SmsBankSender
 import com.keneni.finance.ui.components.CategorySlice
 import com.keneni.finance.ui.components.MonthlyChartPoint
+import com.keneni.finance.ui.util.AccountBalanceCalculator
+import com.keneni.finance.ui.util.ActivityDirectionFilter
+import com.keneni.finance.ui.util.ActivityFilterEngine
+import com.keneni.finance.ui.util.ActivityFilterResult
+import com.keneni.finance.ui.util.ActivityFilterState
+import com.keneni.finance.ui.util.ActivitySortOption
 import com.keneni.finance.ui.util.DailyReviewSummary
 import com.keneni.finance.ui.util.ExpenseExtremesSummary
 import com.keneni.finance.ui.util.FinanceFormatters
@@ -132,6 +140,9 @@ data class DashboardUiState(
     val selectedMonth: YearMonth = YearMonth.now(),
     val currencyCode: String = UserPreferences.DEFAULT_CURRENCY,
     val totalBalance: Double = 0.0,
+    val balanceBreakdownText: String = "",
+    val isBalanceFromSms: Boolean = false,
+    val accountsWithoutTrueBalance: List<SmsBankSender> = emptyList(),
     val incomeThisMonth: Double = 0.0,
     val expensesThisMonth: Double = 0.0,
     val recentTransactions: List<TransactionWithCategory> = emptyList(),
@@ -180,7 +191,8 @@ class DashboardViewModel(
             allCats = allCats,
             hasPromptedSmsPermissions = prefs.hasPromptedSmsPermissions,
             detectedBalances = prefs.detectedBalances,
-            smsMovements = smsMovements
+            smsMovements = smsMovements,
+            historyLatestBalances = history?.latestBalances.orEmpty()
         )
     }.stateIn(
         scope = viewModelScope,
@@ -283,15 +295,17 @@ class DashboardViewModel(
             allCats: List<CategoryEntity> = emptyList(),
             hasPromptedSmsPermissions: Boolean = false,
             detectedBalances: List<com.keneni.finance.sms.DetectedAccountBalance> = emptyList(),
-            smsMovements: List<com.keneni.finance.sms.AccountMovement> = emptyList()
+            smsMovements: List<com.keneni.finance.sms.AccountMovement> = emptyList(),
+            historyLatestBalances: List<com.keneni.finance.sms.DetectedAccountBalance> = emptyList()
         ): DashboardUiState {
             val allTxs = rawAllTxs.filter { it.transaction.isApproved }
-            val totalIncomeAll = allTxs
-                .filter { it.transaction.type == TransactionType.INCOME }
-                .sumOf { it.transaction.amount }
-            val totalExpenseAll = allTxs
-                .filter { it.transaction.type == TransactionType.EXPENSE }
-                .sumOf { it.transaction.amount }
+
+            val resolvedBalance = AccountBalanceCalculator.resolve(
+                detectedBalances = detectedBalances,
+                historyLatestBalances = historyLatestBalances,
+                approvedTransactions = allTxs,
+                smsMovements = smsMovements
+            )
 
             val monthTxs = allTxs.filter { FinanceFormatters.toYearMonth(it.transaction.dateEpochMillis) == month }
             val monthIncome = monthTxs
@@ -345,7 +359,10 @@ class DashboardViewModel(
             return DashboardUiState(
                 selectedMonth = month,
                 currencyCode = currencyCode,
-                totalBalance = totalIncomeAll - totalExpenseAll,
+                totalBalance = resolvedBalance.totalAvailableBalance,
+                balanceBreakdownText = resolvedBalance.breakdownText,
+                isBalanceFromSms = resolvedBalance.isFromTrueSmsBalances,
+                accountsWithoutTrueBalance = resolvedBalance.accountsWithoutTrueBalance,
                 incomeThisMonth = monthIncome,
                 expensesThisMonth = monthExpense,
                 recentTransactions = allTxs.take(5),
@@ -357,7 +374,7 @@ class DashboardViewModel(
                 hasAnyTransactions = allTxs.isNotEmpty(),
                 pendingSmsCount = pendingCount,
                 hasPromptedSmsPermissions = hasPromptedSmsPermissions,
-                detectedBalances = detectedBalances,
+                detectedBalances = resolvedBalance.latestPerAccount,
                 isPreferencesLoaded = true,
                 trendingExpenditure = trendingExpenditure,
                 allApprovedTransactions = allTxs
@@ -372,6 +389,9 @@ class DashboardViewModel(
 data class TransactionsUiState(
     val currencyCode: String = UserPreferences.DEFAULT_CURRENCY,
     val transactions: List<TransactionWithCategory> = emptyList(),
+    val filteredResult: ActivityFilterResult = ActivityFilterResult(),
+    val availableReasonCategories: List<String> = emptyList(),
+    val filterState: ActivityFilterState = ActivityFilterState(),
     val categories: List<CategoryEntity> = emptyList(),
     val pendingSms: List<PendingSmsEntity> = emptyList()
 )
@@ -380,15 +400,32 @@ class TransactionsViewModel(
     private val repository: FinanceRepository,
     private val preferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
+    private val filterStateFlow = MutableStateFlow(ActivityFilterState())
+
     val uiState: StateFlow<TransactionsUiState> = combine(
         preferencesRepository.userPreferences,
         repository.allTransactions,
         repository.allCategories,
-        repository.allPendingSms
-    ) { prefs, allTxs, allCats, pendingList ->
+        repository.allPendingSms,
+        filterStateFlow
+    ) { prefs, allTxs, allCats, pendingList, filters ->
+        val approved = filterApprovedChronological(allTxs)
+        val availableCats = ActivityFilterEngine.availableReasonCategories(approved)
+        // If selected category was deleted/no longer exists, clear only that chip cleanly
+        val effectiveFilters = if (filters.selectedCategory != null &&
+            availableCats.none { it.equals(filters.selectedCategory, ignoreCase = true) }
+        ) {
+            filters.copy(selectedCategory = null)
+        } else {
+            filters
+        }
+        val filteredResult = ActivityFilterEngine.apply(approved, effectiveFilters)
         TransactionsUiState(
             currencyCode = prefs.currencyCode,
-            transactions = filterApprovedChronological(allTxs),
+            transactions = approved,
+            filteredResult = filteredResult,
+            availableReasonCategories = availableCats,
+            filterState = effectiveFilters,
             categories = allCats,
             pendingSms = pendingList
         )
@@ -397,6 +434,30 @@ class TransactionsViewModel(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = TransactionsUiState()
     )
+
+    fun setSearchQuery(query: String) {
+        filterStateFlow.update { it.copy(searchQuery = query) }
+    }
+
+    fun setCategoryFilter(categoryName: String?) {
+        filterStateFlow.update { it.copy(selectedCategory = categoryName) }
+    }
+
+    fun setSortOption(option: ActivitySortOption) {
+        filterStateFlow.update { it.copy(sortOption = option) }
+    }
+
+    fun setDirectionFilter(direction: ActivityDirectionFilter) {
+        filterStateFlow.update { it.copy(direction = direction) }
+    }
+
+    fun setMinAmount(minAmount: Double?) {
+        filterStateFlow.update { it.copy(minAmount = minAmount) }
+    }
+
+    fun clearFilters() {
+        filterStateFlow.value = ActivityFilterState()
+    }
 
     fun saveTransaction(transaction: TransactionEntity) {
         viewModelScope.launch {
@@ -416,7 +477,7 @@ class TransactionsViewModel(
         }
     }
 
-    fun approvePendingSms(pendingId: Long, categoryId: Long? = null, reasonOverride: String? = null) {
+    fun approvePendingSms(pendingId: Long, categoryId: Long?, reasonOverride: String? = null) {
         viewModelScope.launch {
             repository.approvePendingSms(pendingId, categoryId, reasonOverride)
         }
@@ -620,28 +681,24 @@ class AnalyticsViewModel(
 
             val periodExpense = periodExpenses.sumOf { it.transaction.amount }
 
-            val groupedByCategory = periodExpenses.groupBy { it.transaction.categoryId }
-            val categoryCounts = groupedByCategory.mapValues { (_, list) -> list.size }
-            val expenseSlices = groupedByCategory
-                .map { (catId, list) ->
-                    val cat = list.firstNotNullOfOrNull { it.category }
-                    val sum = list.sumOf { it.transaction.amount }
-                    CategorySlice(
-                        categoryId = catId,
-                        name = cat?.name ?: "Other",
-                        iconKey = cat?.iconKey ?: "other_expense",
-                        colorHex = cat?.colorHex ?: 0xFF64748B,
-                        amount = sum,
-                        percentage = if (periodExpense > 0.0) {
-                            ((sum / periodExpense) * 100.0).toFloat()
-                        } else {
-                            0f
-                        }
-                    )
-                }
-                .sortedByDescending { it.amount }
-
+            // Primary "Spending by Category" grouping uses Reason Categories (Coffee, Internet, Transport, etc.)
             val spendingReasonSlices = StatisticsAnalyticsCalculator.computeSpendingByReason(periodExpenses)
+            val categoryCounts = mutableMapOf<Long, Int>()
+            val expenseSlices = spendingReasonSlices.mapIndexed { idx, reasonSlice ->
+                val sliceId = reasonSlice.categoryId?.takeIf { id ->
+                    // Ensure unique slice IDs when multiple distinct reasons share a legacy categoryId
+                    spendingReasonSlices.count { it.categoryId == id } == 1
+                } ?: -(idx + 1L)
+                categoryCounts[sliceId] = reasonSlice.transactionCount
+                CategorySlice(
+                    categoryId = sliceId,
+                    name = reasonSlice.label,
+                    iconKey = reasonSlice.categoryIconKey ?: "other_expense",
+                    colorHex = reasonSlice.categoryColorHex,
+                    amount = reasonSlice.amount,
+                    percentage = reasonSlice.percentage
+                )
+            }
             val incomeSourceSlices = StatisticsAnalyticsCalculator.computeIncomeSources(periodIncomes)
             val expenseExtremes = StatisticsAnalyticsCalculator.computeExpenseExtremes(periodExpenses)
             val weeklyReview = StatisticsAnalyticsCalculator.computeWeeklyReview(

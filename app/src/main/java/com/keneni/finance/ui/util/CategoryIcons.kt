@@ -5,12 +5,14 @@ import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Apartment
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CallReceived
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Checkroom
 import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Flight
+import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.LaptopMac
 import androidx.compose.material.icons.rounded.LocalCafe
 import androidx.compose.material.icons.rounded.LocalHospital
@@ -26,6 +28,9 @@ import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -37,26 +42,35 @@ data class CategoryIconOption(
 
 object CategoryIcons {
     val allOptions: List<CategoryIconOption> = listOf(
-        // Income defaults
+        // Income reason categories
         CategoryIconOption("salary", "Salary", Icons.Rounded.Payments),
         CategoryIconOption("allowance", "Allowance", Icons.Rounded.AccountBalanceWallet),
         CategoryIconOption("freelance", "Freelance", Icons.Rounded.LaptopMac),
         CategoryIconOption("business", "Business", Icons.Rounded.Storefront),
-        CategoryIconOption("gifts", "Gifts", Icons.Rounded.CardGiftcard),
-        CategoryIconOption("other_income", "Other Income", Icons.Rounded.Savings),
-        // Expense defaults
-        CategoryIconOption("food", "Food", Icons.Rounded.Restaurant),
+        CategoryIconOption("gifts", "Gift", Icons.Rounded.CardGiftcard),
+        CategoryIconOption("received", "Received from", Icons.Rounded.CallReceived),
+        CategoryIconOption("other_income", "Other income", Icons.Rounded.Savings),
+        // Expense reason categories
+        CategoryIconOption("coffee", "Coffee", Icons.Rounded.LocalCafe),
+        CategoryIconOption("internet", "Internet", Icons.Rounded.Wifi),
         CategoryIconOption("transport", "Transport", Icons.Rounded.DirectionsBus),
-        CategoryIconOption("education", "Education", Icons.Rounded.School),
-        CategoryIconOption("accommodation", "Housing", Icons.Rounded.Apartment),
+        CategoryIconOption("food", "Food", Icons.Rounded.Restaurant),
+        CategoryIconOption("airtime", "Airtime", Icons.Rounded.PhoneAndroid),
+        CategoryIconOption("electricity", "Electricity", Icons.Rounded.Bolt),
+        CategoryIconOption("water", "Water", Icons.Rounded.WaterDrop),
         CategoryIconOption("shopping", "Shopping", Icons.Rounded.ShoppingBag),
+        CategoryIconOption("rent", "Rent", Icons.Rounded.Apartment),
+        CategoryIconOption("health", "Health", Icons.Rounded.LocalHospital),
+        CategoryIconOption("education", "Education", Icons.Rounded.School),
+        CategoryIconOption("cash", "Cash", Icons.Rounded.Payments),
+        CategoryIconOption("transfer", "Transfer", Icons.Rounded.SwapHoriz),
+        CategoryIconOption("not_found", "Not found", Icons.Rounded.HelpOutline),
+        // Legacy & extra icons
+        CategoryIconOption("accommodation", "Housing", Icons.Rounded.Apartment),
         CategoryIconOption("bills", "Bills", Icons.Rounded.ReceiptLong),
         CategoryIconOption("entertainment", "Entertainment", Icons.Rounded.Movie),
-        CategoryIconOption("health", "Health", Icons.Rounded.LocalHospital),
         CategoryIconOption("utilities", "Utilities", Icons.Rounded.Bolt),
         CategoryIconOption("other_expense", "Other", Icons.Rounded.Category),
-        // Extra icons for custom categories
-        CategoryIconOption("coffee", "Coffee", Icons.Rounded.LocalCafe),
         CategoryIconOption("books", "Books", Icons.Rounded.MenuBook),
         CategoryIconOption("phone", "Airtime", Icons.Rounded.PhoneAndroid),
         CategoryIconOption("fitness", "Fitness", Icons.Rounded.FitnessCenter),

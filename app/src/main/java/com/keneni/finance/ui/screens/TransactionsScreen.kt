@@ -3,6 +3,7 @@ package com.keneni.finance.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,39 +13,53 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -63,14 +78,21 @@ import com.keneni.finance.ui.components.TransactionDetailSheet
 import com.keneni.finance.ui.components.TransactionEditorSheet
 import com.keneni.finance.ui.components.TransactionRowItem
 import com.keneni.finance.ui.preview.SamplePreviewData
-import androidx.compose.ui.graphics.Color
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
 import com.keneni.finance.ui.theme.RichPathCardElevated
+import com.keneni.finance.ui.theme.RichPathCardPrimary
+import com.keneni.finance.ui.util.ActivityDirectionFilter
+import com.keneni.finance.ui.util.ActivityFilterEngine
+import com.keneni.finance.ui.util.ActivityFilterState
+import com.keneni.finance.ui.util.ActivitySortOption
 import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.viewmodel.TransactionsUiState
 import com.keneni.finance.ui.viewmodel.TransactionsViewModel
+import java.util.Locale
+
+private val AMOUNT_PRESETS = listOf(100.0, 500.0, 1000.0)
 
 @Composable
 fun TransactionsRoute(
@@ -84,7 +106,13 @@ fun TransactionsRoute(
         onUpdatePendingReason = viewModel::updatePendingSmsReason,
         onApprovePending = viewModel::approvePendingSms,
         onApprovePendingWithEdits = viewModel::approvePendingWithEdits,
-        onRejectPending = viewModel::rejectPendingSms
+        onRejectPending = viewModel::rejectPendingSms,
+        onSearchQueryChange = viewModel::setSearchQuery,
+        onCategorySelect = viewModel::setCategoryFilter,
+        onSortSelect = viewModel::setSortOption,
+        onDirectionSelect = viewModel::setDirectionFilter,
+        onMinAmountChange = viewModel::setMinAmount,
+        onClearFilters = viewModel::clearFilters
     )
 }
 
@@ -96,7 +124,13 @@ fun TransactionsScreen(
     onUpdatePendingReason: (Long, String) -> Unit = { _, _ -> },
     onApprovePending: (Long, Long?, String?) -> Unit = { _, _, _ -> },
     onApprovePendingWithEdits: (Long, TransactionEntity) -> Unit = { _, _ -> },
-    onRejectPending: (Long) -> Unit = {}
+    onRejectPending: (Long) -> Unit = {},
+    onSearchQueryChange: (String) -> Unit = {},
+    onCategorySelect: (String?) -> Unit = {},
+    onSortSelect: (ActivitySortOption) -> Unit = {},
+    onDirectionSelect: (ActivityDirectionFilter) -> Unit = {},
+    onMinAmountChange: (Double?) -> Unit = {},
+    onClearFilters: () -> Unit = {}
 ) {
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
@@ -104,7 +138,35 @@ fun TransactionsScreen(
     var editingPendingItem by remember { mutableStateOf<Pair<PendingSmsEntity, String>?>(null) }
     var selectedDetailItem by remember { mutableStateOf<TransactionWithCategory?>(null) }
 
-    // Phase 4 Transaction Editor Sheet for editing approved transactions
+    var showSortMenu by remember { mutableStateOf(false) }
+    var showFiltersPanel by rememberSaveable { mutableStateOf(false) }
+    var customMinAmountText by rememberSaveable {
+        mutableStateOf(
+            uiState.filterState.minAmount
+                ?.takeIf { it !in AMOUNT_PRESETS }
+                ?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
+                ?: ""
+        )
+    }
+
+    // Fallback computation for preview states where filteredResult wasn't pre-populated
+    val effectiveResult = remember(uiState.transactions, uiState.filteredResult, uiState.filterState) {
+        if (uiState.filteredResult.items.isNotEmpty() || uiState.filterState.hasActiveFilterCriteria) {
+            uiState.filteredResult
+        } else {
+            ActivityFilterEngine.apply(uiState.transactions, uiState.filterState)
+        }
+    }
+    val availableCategories = remember(uiState.transactions, uiState.availableReasonCategories) {
+        if (uiState.availableReasonCategories.isNotEmpty()) {
+            uiState.availableReasonCategories
+        } else {
+            ActivityFilterEngine.availableReasonCategories(uiState.transactions)
+        }
+    }
+    val displayedItems = effectiveResult.items
+
+    // Transaction Editor Sheet for editing approved transactions
     editingTransaction?.let { existing ->
         TransactionEditorSheet(
             categories = uiState.categories,
@@ -122,7 +184,7 @@ fun TransactionsScreen(
         )
     }
 
-    // Reusable Phase 4 Transaction Editor Sheet pre-filled for editing a pending SMS before approve
+    // Transaction Editor Sheet pre-filled for editing a pending SMS before approve
     editingPendingItem?.let { (pending, draftReason) ->
         val defaultIncomeCat = uiState.categories.firstOrNull { it.type == TransactionType.INCOME }
             ?: DefaultCategories.incomeDefaults.first()
@@ -154,7 +216,7 @@ fun TransactionsScreen(
         )
     }
 
-    // Transaction Details Sheet
+    // Transaction Details Sheet (closing preserves all active Activity filters!)
     selectedDetailItem?.let { item ->
         TransactionDetailSheet(
             item = item,
@@ -189,10 +251,9 @@ fun TransactionsScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm)
         ) {
-            // Simple Header (no buttons, no search, no filters)
+            // 1. Header
             item(key = "activity_header") {
                 Column(
-                    modifier = Modifier.padding(bottom = tokens.spacing.xs),
                     verticalArrangement = Arrangement.spacedBy(tokens.spacing.xxs)
                 ) {
                     Text(
@@ -212,7 +273,7 @@ fun TransactionsScreen(
                 }
             }
 
-            // Pending Section at top (ONLY when pending SMS items exist)
+            // 2. Pending Section at top (ONLY when pending SMS items exist)
             if (uiState.pendingSms.isNotEmpty()) {
                 item(key = "activity_pending_header") {
                     Row(
@@ -280,7 +341,50 @@ fun TransactionsScreen(
                 }
             }
 
-            // Approved Transactions List
+            // 3. Compact Payno Activity Find Tools (Search + Sort + Filter Panel + Reason-Category Chips)
+            if (uiState.transactions.isNotEmpty()) {
+                item(key = "activity_find_tools") {
+                    ActivityFindToolsBar(
+                        filterState = uiState.filterState,
+                        availableCategories = availableCategories,
+                        resultCount = effectiveResult.count,
+                        resultTotal = effectiveResult.totalAmount,
+                        currencyCode = uiState.currencyCode,
+                        showSortMenu = showSortMenu,
+                        onToggleSortMenu = { showSortMenu = it },
+                        showFiltersPanel = showFiltersPanel,
+                        onToggleFiltersPanel = { showFiltersPanel = !showFiltersPanel },
+                        customMinAmountText = customMinAmountText,
+                        onCustomMinAmountTextChange = { raw ->
+                            customMinAmountText = raw
+                            val parsed = raw.trim().toDoubleOrNull()
+                            if (raw.isBlank()) {
+                                onMinAmountChange(null)
+                            } else if (parsed != null && parsed > 0.0) {
+                                onMinAmountChange(parsed)
+                            }
+                        },
+                        onSearchQueryChange = onSearchQueryChange,
+                        onCategorySelect = onCategorySelect,
+                        onSortSelect = { option ->
+                            showSortMenu = false
+                            onSortSelect(option)
+                        },
+                        onDirectionSelect = onDirectionSelect,
+                        onPresetMinAmountSelect = { preset ->
+                            customMinAmountText = ""
+                            onMinAmountChange(preset)
+                        },
+                        onClearFilters = {
+                            customMinAmountText = ""
+                            showFiltersPanel = false
+                            onClearFilters()
+                        }
+                    )
+                }
+            }
+
+            // 4. Approved Transactions List
             if (uiState.transactions.isEmpty()) {
                 item(key = "activity_empty") {
                     FinanceCard(modifier = Modifier.fillMaxWidth()) {
@@ -308,9 +412,53 @@ fun TransactionsScreen(
                         }
                     }
                 }
+            } else if (displayedItems.isEmpty()) {
+                item(key = "activity_no_match") {
+                    FinanceCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("activity_no_match_empty"),
+                        contentPadding = 20.dp
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "No transactions match",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = "Try another category, search word, or amount filter.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                            if (uiState.filterState.isFiltered) {
+                                TextButton(
+                                    onClick = {
+                                        customMinAmountText = ""
+                                        showFiltersPanel = false
+                                        onClearFilters()
+                                    },
+                                    modifier = Modifier.testTag("activity_no_match_clear_button")
+                                ) {
+                                    Text(
+                                        text = "Clear filters",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             } else {
                 itemsIndexed(
-                    items = uiState.transactions,
+                    items = displayedItems,
                     key = { _, item -> item.transaction.id }
                 ) { index, item ->
                     TransactionRowItem(
@@ -319,13 +467,449 @@ fun TransactionsScreen(
                         showSourceLabel = true,
                         onClick = { selectedDetailItem = item }
                     )
-                    if (index < uiState.transactions.lastIndex) {
+                    if (index < displayedItems.lastIndex) {
                         HorizontalDivider(
                             color = financeColors.cardBorder.copy(alpha = 0.7f)
                         )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ActivityFindToolsBar(
+    filterState: ActivityFilterState,
+    availableCategories: List<String>,
+    resultCount: Int,
+    resultTotal: Double,
+    currencyCode: String,
+    showSortMenu: Boolean,
+    onToggleSortMenu: (Boolean) -> Unit,
+    showFiltersPanel: Boolean,
+    onToggleFiltersPanel: () -> Unit,
+    customMinAmountText: String,
+    onCustomMinAmountTextChange: (String) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onCategorySelect: (String?) -> Unit,
+    onSortSelect: (ActivitySortOption) -> Unit,
+    onDirectionSelect: (ActivityDirectionFilter) -> Unit,
+    onPresetMinAmountSelect: (Double?) -> Unit,
+    onClearFilters: () -> Unit
+) {
+    val financeColors = LocalFinanceColors.current
+    val chipSurfaceBg = if (financeColors.isDark) RichPathCardPrimary else Color(0xFFFFFFFF)
+    val selectedChipBg = MaterialTheme.colorScheme.primary
+    val selectedChipFg = MaterialTheme.colorScheme.onPrimary
+    val advancedFilterCount = (if (filterState.direction != ActivityDirectionFilter.ALL) 1 else 0) +
+        (if (filterState.minAmount != null && filterState.minAmount > 0.0) 1 else 0)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("activity_find_tools"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Row 1: Compact Search Box
+        OutlinedTextField(
+            value = filterState.searchQuery,
+            onValueChange = onSearchQueryChange,
+            placeholder = {
+                Text(
+                    text = "Search reason, category, or bank...",
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = "Search",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            },
+            trailingIcon = {
+                if (filterState.searchQuery.isNotEmpty()) {
+                    IconButton(
+                        onClick = { onSearchQueryChange("") },
+                        modifier = Modifier.testTag("activity_search_clear")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Clear search",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = chipSurfaceBg,
+                unfocusedContainerColor = chipSurfaceBg,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                unfocusedBorderColor = financeColors.cardBorder
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("activity_search_input")
+        )
+
+        // Row 2: Compact Sort + Filter Toggle + Clear Filters
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Sort Menu Pill
+            Box {
+                CompactToolPill(
+                    label = filterState.sortOption.label,
+                    selected = filterState.sortOption != ActivitySortOption.NEWEST,
+                    leadingIcon = Icons.Rounded.SwapVert,
+                    onClick = { onToggleSortMenu(true) },
+                    modifier = Modifier.testTag("activity_sort_button")
+                )
+                DropdownMenu(
+                    expanded = showSortMenu,
+                    onDismissRequest = { onToggleSortMenu(false) }
+                ) {
+                    ActivitySortOption.entries.forEach { option ->
+                        val isSelected = option == filterState.sortOption
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = option.label,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                            },
+                            trailingIcon = if (isSelected) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            } else null,
+                            onClick = { onSortSelect(option) },
+                            modifier = Modifier.testTag("activity_sort_option_${option.name.lowercase(Locale.US)}")
+                        )
+                    }
+                }
+            }
+
+            // Amount & In/Out Filter Panel Toggle Pill
+            val filterLabel = when {
+                advancedFilterCount > 0 -> "Filter ($advancedFilterCount)"
+                else -> "Filter"
+            }
+            CompactToolPill(
+                label = filterLabel,
+                selected = showFiltersPanel || advancedFilterCount > 0,
+                leadingIcon = Icons.Rounded.Tune,
+                onClick = onToggleFiltersPanel,
+                modifier = Modifier.testTag("activity_filter_toggle")
+            )
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            if (filterState.isFiltered) {
+                TextButton(
+                    onClick = onClearFilters,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .heightIn(min = 36.dp)
+                        .testTag("activity_clear_filters_button")
+                ) {
+                    Text(
+                        text = "Clear filters",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+
+        // Row 3: Expandable Compact Filter Panel (In/Out/All + Amount >100 / >500 / >1000 / custom)
+        if (showFiltersPanel) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = chipSurfaceBg,
+                border = BorderStroke(1.dp, financeColors.cardBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("activity_filters_panel")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Direction: All / In / Out
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Type",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(46.dp)
+                        )
+                        ActivityDirectionFilter.entries.forEach { dir ->
+                            CompactChip(
+                                label = dir.label,
+                                selected = filterState.direction == dir,
+                                onClick = { onDirectionSelect(dir) },
+                                modifier = Modifier.testTag("activity_dir_${dir.name.lowercase(Locale.US)}")
+                            )
+                        }
+                    }
+
+                    // Amount threshold presets: All / >100 / >500 / >1000
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Amount",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(46.dp)
+                        )
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            item {
+                                CompactChip(
+                                    label = "All",
+                                    selected = filterState.minAmount == null,
+                                    onClick = { onPresetMinAmountSelect(null) },
+                                    modifier = Modifier.testTag("activity_amount_all")
+                                )
+                            }
+                            items(AMOUNT_PRESETS) { preset ->
+                                val label = ">${preset.toInt()}"
+                                CompactChip(
+                                    label = label,
+                                    selected = filterState.minAmount == preset && customMinAmountText.isBlank(),
+                                    onClick = { onPresetMinAmountSelect(preset) },
+                                    modifier = Modifier.testTag("activity_amount_${preset.toInt()}")
+                                )
+                            }
+                        }
+                    }
+
+                    // Custom greater-than ETB input
+                    OutlinedTextField(
+                        value = customMinAmountText,
+                        onValueChange = onCustomMinAmountTextChange,
+                        label = { Text("Custom greater than ($currencyCode)") },
+                        placeholder = { Text("e.g. 250") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = if (financeColors.isDark) RichPathCardElevated else Color.Transparent,
+                            unfocusedContainerColor = if (financeColors.isDark) RichPathCardElevated else Color.Transparent,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = financeColors.cardBorder
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("activity_custom_min_amount")
+                    )
+                }
+            }
+        }
+
+        // Row 4: Horizontal Scrollable Reason-Category Chips (ONLY categories actually present)
+        if (availableCategories.isNotEmpty()) {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("activity_category_chips_row"),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                item(key = "cat_all") {
+                    val isAll = filterState.selectedCategory == null
+                    Surface(
+                        onClick = { onCategorySelect(null) },
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (isAll) selectedChipBg else chipSurfaceBg,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (isAll) selectedChipBg else financeColors.cardBorder
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 34.dp)
+                            .testTag("activity_category_chip_all")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "All",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (isAll) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = if (isAll) selectedChipFg else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+                items(availableCategories, key = { "cat_$it" }) { catName ->
+                    val isSelected = filterState.selectedCategory.equals(catName, ignoreCase = true)
+                    val safeTag = catName.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "_")
+                    Surface(
+                        onClick = {
+                            onCategorySelect(if (isSelected) null else catName)
+                        },
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (isSelected) selectedChipBg else chipSurfaceBg,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (isSelected) selectedChipBg else financeColors.cardBorder
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 34.dp)
+                            .testTag("activity_category_chip_$safeTag")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = catName,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = if (isSelected) selectedChipFg else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Row 5: Filtered Result Count + Total
+        if (filterState.isFiltered) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp)
+                    .testTag("activity_filtered_summary"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "$resultCount ${if (resultCount == 1) "result" else "results"}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Total ${FinanceFormatters.formatMoney(resultTotal, currencyCode)}",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactToolPill(
+    label: String,
+    selected: Boolean,
+    leadingIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val financeColors = LocalFinanceColors.current
+    val bg = if (selected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = if (financeColors.isDark) 0.22f else 0.12f)
+    } else if (financeColors.isDark) {
+        RichPathCardPrimary
+    } else {
+        Color(0xFFFFFFFF)
+    }
+    val fg = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = bg,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary else financeColors.cardBorder
+        ),
+        modifier = modifier.heightIn(min = 38.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                ),
+                color = fg,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val financeColors = LocalFinanceColors.current
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary else financeColors.cardBorder
+        ),
+        modifier = modifier.heightIn(min = 32.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                ),
+                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
         }
     }
 }

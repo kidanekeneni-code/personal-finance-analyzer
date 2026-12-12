@@ -26,6 +26,7 @@ class FinanceApplication : Application() {
         container = AppContainer(this)
         appScope.launch {
             container.financeRepository.ensureDefaultCategories()
+            container.financeRepository.migrateLegacyCategoriesToReasonCategories()
         }
     }
 }

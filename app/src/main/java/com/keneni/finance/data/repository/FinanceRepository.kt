@@ -6,6 +6,8 @@ import com.keneni.finance.data.backup.BackupSettingsSnapshot
 import com.keneni.finance.data.backup.ValidatedBackupData
 import com.keneni.finance.data.local.DefaultCategories
 import com.keneni.finance.data.local.FinanceDatabase
+import com.keneni.finance.data.local.ReasonCategoryClassifier
+import com.keneni.finance.data.local.ReasonCategoryResult
 import com.keneni.finance.data.local.entity.BudgetEntity
 import com.keneni.finance.data.local.entity.CategoryEntity
 import com.keneni.finance.data.local.entity.HandledSmsKeyEntity
@@ -84,13 +86,102 @@ class FinanceRepository(
         }
     }
 
-    // Transactions
+    /**
+     * Finds an existing category matching [result.name] + [result.type] (case-insensitive)
+     * or inserts a new reason category so custom and dynamic person/source categories persist cleanly.
+     */
+    private suspend fun findOrCreateReasonCategoryInTx(
+        result: ReasonCategoryResult,
+        cache: MutableList<CategoryEntity>
+    ): CategoryEntity {
+        val existing = cache.firstOrNull {
+            it.type == result.type && it.name.equals(result.name, ignoreCase = true)
+        }
+        if (existing != null) return existing
+
+        val newEntity = CategoryEntity(
+            name = result.name,
+            type = result.type,
+            iconKey = result.iconKey,
+            colorHex = result.colorHex,
+            isDefault = !result.isCustom
+        )
+        val insertedId = categoryDao.insertCategory(newEntity)
+        val created = newEntity.copy(id = insertedId)
+        cache.add(created)
+        return created
+    }
+
+    /**
+     * Idempotent upgrade migration (v1.0.8):
+     * Ensures all built-in reason categories exist and re-categorizes existing imported SMS
+     * and legacy payment-nature ("Bills", etc.) transactions from their stored reason text.
+     * Preserves all amounts/dates/notes with zero data loss and zero duplicates.
+     */
+    suspend fun migrateLegacyCategoriesToReasonCategories(): Int = withContext(Dispatchers.IO) {
+        ensureDefaultCategories()
+        database.withTransaction {
+            val categories = categoryDao.getAllCategoriesSnapshot().toMutableList()
+            val catById = categories.associateBy { it.id }
+            val allTxs = transactionDao.getAllTransactionsForBackupSnapshot()
+            val withCategories = allTxs.map { tx ->
+                TransactionWithCategory(transaction = tx, category = catById[tx.categoryId])
+            }
+            val plannedUpdates = ReasonCategoryClassifier.planMigrationUpdates(withCategories)
+            for ((tx, resolved) in plannedUpdates) {
+                val targetCat = findOrCreateReasonCategoryInTx(resolved, categories)
+                if (tx.categoryId != targetCat.id || tx.title != targetCat.name) {
+                    transactionDao.updateTransaction(
+                        tx.copy(
+                            categoryId = targetCat.id,
+                            title = targetCat.name
+                        )
+                    )
+                }
+            }
+            plannedUpdates.size
+        }
+    }
+
+    // Transactions — automatically classifies user-typed reasons into matching or custom reason categories
     suspend fun saveTransaction(transaction: TransactionEntity): Long = withContext(Dispatchers.IO) {
-        if (transaction.id == 0L) {
-            transactionDao.insertTransaction(transaction)
-        } else {
-            transactionDao.updateTransaction(transaction)
-            transaction.id
+        ensureDefaultCategories()
+        database.withTransaction {
+            val categories = categoryDao.getAllCategoriesSnapshot().toMutableList()
+            val cleanNote = ReasonCategoryClassifier.sanitizeReasonInput(transaction.note)
+            val resolvedTx = if (cleanNote.isNotEmpty()) {
+                val fallbackCatName = categories.firstOrNull { it.id == transaction.categoryId }?.name
+                    ?: transaction.title
+                val classified = ReasonCategoryClassifier.classify(
+                    reason = cleanNote,
+                    type = transaction.type,
+                    fallbackCategoryName = fallbackCatName,
+                    source = transaction.source
+                )
+                val targetCat = findOrCreateReasonCategoryInTx(classified, categories)
+                transaction.copy(
+                    categoryId = targetCat.id,
+                    title = targetCat.name
+                )
+            } else {
+                val chosenCat = categories.firstOrNull { it.id == transaction.categoryId }
+                if (chosenCat != null && ReasonCategoryClassifier.isLegacyPaymentNatureCategory(chosenCat.name)) {
+                    val notFound = findOrCreateReasonCategoryInTx(
+                        ReasonCategoryClassifier.defaultMeta(ReasonCategoryClassifier.CATEGORY_NOT_FOUND, transaction.type),
+                        categories
+                    )
+                    transaction.copy(categoryId = notFound.id, title = notFound.name)
+                } else {
+                    transaction
+                }
+            }
+
+            if (resolvedTx.id == 0L) {
+                transactionDao.insertTransaction(resolvedTx)
+            } else {
+                transactionDao.updateTransaction(resolvedTx)
+                resolvedTx.id
+            }
         }
     }
 
@@ -119,7 +210,7 @@ class FinanceRepository(
         ensureDefaultCategories()
 
         database.withTransaction {
-            val categories = categoryDao.getAllCategoriesSnapshot()
+            val categories = categoryDao.getAllCategoriesSnapshot().toMutableList()
             val existingSmsTxs = transactionDao
                 .getAllTransactionsForBackupSnapshot()
                 .filter { it.source == TransactionSource.SMS }
@@ -167,20 +258,18 @@ class FinanceRepository(
                 }
 
                 val categorized = SmsCategorizer.categorize(movement)
-                val chosenCategory = categories.firstOrNull {
-                    it.type == categorized.type && it.name.equals(categorized.categoryName, ignoreCase = true)
-                } ?: categories.firstOrNull {
-                    it.type == categorized.type && (
-                        it.name.equals("Other", ignoreCase = true) ||
-                            it.name.equals("Other income", ignoreCase = true)
-                        )
-                } ?: categories.firstOrNull {
-                    it.type == categorized.type
-                } ?: if (categorized.type == TransactionType.INCOME) {
-                    DefaultCategories.incomeDefaults.first()
-                } else {
-                    DefaultCategories.expenseDefaults.first()
-                }
+                val chosenCategory = findOrCreateReasonCategoryInTx(
+                    result = ReasonCategoryResult(
+                        name = categorized.categoryName,
+                        type = categorized.type,
+                        iconKey = categorized.iconKey,
+                        colorHex = categorized.colorHex,
+                        isCustom = DefaultCategories.allDefaults.none {
+                            it.type == categorized.type && it.name.equals(categorized.categoryName, ignoreCase = true)
+                        }
+                    ),
+                    cache = categories
+                )
 
                 val txEntity = TransactionEntity(
                     title = chosenCategory.name,

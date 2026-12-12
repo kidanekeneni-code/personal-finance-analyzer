@@ -1,5 +1,6 @@
 package com.keneni.finance.ui.util
 
+import com.keneni.finance.data.local.ReasonCategoryClassifier
 import com.keneni.finance.data.local.entity.TransactionSource
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
@@ -90,21 +91,17 @@ object TrendingExpenditureAggregator {
 
         val txRecords = approvedExpenses.map { item ->
             val tx = item.transaction
-            val cleanReason = sanitizeReason(tx.note)
-            val fallbackCategory = item.category?.name?.trim()?.takeIf { it.isNotEmpty() }
-                ?: tx.title.trim().takeIf { it.isNotEmpty() }
-                ?: "Other"
-            val label = cleanReason ?: fallbackCategory
+            val resolved = ReasonCategoryClassifier.resolveForTransaction(item)
             ExpenditureRecord(
-                label = label,
-                groupKey = normalizeKey(label),
+                label = resolved.name,
+                groupKey = normalizeKey(resolved.name),
                 amount = tx.amount,
                 dateEpochMillis = tx.dateEpochMillis,
                 categoryId = item.category?.id ?: tx.categoryId.takeIf { it > 0L },
-                categoryIconKey = item.category?.iconKey,
-                categoryColorHex = item.category?.colorHex,
+                categoryIconKey = resolved.iconKey,
+                categoryColorHex = resolved.colorHex,
                 providerSender = inferProviderSender(tx.paymentMethod, tx.source),
-                isFromReason = cleanReason != null
+                isFromReason = true
             )
         }
 
@@ -117,18 +114,22 @@ object TrendingExpenditureAggregator {
                 }
             }
             .map { movement ->
-                val cleanReason = sanitizeReason(movement.reason)
-                val label = cleanReason ?: movement.sender.accountDisplayName()
+                val resolved = ReasonCategoryClassifier.classify(
+                    reason = movement.reason,
+                    type = TransactionType.EXPENSE,
+                    fallbackCategoryName = null,
+                    source = TransactionSource.SMS
+                )
                 ExpenditureRecord(
-                    label = label,
-                    groupKey = normalizeKey(label),
+                    label = resolved.name,
+                    groupKey = normalizeKey(resolved.name),
                     amount = movement.amount,
                     dateEpochMillis = movement.dateEpochMillis,
                     categoryId = null,
-                    categoryIconKey = null,
-                    categoryColorHex = null,
+                    categoryIconKey = resolved.iconKey,
+                    categoryColorHex = resolved.colorHex,
                     providerSender = movement.sender,
-                    isFromReason = cleanReason != null
+                    isFromReason = true
                 )
             }
 
@@ -196,10 +197,10 @@ object TrendingExpenditureAggregator {
                     trendDirection = trend,
                     previousMonthAmount = prevAmount,
                     categoryId = dominantCategoryRecord?.categoryId,
-                    categoryIconKey = dominantCategoryRecord?.categoryIconKey,
-                    categoryColorHex = dominantCategoryRecord?.categoryColorHex,
+                    categoryIconKey = representative.categoryIconKey ?: dominantCategoryRecord?.categoryIconKey,
+                    categoryColorHex = representative.categoryColorHex ?: dominantCategoryRecord?.categoryColorHex,
                     providerSender = dominantProvider,
-                    isFromReason = group.any { it.isFromReason }
+                    isFromReason = true
                 )
             }
             .sortedWith(

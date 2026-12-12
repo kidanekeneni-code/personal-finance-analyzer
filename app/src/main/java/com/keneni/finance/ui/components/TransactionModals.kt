@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.keneni.finance.data.local.DefaultCategories
+import com.keneni.finance.data.local.ReasonCategoryClassifier
 import com.keneni.finance.data.local.entity.CategoryEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionSource
@@ -349,18 +350,41 @@ fun TransactionEditorSheet(
                 }
             }
 
-            // 5. Optional Reason / Note Field
+            // 5. Optional Reason / Note Field (typing a reason auto-categorizes or creates a custom reason category)
             val isSmsTransaction = existingTransaction?.source == TransactionSource.SMS
+            val autoCategoryPreview = remember(noteText, selectedType) {
+                val trimmed = noteText.trim()
+                if (trimmed.isNotBlank()) {
+                    ReasonCategoryClassifier.classify(trimmed, selectedType).name
+                } else {
+                    null
+                }
+            }
             OutlinedTextField(
                 value = noteText,
                 onValueChange = { noteText = it },
                 label = {
-                    Text(if (isSmsTransaction) "Reason" else "Note / Reason (optional)")
+                    Text(if (isSmsTransaction) "Reason" else "Reason / Note (optional)")
                 },
                 placeholder = {
                     Text(
-                        if (isSmsTransaction) "Type the reason (optional)"
-                        else "Add a short note or reason..."
+                        if (isSmsTransaction) "e.g. Coffee, Internet, Gym membership..."
+                        else "e.g. Coffee, Internet, Gym membership..."
+                    )
+                },
+                supportingText = {
+                    Text(
+                        text = if (autoCategoryPreview != null) {
+                            "Category on save: $autoCategoryPreview"
+                        } else {
+                            "Typing a reason assigns or creates its category automatically"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (autoCategoryPreview != null) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
                     )
                 },
                 minLines = 2,
@@ -492,8 +516,10 @@ fun TransactionDetailSheet(
     onDelete: ((Long) -> Unit)? = null
 ) {
     val financeColors = LocalFinanceColors.current
+    val resolvedCategory = remember(item) {
+        ReasonCategoryClassifier.resolveForTransaction(item)
+    }
     val tx = item.transaction
-    val cat = item.category
     val isIncome = tx.type == TransactionType.INCOME
     val isSms = tx.source == TransactionSource.SMS
     val amountColor = if (isIncome) financeColors.income else financeColors.expense
@@ -579,15 +605,15 @@ fun TransactionDetailSheet(
                     )
                 } else {
                     CategoryIconBadge(
-                        iconKey = cat?.iconKey,
-                        colorHex = cat?.colorHex ?: 0xFF64748B,
+                        iconKey = resolvedCategory.iconKey,
+                        colorHex = resolvedCategory.colorHex,
                         size = 52.dp,
                         iconSize = 26.dp
                     )
                 }
                 Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    val headlineReason = tx.note.ifBlank { cat?.name ?: tx.title }
+                    val headlineReason = tx.note.ifBlank { resolvedCategory.name }
                     Text(
                         text = headlineReason,
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
@@ -595,7 +621,7 @@ fun TransactionDetailSheet(
                         maxLines = 2
                     )
                     Text(
-                        text = "${cat?.name ?: tx.title} • ${if (isIncome) "Income" else "Expense"}",
+                        text = "${resolvedCategory.name} • ${if (isIncome) "Income" else "Expense"}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -638,7 +664,7 @@ fun TransactionDetailSheet(
                 DetailRow(
                     icon = Icons.Rounded.Tag,
                     label = "Category",
-                    value = cat?.name ?: tx.title
+                    value = resolvedCategory.name
                 )
                 HorizontalDivider(color = financeColors.cardBorder)
                 DetailRow(

@@ -1,5 +1,6 @@
 package com.keneni.finance.ui.util
 
+import com.keneni.finance.data.local.ReasonCategoryClassifier
 import com.keneni.finance.data.local.entity.TransactionSource
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
@@ -174,7 +175,8 @@ object StatisticsAnalyticsCalculator {
                         .thenByDescending { it.transaction.createdAt }
                 )
                 val rep = group.maxByOrNull { it.transaction.amount } ?: sortedGroup.first()
-                val label = spendingReasonLabel(rep)
+                val resolved = ReasonCategoryClassifier.resolveForTransaction(rep)
+                val label = resolved.name
                 val dominantProvider = group
                     .mapNotNull { inferSender(it.transaction.paymentMethod, it.transaction.source) }
                     .groupingBy { it }
@@ -187,8 +189,8 @@ object StatisticsAnalyticsCalculator {
                     percentage = ((sum / total) * 100.0).toFloat(),
                     transactionCount = group.size,
                     categoryId = rep.category?.id ?: rep.transaction.categoryId.takeIf { it > 0L },
-                    categoryIconKey = rep.category?.iconKey,
-                    categoryColorHex = rep.category?.colorHex ?: 0xFF64748B,
+                    categoryIconKey = resolved.iconKey,
+                    categoryColorHex = resolved.colorHex,
                     providerSender = dominantProvider,
                     transactions = sortedGroup
                 )
@@ -602,31 +604,11 @@ object StatisticsAnalyticsCalculator {
         .maxByOrNull { it.transaction.dateEpochMillis }
         ?.let { FinanceFormatters.toYearMonth(it.transaction.dateEpochMillis) }
 
-    fun spendingReasonLabel(item: TransactionWithCategory): String {
-        val note = item.transaction.note.trim()
-        if (note.isNotEmpty() && !note.equals("not found", ignoreCase = true)) {
-            return note
-        }
-        return item.category?.name?.takeIf { it.isNotBlank() }
-            ?: item.transaction.title.takeIf { it.isNotBlank() }
-            ?: "Other"
-    }
+    fun spendingReasonLabel(item: TransactionWithCategory): String =
+        ReasonCategoryClassifier.resolveForTransaction(item).name
 
-    fun incomeSourceLabel(item: TransactionWithCategory): String {
-        val note = item.transaction.note.trim()
-        if (note.isNotEmpty() && !note.equals("not found", ignoreCase = true)) {
-            return note
-        }
-        val catName = item.category?.name?.trim().orEmpty()
-        if (catName.isNotEmpty() && !catName.equals("Other income", ignoreCase = true)) {
-            return catName
-        }
-        val provider = inferSender(item.transaction.paymentMethod, item.transaction.source)
-        if (provider != null) {
-            return provider.accountDisplayName()
-        }
-        return catName.ifBlank { item.transaction.paymentMethod.ifBlank { "Other income" } }
-    }
+    fun incomeSourceLabel(item: TransactionWithCategory): String =
+        ReasonCategoryClassifier.resolveForTransaction(item).name
 
     fun inferSender(paymentMethod: String, source: TransactionSource): SmsBankSender? {
         if (source != TransactionSource.SMS && paymentMethod.equals("Cash", ignoreCase = true)) {

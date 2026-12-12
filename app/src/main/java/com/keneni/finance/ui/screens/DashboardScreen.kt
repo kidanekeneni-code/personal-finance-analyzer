@@ -486,6 +486,7 @@ fun DashboardScreen(
                             )
 
                             Row(
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -494,16 +495,25 @@ fun DashboardScreen(
                                     color = if (isDarkTheme) Color(0xFF26262A) else Color(0xFF10B981).copy(alpha = 0.16f)
                                 ) {
                                     Text(
-                                        text = if (uiState.hasAnyTransactions) "This month" else "Ready",
+                                        text = when {
+                                            uiState.isBalanceFromSms -> "From SMS"
+                                            uiState.hasAnyTransactions -> "Manual"
+                                            else -> "Ready"
+                                        },
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                         color = if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF10B981),
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                     )
                                 }
                                 Text(
-                                    text = "Updated from messages",
+                                    text = uiState.balanceBreakdownText.ifBlank { "Latest bank balances" },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .testTag("hero_balance_breakdown")
                                 )
                             }
 
@@ -696,6 +706,16 @@ fun DashboardScreen(
                                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                                         }
                                     }
+                                    if (uiState.accountsWithoutTrueBalance.isNotEmpty()) {
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                                        val missingNames = uiState.accountsWithoutTrueBalance.joinToString(", ") { it.accountDisplayName() }
+                                        Text(
+                                            text = "$missingNames: balance not in SMS (excluded from total)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.testTag("accounts_missing_balance_note")
+                                        )
+                                    }
                                 }
                             }
 
@@ -774,14 +794,13 @@ private fun TrendingTransactionsSection(
     isDarkTheme: Boolean,
     onSelectItem: (TrendingExpenditureItem) -> Unit
 ) {
+    val financeColors = LocalFinanceColors.current
     val cardBg = if (isDarkTheme) Color(0xFF1B1B1E) else Color(0xFFFFFFFF)
     val cardBorder = if (isDarkTheme) Color(0xFF2C2C30) else Color(0xFFE2E8F0)
     val highlightBg = if (isDarkTheme) Color(0xFF202024) else Color(0xFFF4F7FA)
-    val navyBarColor = if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF1B2A4A)
-    val barTrackColor = if (isDarkTheme) Color(0xFF2E2E32) else Color(0xFFE6ECF2)
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.testTag("trending_transactions_section")
     ) {
         Row(
@@ -797,7 +816,7 @@ private fun TrendingTransactionsSection(
             if (!summary.isEmpty) {
                 Text(
                     text = "This month",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -805,23 +824,23 @@ private fun TrendingTransactionsSection(
 
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
+            shape = RoundedCornerShape(22.dp),
             color = cardBg,
             tonalElevation = 0.dp,
-            shadowElevation = 4.dp,
+            shadowElevation = 3.dp,
             border = BorderStroke(width = 1.dp, color = cardBorder)
         ) {
             if (summary.isEmpty) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(20.dp)
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
                         .testTag("trending_empty_state"),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
-                        modifier = Modifier.size(40.dp),
+                        modifier = Modifier.size(28.dp),
                         shape = CircleShape,
                         color = highlightBg
                     ) {
@@ -829,13 +848,13 @@ private fun TrendingTransactionsSection(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.TrendingUp,
                                 contentDescription = null,
-                                tint = navyBarColor,
-                                modifier = Modifier.size(20.dp)
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
                             )
                         }
                     }
                     Text(
-                        text = "No spending yet this month. Your trending reasons will show here.",
+                        text = "No spending yet this month.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f)
@@ -845,158 +864,79 @@ private fun TrendingTransactionsSection(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
-                    // 1. Highlighted Greatest Expenditure Row
-                    summary.greatestItem?.let { greatest ->
-                        Surface(
+                    summary.topItems.forEachIndexed { index, item ->
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .clickable { onSelectItem(greatest) }
-                                .testTag("trending_greatest_row"),
-                            shape = RoundedCornerShape(18.dp),
-                            color = highlightBg
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onSelectItem(item) }
+                                .padding(vertical = 6.dp, horizontal = 2.dp)
+                                .testTag("trending_item_row_$index"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            TrendingItemIconCircle(
+                                item = item,
+                                isDarkTheme = isDarkTheme,
+                                size = 28.dp
+                            )
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                modifier = Modifier.weight(1f),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                TrendingItemIconCircle(
-                                    item = greatest,
-                                    isDarkTheme = isDarkTheme,
-                                    size = 42.dp
+                                Text(
+                                    text = item.label,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = highlightBg
                                 ) {
                                     Text(
-                                        text = "Greatest expenditure",
+                                        text = "×${item.transactionCount}",
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.SemiBold
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 11.sp
                                         ),
-                                        color = navyBarColor
-                                    )
-                                    val greatestCountSuffix = if (greatest.transactionCount > 1) " ×${greatest.transactionCount}" else ""
-                                    Text(
-                                        text = "${greatest.label}$greatestCountSuffix",
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${FinanceFormatters.formatMoney(greatest.amount, currencyCode)} · ${greatest.sharePercent}% of spending",
-                                        style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                     )
                                 }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    TrendDirectionArrow(direction = greatest.trendDirection)
-                                    Icon(
-                                        imageVector = Icons.Rounded.ChevronRight,
-                                        contentDescription = "View spending details",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                            }
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(0.dp)
+                            ) {
+                                Text(
+                                    text = FinanceFormatters.formatMoney(item.amount, currencyCode),
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = financeColors.expense,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = "${item.sharePercent}%",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
                             }
                         }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                    // 2. Top 3 Trending Reasons / Categories Ranked Greatest First
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        summary.topItems.forEachIndexed { index, item ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { onSelectItem(item) }
-                                    .padding(vertical = 4.dp)
-                                    .testTag("trending_item_row_$index"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                TrendingItemIconCircle(
-                                    item = item,
-                                    isDarkTheme = isDarkTheme,
-                                    size = 38.dp
-                                )
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    val itemCountSuffix = if (item.transactionCount > 1) " ×${item.transactionCount}" else ""
-                                    Text(
-                                        text = "${item.label}$itemCountSuffix",
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.SemiBold
-                                        ),
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(6.dp)
-                                            .clip(RoundedCornerShape(3.dp))
-                                            .background(barTrackColor)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth(item.shareFraction.coerceIn(0.06f, 1f))
-                                                .height(6.dp)
-                                                .clip(RoundedCornerShape(3.dp))
-                                                .background(navyBarColor)
-                                        )
-                                    }
-                                }
-                                Column(
-                                    horizontalAlignment = Alignment.End,
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Text(
-                                        text = FinanceFormatters.formatMoney(item.amount, currencyCode),
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        color = MaterialTheme.colorScheme.onBackground
-                                    )
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Text(
-                                            text = "${item.sharePercent}%",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        TrendDirectionArrow(direction = item.trendDirection)
-                                    }
-                                }
-                            }
-                            if (index < summary.topItems.lastIndex) {
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
-                                )
-                            }
+                        if (index < summary.topItems.lastIndex) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                            )
                         }
                     }
                 }
@@ -1018,8 +958,11 @@ private fun TrendingItemIconCircle(
             showInitialBadge = false
         )
     } else {
-        val circleBg = if (isDarkTheme) Color(0xFF26262A) else Color(0xFFEEF3F8)
-        val iconTint = if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF1B2A4A)
+        val accent = item.categoryColorHex?.let { Color(it) }
+        val circleBg = accent?.copy(alpha = if (isDarkTheme) 0.22f else 0.14f)
+            ?: if (isDarkTheme) Color(0xFF26262A) else Color(0xFFEEF3F8)
+        val iconTint = accent
+            ?: if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF1B2A4A)
         Surface(
             modifier = Modifier.size(size),
             shape = CircleShape,
@@ -1030,30 +973,10 @@ private fun TrendingItemIconCircle(
                     imageVector = CategoryIcons.iconFor(item.categoryIconKey),
                     contentDescription = item.label,
                     tint = iconTint,
-                    modifier = Modifier.size(size * 0.5f)
+                    modifier = Modifier.size(size * 0.54f)
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun TrendDirectionArrow(direction: TrendDirection) {
-    val financeColors = LocalFinanceColors.current
-    when (direction) {
-        TrendDirection.UP -> Icon(
-            imageVector = Icons.Rounded.ArrowUpward,
-            contentDescription = "Higher than last month",
-            tint = financeColors.expense,
-            modifier = Modifier.size(14.dp)
-        )
-        TrendDirection.DOWN -> Icon(
-            imageVector = Icons.Rounded.ArrowDownward,
-            contentDescription = "Lower than last month",
-            tint = financeColors.income,
-            modifier = Modifier.size(14.dp)
-        )
-        TrendDirection.NONE -> Unit
     }
 }
 

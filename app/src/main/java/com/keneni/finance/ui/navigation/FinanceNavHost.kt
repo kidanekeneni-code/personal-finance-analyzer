@@ -411,6 +411,7 @@ private fun FinanceContentArea(
                     monthlyExpense = uiState.expensesThisMonth,
                     currencyCode = uiState.currencyCode,
                     detectedBalances = uiState.detectedBalances,
+                    balanceBreakdownText = uiState.balanceBreakdownText,
                     allTransactions = uiState.allApprovedTransactions,
                     categories = uiState.categories,
                     allSmsMovements = allSmsMovements,

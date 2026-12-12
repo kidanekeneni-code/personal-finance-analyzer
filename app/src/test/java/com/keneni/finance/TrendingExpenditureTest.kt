@@ -93,7 +93,7 @@ class TrendingExpenditureTest {
         assertEquals(2, summary.topItems.size)
 
         val greatest = summary.greatestItem!!
-        assertEquals("Ride to office", greatest.label)
+        assertEquals("Transport", greatest.label)
         assertEquals(1200.0, greatest.amount, 0.001)
         assertEquals(60, greatest.sharePercent)
         assertEquals(2, greatest.transactionCount)
@@ -103,7 +103,7 @@ class TrendingExpenditureTest {
         assertEquals("Food", second.label)
         assertEquals(800.0, second.amount, 0.001)
         assertEquals(40, second.sharePercent)
-        assertFalse(second.isFromReason)
+        assertTrue(second.isFromReason)
     }
 
     @Test
@@ -124,7 +124,7 @@ class TrendingExpenditureTest {
         assertEquals(6300.0, summary.totalExpenditure, 0.001)
         assertEquals(3, summary.topItems.size)
         assertEquals("Transport", summary.greatestItem?.label)
-        assertEquals(listOf("Transport", "Groceries", "Ethio Telecom"), summary.topItems.map { it.label })
+        assertEquals(listOf("Transport", "Groceries", "Airtime"), summary.topItems.map { it.label })
         assertEquals(38, summary.topItems[0].sharePercent) // 2400 / 6300 = 38.09%
         assertEquals(30, summary.topItems[1].sharePercent) // 1900 / 6300 = 30.15%
         assertEquals(24, summary.topItems[2].sharePercent) // 1500 / 6300 = 23.80%
@@ -181,7 +181,7 @@ class TrendingExpenditureTest {
         assertEquals(TrendDirection.DOWN, groceries.trendDirection)
 
         val waterBill = summary.topItems[2]
-        assertEquals("Water bill", waterBill.label)
+        assertEquals("Water", waterBill.label)
         assertEquals(TrendDirection.NONE, waterBill.trendDirection)
     }
 

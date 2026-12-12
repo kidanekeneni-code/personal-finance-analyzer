@@ -63,7 +63,6 @@ import com.keneni.finance.ui.components.FinanceCard
 import com.keneni.finance.ui.components.IncomeSourceTransactionsSheet
 import com.keneni.finance.ui.components.IncomeSourcesCard
 import com.keneni.finance.ui.components.MonthlyCashflowBarChart
-import com.keneni.finance.ui.components.SpendingReasonsSubSection
 import com.keneni.finance.ui.components.TransactionDetailSheet
 import com.keneni.finance.ui.components.TransactionEditorSheet
 import com.keneni.finance.ui.components.TransactionRowItem
@@ -430,14 +429,18 @@ fun AnalyticsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.Center
                     ) {
+                        val highlightedSliceId = selectedReasonLabel?.let { lbl ->
+                            uiState.expenseCategorySlices.firstOrNull { it.name.equals(lbl, ignoreCase = true) }?.categoryId
+                        } ?: selectedCategoryId
                         CategoryDonutChart(
                             slices = uiState.expenseCategorySlices,
                             totalAmount = uiState.periodExpense,
                             currencyCode = uiState.currencyCode,
                             centerLabel = "Expenses",
-                            selectedCategoryId = selectedCategoryId,
+                            selectedCategoryId = highlightedSliceId,
                             onSliceClick = { slice ->
-                                selectedCategoryId = slice.categoryId
+                                selectedCategoryId = null
+                                selectedReasonLabel = slice.name
                             }
                         )
                     }
@@ -452,7 +455,7 @@ fun AnalyticsScreen(
                         )
                     } else {
                         Text(
-                            text = "Tap a category or reason to see details & transactions",
+                            text = "Tap a category to see details & transactions",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -463,15 +466,13 @@ fun AnalyticsScreen(
                                     slice = slice,
                                     transactionCount = uiState.categoryTransactionCounts[slice.categoryId] ?: 0,
                                     currencyCode = uiState.currencyCode,
-                                    onClick = { selectedCategoryId = slice.categoryId }
+                                    onClick = {
+                                        selectedCategoryId = null
+                                        selectedReasonLabel = slice.name
+                                    }
                                 )
                             }
                         }
-                        SpendingReasonsSubSection(
-                            reasons = uiState.spendingReasonSlices,
-                            currencyCode = uiState.currencyCode,
-                            onReasonClick = { reason -> selectedReasonLabel = reason.label }
-                        )
                     }
                 }
             }

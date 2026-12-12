@@ -71,6 +71,7 @@ fun TotalDetailScreen(
     monthlyExpense: Double,
     currencyCode: String,
     detectedBalances: List<DetectedAccountBalance>,
+    balanceBreakdownText: String = "",
     allTransactions: List<TransactionWithCategory> = emptyList(),
     categories: List<CategoryEntity> = emptyList(),
     allSmsMovements: List<AccountMovement> = emptyList(),
@@ -218,9 +219,16 @@ fun TotalDetailScreen(
                         )
                         HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.5f))
                         Text(
-                            text = "Combined summary across manual entries and ${detectedBalances.size} SMS accounts.",
+                            text = balanceBreakdownText.ifBlank {
+                                if (detectedBalances.isNotEmpty()) {
+                                    "Latest true balances across ${detectedBalances.size} SMS accounts."
+                                } else {
+                                    "Net balance from manual entries."
+                                }
+                            },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("total_detail_balance_breakdown")
                         )
                     }
                 }

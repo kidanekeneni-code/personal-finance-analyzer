@@ -45,8 +45,24 @@ import com.keneni.finance.sms.ParsedSmsIncome
 class FinanceUnitTest {
     @Test
     fun builtInCategoriesMatchPhaseFourSpecification() {
-        val expectedIncome = listOf("Salary", "Business", "Gift", "Other income")
-        val expectedExpense = listOf("Food", "Transport", "Shopping", "Bills", "Other")
+        val expectedIncome = listOf("Salary", "Business", "Gift", "Received from", "Other income", "Not found")
+        val expectedExpense = listOf(
+            "Coffee",
+            "Internet",
+            "Transport",
+            "Food",
+            "Airtime",
+            "Electricity",
+            "Water",
+            "Shopping",
+            "Rent",
+            "Health",
+            "Education",
+            "Cash",
+            "Transfer to person",
+            "Other",
+            "Not found"
+        )
         assertEquals(expectedIncome, DefaultCategories.incomeDefaults.map { it.name })
         assertEquals(expectedExpense, DefaultCategories.expenseDefaults.map { it.name })
 
@@ -158,9 +174,9 @@ class FinanceUnitTest {
     @Test
     fun statisticsComputesPeriodFilteringAndExcludesPendingSmsAndIncomeFromDonut() {
         val refMonth = YearMonth.of(2026, 12)
-        val foodCat = DefaultCategories.expenseDefaults[0].copy(id = 1L)
-        val transportCat = DefaultCategories.expenseDefaults[1].copy(id = 2L)
-        val salaryCat = DefaultCategories.incomeDefaults[0].copy(id = 3L)
+        val foodCat = DefaultCategories.expenseDefaults.first { it.name == "Food" }.copy(id = 1L)
+        val transportCat = DefaultCategories.expenseDefaults.first { it.name == "Transport" }.copy(id = 2L)
+        val salaryCat = DefaultCategories.incomeDefaults.first { it.name == "Salary" }.copy(id = 3L)
 
         fun tx(
             id: Long,
@@ -240,7 +256,7 @@ class FinanceUnitTest {
         assertEquals(listOf("Month", "3 months", "Year"), StatisticsPeriod.entries.map { it.label })
 
         val refMonth = YearMonth.of(2026, 12)
-        val foodCat = DefaultCategories.expenseDefaults[0].copy(id = 1L)
+        val foodCat = DefaultCategories.expenseDefaults.first { it.name == "Food" }.copy(id = 1L)
         val pendingOnly = listOf(
             TransactionWithCategory(
                 transaction = TransactionEntity(
@@ -360,8 +376,8 @@ class FinanceUnitTest {
 
     @Test
     fun csvExportIncludesExactHeaderExcludesPendingSmsAndEscapesValues() {
-        val foodCat = DefaultCategories.expenseDefaults[0].copy(id = 1L)
-        val salaryCat = DefaultCategories.incomeDefaults[0].copy(id = 2L)
+        val foodCat = DefaultCategories.expenseDefaults.first { it.name == "Food" }.copy(id = 1L)
+        val salaryCat = DefaultCategories.incomeDefaults.first { it.name == "Salary" }.copy(id = 2L)
         val dateMillis = LocalDate.of(2026, 12, 10)
             .atTime(12, 0)
             .toInstant(ZoneOffset.UTC)
@@ -1256,7 +1272,7 @@ class FinanceUnitTest {
         val nowMonth = YearMonth.now()
         val categories = DefaultCategories.allDefaults.mapIndexed { idx, cat -> cat.copy(id = idx + 1L) }
         val foodCat = categories.first { it.name == "Food" }
-        val billsCat = categories.first { it.name == "Bills" }
+        val internetCat = categories.first { it.name == "Internet" }
         val salaryCat = categories.first { it.name == "Salary" }
 
         val epochNow = nowMonth.atDay(10).atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
@@ -1274,20 +1290,20 @@ class FinanceUnitTest {
                 transaction = TransactionEntity(id = 2L, title = "Food", amount = 1000.0, type = TransactionType.EXPENSE, categoryId = foodCat.id, dateEpochMillis = epochNow, source = TransactionSource.MANUAL, isApproved = true),
                 category = foodCat
             ),
-            // 2 months ago: 600 bills
+            // 2 months ago: 600 internet
             TransactionWithCategory(
-                transaction = TransactionEntity(id = 3L, title = "Bills", amount = 600.0, type = TransactionType.EXPENSE, categoryId = billsCat.id, dateEpochMillis = epoch2MonthsAgo, source = TransactionSource.MANUAL, isApproved = true),
-                category = billsCat
+                transaction = TransactionEntity(id = 3L, title = "Internet", amount = 600.0, type = TransactionType.EXPENSE, categoryId = internetCat.id, dateEpochMillis = epoch2MonthsAgo, source = TransactionSource.MANUAL, isApproved = true),
+                category = internetCat
             ),
             // 5 months ago: 800 food
             TransactionWithCategory(
                 transaction = TransactionEntity(id = 4L, title = "Food", amount = 800.0, type = TransactionType.EXPENSE, categoryId = foodCat.id, dateEpochMillis = epoch5MonthsAgo, source = TransactionSource.MANUAL, isApproved = true),
                 category = foodCat
             ),
-            // 14 months ago: 300 bills (outside 1 year)
+            // 14 months ago: 300 internet (outside 1 year)
             TransactionWithCategory(
-                transaction = TransactionEntity(id = 5L, title = "Bills", amount = 300.0, type = TransactionType.EXPENSE, categoryId = billsCat.id, dateEpochMillis = epoch14MonthsAgo, source = TransactionSource.MANUAL, isApproved = true),
-                category = billsCat
+                transaction = TransactionEntity(id = 5L, title = "Internet", amount = 300.0, type = TransactionType.EXPENSE, categoryId = internetCat.id, dateEpochMillis = epoch14MonthsAgo, source = TransactionSource.MANUAL, isApproved = true),
+                category = internetCat
             ),
             // Pending SMS in current month: 9999 (must be excluded from everything!)
             TransactionWithCategory(

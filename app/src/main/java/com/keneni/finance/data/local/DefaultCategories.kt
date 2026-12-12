@@ -8,15 +8,27 @@ object DefaultCategories {
         "Salary",
         "Business",
         "Gift",
-        "Other income"
+        "Received from",
+        "Other income",
+        "Not found"
     )
 
     val expenseCategoryNames: List<String> = listOf(
-        "Food",
+        "Coffee",
+        "Internet",
         "Transport",
+        "Food",
+        "Airtime",
+        "Electricity",
+        "Water",
         "Shopping",
-        "Bills",
-        "Other"
+        "Rent",
+        "Health",
+        "Education",
+        "Cash",
+        "Transfer to person",
+        "Other",
+        "Not found"
     )
 
     val incomeDefaults: List<CategoryEntity> = listOf(
@@ -24,7 +36,7 @@ object DefaultCategories {
             name = "Salary",
             type = TransactionType.INCOME,
             iconKey = "salary",
-            colorHex = 0xFF55D69A,
+            colorHex = 0xFF22C55E,
             isDefault = true
         ),
         CategoryEntity(
@@ -42,20 +54,41 @@ object DefaultCategories {
             isDefault = true
         ),
         CategoryEntity(
+            name = "Received from",
+            type = TransactionType.INCOME,
+            iconKey = "received",
+            colorHex = 0xFF10B981,
+            isDefault = true
+        ),
+        CategoryEntity(
             name = "Other income",
             type = TransactionType.INCOME,
             iconKey = "other_income",
             colorHex = 0xFF84CC16,
+            isDefault = true
+        ),
+        CategoryEntity(
+            name = "Not found",
+            type = TransactionType.INCOME,
+            iconKey = "not_found",
+            colorHex = 0xFF94A3B8,
             isDefault = true
         )
     )
 
     val expenseDefaults: List<CategoryEntity> = listOf(
         CategoryEntity(
-            name = "Food",
+            name = "Coffee",
             type = TransactionType.EXPENSE,
-            iconKey = "food",
-            colorHex = 0xFFFF6B00,
+            iconKey = "coffee",
+            colorHex = 0xFFB45309,
+            isDefault = true
+        ),
+        CategoryEntity(
+            name = "Internet",
+            type = TransactionType.EXPENSE,
+            iconKey = "internet",
+            colorHex = 0xFF0EA5E9,
             isDefault = true
         ),
         CategoryEntity(
@@ -66,6 +99,34 @@ object DefaultCategories {
             isDefault = true
         ),
         CategoryEntity(
+            name = "Food",
+            type = TransactionType.EXPENSE,
+            iconKey = "food",
+            colorHex = 0xFFF97316,
+            isDefault = true
+        ),
+        CategoryEntity(
+            name = "Airtime",
+            type = TransactionType.EXPENSE,
+            iconKey = "airtime",
+            colorHex = 0xFF6366F1,
+            isDefault = true
+        ),
+        CategoryEntity(
+            name = "Electricity",
+            type = TransactionType.EXPENSE,
+            iconKey = "electricity",
+            colorHex = 0xFFEAB308,
+            isDefault = true
+        ),
+        CategoryEntity(
+            name = "Water",
+            type = TransactionType.EXPENSE,
+            iconKey = "water",
+            colorHex = 0xFF06B6D4,
+            isDefault = true
+        ),
+        CategoryEntity(
             name = "Shopping",
             type = TransactionType.EXPENSE,
             iconKey = "shopping",
@@ -73,10 +134,38 @@ object DefaultCategories {
             isDefault = true
         ),
         CategoryEntity(
-            name = "Bills",
+            name = "Rent",
             type = TransactionType.EXPENSE,
-            iconKey = "bills",
-            colorHex = 0xFFEAB308,
+            iconKey = "rent",
+            colorHex = 0xFF8B5CF6,
+            isDefault = true
+        ),
+        CategoryEntity(
+            name = "Health",
+            type = TransactionType.EXPENSE,
+            iconKey = "health",
+            colorHex = 0xFFEF4444,
+            isDefault = true
+        ),
+        CategoryEntity(
+            name = "Education",
+            type = TransactionType.EXPENSE,
+            iconKey = "education",
+            colorHex = 0xFF10B981,
+            isDefault = true
+        ),
+        CategoryEntity(
+            name = "Cash",
+            type = TransactionType.EXPENSE,
+            iconKey = "cash",
+            colorHex = 0xFF14B8A6,
+            isDefault = true
+        ),
+        CategoryEntity(
+            name = "Transfer to person",
+            type = TransactionType.EXPENSE,
+            iconKey = "transfer",
+            colorHex = 0xFFA855F7,
             isDefault = true
         ),
         CategoryEntity(
@@ -85,11 +174,22 @@ object DefaultCategories {
             iconKey = "other_expense",
             colorHex = 0xFF64748B,
             isDefault = true
+        ),
+        CategoryEntity(
+            name = "Not found",
+            type = TransactionType.EXPENSE,
+            iconKey = "not_found",
+            colorHex = 0xFF94A3B8,
+            isDefault = true
         )
     )
 
     val allDefaults: List<CategoryEntity> = incomeDefaults + expenseDefaults
 
+    /**
+     * Returns ordered built-in reason categories for [type], followed by any user-created/custom
+     * reason categories, while omitting legacy payment-nature buckets like "Bills".
+     */
     fun builtInForType(
         categories: List<CategoryEntity>,
         type: TransactionType
@@ -99,9 +199,15 @@ object DefaultCategories {
         } else {
             incomeCategoryNames
         }
-        val byName = categories
-            .filter { it.type == type }
-            .associateBy { it.name.lowercase() }
-        return orderedNames.mapNotNull { name -> byName[name.lowercase()] }
+        val matchingType = categories.filter {
+            it.type == type && !ReasonCategoryClassifier.isLegacyPaymentNatureCategory(it.name)
+        }
+        val byName = matchingType.associateBy { it.name.lowercase() }
+        val builtIn = orderedNames.mapNotNull { name -> byName[name.lowercase()] }
+        val builtInSet = builtIn.map { it.name.lowercase() }.toSet()
+        val customs = matchingType
+            .filter { it.name.lowercase() !in builtInSet }
+            .sortedBy { it.name.lowercase() }
+        return builtIn + customs
     }
 }
