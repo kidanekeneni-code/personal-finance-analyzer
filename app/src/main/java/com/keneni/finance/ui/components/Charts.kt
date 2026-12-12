@@ -369,3 +369,78 @@ fun CategoryDonutChart(
         }
     }
 }
+
+@Composable
+fun BalanceHistoryLineChart(
+    points: List<com.keneni.finance.sms.AccountBalancePoint>,
+    currencyCode: String,
+    modifier: Modifier = Modifier
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val gridColor = LocalFinanceColors.current.chartGrid
+    val safePoints = points.filter { it.balance.isFinite() && it.balance >= 0.0 }.sortedBy { it.dateEpochMillis }
+
+    val minBal = safePoints.minOfOrNull { it.balance } ?: 0.0
+    val maxBal = safePoints.maxOfOrNull { it.balance } ?: 1.0
+    val span = if ((maxBal - minBal).isFinite() && (maxBal - minBal) > 0.0) maxBal - minBal else 1.0
+
+    Column(modifier = modifier) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
+            val gridLines = 3
+            val topPad = 8.dp.toPx()
+            val bottomPad = 8.dp.toPx()
+            val chartH = (size.height - topPad - bottomPad).coerceAtLeast(0f)
+            if (chartH <= 0f || size.width <= 0f) return@Canvas
+
+            for (i in 0..gridLines) {
+                val y = topPad + (chartH / gridLines) * i
+                drawLine(
+                    color = gridColor,
+                    start = androidx.compose.ui.geometry.Offset(0f, y),
+                    end = androidx.compose.ui.geometry.Offset(size.width, y),
+                    strokeWidth = 1.dp.toPx()
+                )
+            }
+
+            if (safePoints.isEmpty()) return@Canvas
+
+            val stepX = if (safePoints.size > 1) size.width / (safePoints.size - 1) else size.width / 2f
+            val pathPoints = safePoints.mapIndexed { index, pt ->
+                val x = if (safePoints.size > 1) index * stepX else size.width / 2f
+                val normalized = ((pt.balance - minBal) / span).toFloat().coerceIn(0f, 1f)
+                val y = topPad + chartH * (1f - normalized)
+                androidx.compose.ui.geometry.Offset(x, y)
+            }
+
+            if (pathPoints.size == 1) {
+                drawCircle(
+                    color = primaryColor,
+                    radius = 5.dp.toPx(),
+                    center = pathPoints.first()
+                )
+            } else {
+                for (i in 0 until pathPoints.lastIndex) {
+                    drawLine(
+                        color = primaryColor,
+                        start = pathPoints[i],
+                        end = pathPoints[i + 1],
+                        strokeWidth = 2.5.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+                pathPoints.forEach { pt ->
+                    drawCircle(
+                        color = primaryColor,
+                        radius = 3.5.dp.toPx(),
+                        center = pt
+                    )
+                }
+            }
+        }
+    }
+}
+

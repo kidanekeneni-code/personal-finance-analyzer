@@ -12,6 +12,8 @@ enum class SmsBankSender(val displayName: String) {
     BOA("BOA")
 }
 
+fun SmsBankSender.accountDisplayName(): String = displayName
+
 data class ParsedSmsIncome(
     val sender: SmsBankSender,
     val rawSender: String,
@@ -29,6 +31,33 @@ data class DetectedAccountBalance(
     val dateEpochMillis: Long,
     val snippet: String = "",
     val reason: String = ""
+)
+
+data class AccountBalancePoint(
+    val sender: SmsBankSender,
+    val balance: Double,
+    val dateEpochMillis: Long,
+    val reason: String = ""
+)
+
+data class AccountMovement(
+    val sender: SmsBankSender,
+    val amount: Double,
+    val isIncoming: Boolean,
+    val dateEpochMillis: Long,
+    val reason: String = ""
+)
+
+data class RawSmsMessage(
+    val address: String?,
+    val body: String?,
+    val dateEpochMillis: Long
+)
+
+data class ParsedAccountHistory(
+    val latestBalances: List<DetectedAccountBalance>,
+    val balanceHistory: Map<SmsBankSender, List<AccountBalancePoint>>,
+    val recentMovements: Map<SmsBankSender, List<AccountMovement>>
 )
 
 /**
@@ -615,4 +644,81 @@ object LocalSmsTransactionParser {
 
     private fun parseNumber(raw: String): Double? =
         raw.replace(",", "").toDoubleOrNull()
+
+    fun parseAccountHistory(messages: List<RawSmsMessage>): ParsedAccountHistory {
+        val latestPerProvider = linkedMapOf<SmsBankSender, DetectedAccountBalance>()
+        val historyMap = mutableMapOf<SmsBankSender, MutableList<AccountBalancePoint>>()
+        val movementsMap = mutableMapOf<SmsBankSender, MutableList<AccountMovement>>()
+
+        val sortedDesc = messages.sortedByDescending { it.dateEpochMillis }
+
+        for (msg in sortedDesc) {
+            val address = msg.address
+            val body = msg.body
+            val date = msg.dateEpochMillis
+
+            val detected = parseBalanceAlert(address, body, date)
+            if (detected != null) {
+                if (!latestPerProvider.containsKey(detected.sender)) {
+                    latestPerProvider[detected.sender] = detected
+                }
+                historyMap.getOrPut(detected.sender) { mutableListOf() }.add(
+                    AccountBalancePoint(
+                        sender = detected.sender,
+                        balance = detected.balance,
+                        dateEpochMillis = date,
+                        reason = detected.reason
+                    )
+                )
+            }
+
+            val sender = matchAllowlistedSender(address)
+            if (sender != null) {
+                val incoming = parseIncomingAlert(address, body, date)
+                if (incoming != null) {
+                    movementsMap.getOrPut(sender) { mutableListOf() }.add(
+                        AccountMovement(
+                            sender = sender,
+                            amount = incoming.amount,
+                            isIncoming = true,
+                            dateEpochMillis = date,
+                            reason = incoming.reason
+                        )
+                    )
+                } else {
+                    val normBody = body?.trim()?.replace(Regex("\\s+"), " ") ?: ""
+                    val lower = normBody.lowercase(Locale.US)
+                    if (outgoingKeywords.any { lower.contains(it) } && !otpOrPromoKeywords.any { lower.contains(it) }) {
+                        val amt = extractTransactionAmount(normBody, lower)
+                        if (amt != null && amt > 0.0) {
+                            val reason = extractReason(address, body)
+                            movementsMap.getOrPut(sender) { mutableListOf() }.add(
+                                AccountMovement(
+                                    sender = sender,
+                                    amount = amt,
+                                    isIncoming = false,
+                                    dateEpochMillis = date,
+                                    reason = reason
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val finalHistory = historyMap.mapValues { (_, points) ->
+            points.sortedBy { it.dateEpochMillis }.takeLast(30)
+        }
+
+        val finalMovements = movementsMap.mapValues { (_, movements) ->
+            movements.sortedByDescending { it.dateEpochMillis }.take(20)
+        }
+
+        return ParsedAccountHistory(
+            latestBalances = latestPerProvider.values.toList(),
+            balanceHistory = finalHistory,
+            recentMovements = finalMovements
+        )
+    }
 }

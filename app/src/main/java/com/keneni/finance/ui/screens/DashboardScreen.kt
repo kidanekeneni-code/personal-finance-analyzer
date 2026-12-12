@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,8 +50,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.keneni.finance.R
 import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionWithCategory
+import androidx.compose.ui.draw.clip
 import com.keneni.finance.sms.DetectedAccountBalance
 import com.keneni.finance.sms.SmsBankSender
+import com.keneni.finance.sms.accountDisplayName
 import com.keneni.finance.ui.components.FinanceCard
 import com.keneni.finance.ui.components.GlowingHeroBalanceCard
 import com.keneni.finance.ui.components.PendingSmsNoticeBanner
@@ -77,7 +80,9 @@ import java.time.format.DateTimeFormatter
 fun DashboardRoute(
     viewModel: DashboardViewModel,
     onNavigateToActivity: () -> Unit,
-    onNavigateToSettings: () -> Unit
+    onNavigateToSettings: () -> Unit,
+    onSelectAccount: (SmsBankSender) -> Unit,
+    onSelectTotal: () -> Unit
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -98,6 +103,7 @@ fun DashboardRoute(
         hasSmsPermission = readGranted
         if (readGranted) {
             viewModel.onSmsPermissionGranted(context)
+            viewModel.loadAccountHistory(context)
         } else {
             viewModel.dismissSmsPermissionPrompt()
         }
@@ -106,6 +112,7 @@ fun DashboardRoute(
     LaunchedEffect(hasSmsPermission) {
         if (hasSmsPermission) {
             viewModel.refreshBalances(context)
+            viewModel.loadAccountHistory(context)
         }
     }
 
@@ -124,7 +131,9 @@ fun DashboardRoute(
         onSaveTransaction = viewModel::saveTransaction,
         onDeleteTransaction = viewModel::deleteTransaction,
         onNavigateToActivity = onNavigateToActivity,
-        onNavigateToSettings = onNavigateToSettings
+        onNavigateToSettings = onNavigateToSettings,
+        onSelectAccount = onSelectAccount,
+        onSelectTotal = onSelectTotal
     )
 }
 
@@ -137,7 +146,9 @@ fun DashboardScreen(
     onSaveTransaction: (TransactionEntity) -> Unit = {},
     onDeleteTransaction: (Long) -> Unit = {},
     onNavigateToActivity: () -> Unit = {},
-    onNavigateToSettings: () -> Unit = {}
+    onNavigateToSettings: () -> Unit = {},
+    onSelectAccount: (SmsBankSender) -> Unit = {},
+    onSelectTotal: () -> Unit = {}
 ) {
     val tokens = LocalRichPathTokens.current
     var showAddSheet by remember { mutableStateOf(false) }
@@ -302,12 +313,20 @@ fun DashboardScreen(
 
                 // Hero Card: Available Balance (largest number) + Income & Expenses totals from Room
                 item {
-                    GlowingHeroBalanceCard(
-                        totalBalance = uiState.totalBalance,
-                        monthlyIncome = uiState.incomeThisMonth,
-                        monthlyExpense = uiState.expensesThisMonth,
-                        currencyCode = uiState.currencyCode
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable(onClick = onSelectTotal)
+                            .testTag("hero_balance_card")
+                    ) {
+                        GlowingHeroBalanceCard(
+                            totalBalance = uiState.totalBalance,
+                            monthlyIncome = uiState.incomeThisMonth,
+                            monthlyExpense = uiState.expensesThisMonth,
+                            currencyCode = uiState.currencyCode
+                        )
+                    }
                 }
 
                 // Dedicated Section: "My accounts" (detected from SMS inbox)
@@ -380,6 +399,9 @@ fun DashboardScreen(
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable { onSelectAccount(account.sender) }
+                                                .padding(vertical = 6.dp, horizontal = 4.dp)
                                                 .testTag("account_item_${account.sender.name.lowercase()}"),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
@@ -481,13 +503,6 @@ fun DashboardScreen(
             }
         }
     }
-}
-
-private fun SmsBankSender.accountDisplayName(): String = when (this) {
-    SmsBankSender.TELEBIRR -> "Telebirr"
-    SmsBankSender.CBE -> "Commercial Bank of Ethiopia (CBE)"
-    SmsBankSender.AWASH -> "Awash Bank"
-    SmsBankSender.BOA -> "Bank of Abyssinia (BOA)"
 }
 
 private fun formatDetectedDate(epochMillis: Long): String {

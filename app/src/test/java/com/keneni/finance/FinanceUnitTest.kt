@@ -29,7 +29,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import com.keneni.finance.sms.DetectedAccountBalance
 import com.keneni.finance.sms.LocalSmsTransactionParser
+import com.keneni.finance.sms.RawSmsMessage
 import com.keneni.finance.sms.SmsBankSender
+import com.keneni.finance.ui.navigation.DetailDestination
 import com.keneni.finance.ui.navigation.FinanceNavigationState
 import java.io.File
 import java.nio.file.Files
@@ -1750,7 +1752,43 @@ class FinanceUnitTest {
         val parsedEmpty = BackupExportCodec.parseAndValidateJsonBackup(legacyWithoutBoth).getOrThrow()
         assertEquals("", parsedEmpty.transactions.first().note)
     }
+
+    @Test
+    fun testParseAccountHistoryMultipleMessagesSameProviderSortedAndCapped() {
+        val now = System.currentTimeMillis()
+        val messages = listOf<RawSmsMessage>(
+            RawSmsMessage("127", "Your available balance is ETB 1,500.50. Thank you for using telebirr.", now - 1000L),
+            RawSmsMessage("127", "Your available balance is ETB 1,000.00. Thank you for using telebirr.", now - 2000L),
+            RawSmsMessage("127", "Your available balance is ETB 2,000.00. Thank you for using telebirr.", now)
+        )
+        val history = LocalSmsTransactionParser.parseAccountHistory(messages)
+        assertEquals(1, history.latestBalances.size)
+        assertEquals(2000.0, history.latestBalances.first().balance, 0.001)
+        val tPoints = history.balanceHistory[SmsBankSender.TELEBIRR] ?: emptyList()
+        assertEquals(3, tPoints.size)
+        assertEquals(1000.0, tPoints[0].balance, 0.001)
+        assertEquals(1500.50, tPoints[1].balance, 0.001)
+        assertEquals(2000.0, tPoints[2].balance, 0.001)
+    }
+
+    @Test
+    fun testNavigationStateDetailDestinationHandling() {
+        val nav = FinanceNavigationState()
+        assertNull(nav.currentDetail)
+
+        nav.openDetail(DetailDestination.Account(SmsBankSender.CBE))
+        assertEquals(DetailDestination.Account(SmsBankSender.CBE), nav.currentDetail)
+
+        assertTrue(nav.handleBack())
+        assertNull(nav.currentDetail)
+
+        nav.openDetail(DetailDestination.Total)
+        assertEquals(DetailDestination.Total, nav.currentDetail)
+        assertTrue(nav.handleBack())
+        assertNull(nav.currentDetail)
+    }
 }
+
 
 
 

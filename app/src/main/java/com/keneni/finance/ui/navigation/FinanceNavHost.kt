@@ -55,6 +55,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.keneni.finance.ui.components.GlowingIndicatorDot
 import com.keneni.finance.ui.screens.AnalyticsRoute
@@ -99,24 +100,27 @@ enum class FinanceTab(
 
 const val ROUTE_SETTINGS = "settings"
 
+sealed class DetailDestination {
+    data class Account(val sender: com.keneni.finance.sms.SmsBankSender) : DetailDestination()
+    object Total : DetailDestination()
+}
+
 /**
  * Deterministic navigation state machine replacing fragile NavController stack transitions.
- * Guarantees direct and repeatable tab switching (Statistics -> Home, Activity -> Home, etc.)
- * with predictable back-stack behavior:
- * - When in Settings, Back returns to the tab the user was on.
- * - When on Activity or Statistics, Back returns to Home.
- * - When on Home, Back allows the Android system to exit normally.
  */
 class FinanceNavigationState(
     initialTab: FinanceTab = FinanceTab.HOME,
     initialSettingsOpen: Boolean = false,
-    initialPreviousTab: FinanceTab = FinanceTab.HOME
+    initialPreviousTab: FinanceTab = FinanceTab.HOME,
+    initialDetail: DetailDestination? = null
 ) {
     var selectedTab by mutableStateOf(initialTab)
     var isSettingsOpen by mutableStateOf(initialSettingsOpen)
     var previousTabBeforeSettings by mutableStateOf(initialPreviousTab)
+    var currentDetail by mutableStateOf<DetailDestination?>(initialDetail)
 
     fun selectTab(tab: FinanceTab) {
+        currentDetail = null
         if (isSettingsOpen) {
             isSettingsOpen = false
         }
@@ -124,6 +128,7 @@ class FinanceNavigationState(
     }
 
     fun openSettings() {
+        currentDetail = null
         previousTabBeforeSettings = selectedTab
         isSettingsOpen = true
     }
@@ -133,12 +138,24 @@ class FinanceNavigationState(
         selectedTab = previousTabBeforeSettings
     }
 
+    fun openDetail(destination: DetailDestination) {
+        currentDetail = destination
+    }
+
+    fun closeDetail() {
+        currentDetail = null
+    }
+
     /**
      * Handles system back press. Returns true if back event was handled internally,
      * false if it should trigger standard app exit.
      */
     fun handleBack(): Boolean {
         return when {
+            currentDetail != null -> {
+                currentDetail = null
+                true
+            }
             isSettingsOpen -> {
                 closeSettings()
                 true
@@ -173,8 +190,8 @@ fun FinanceAppShell(
         FinanceNavigationState()
     }
 ) {
-    // Intercept back button when not on Home or when Settings is open
-    BackHandler(enabled = navState.isSettingsOpen || navState.selectedTab != FinanceTab.HOME) {
+    // Intercept back button when detail open, settings open, or not on Home
+    BackHandler(enabled = navState.currentDetail != null || navState.isSettingsOpen || navState.selectedTab != FinanceTab.HOME) {
         navState.handleBack()
     }
 
@@ -194,7 +211,7 @@ fun FinanceAppShell(
                     .background(MaterialTheme.colorScheme.background)
                     .statusBarsPadding()
             ) {
-                if (!navState.isSettingsOpen) {
+                if (!navState.isSettingsOpen && navState.currentDetail == null) {
                     NavigationRail(
                         containerColor = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.fillMaxHeight()
@@ -234,28 +251,14 @@ fun FinanceAppShell(
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    if (navState.isSettingsOpen) {
-                        SettingsRoute(
-                            viewModel = settingsViewModel,
-                            onNavigateBack = { navState.closeSettings() }
-                        )
-                    } else {
-                        Crossfade(
-                            targetState = navState.selectedTab,
-                            animationSpec = tween(fadeMs),
-                            label = "tab_crossfade_rail"
-                        ) { tab ->
-                            when (tab) {
-                                FinanceTab.HOME -> DashboardRoute(
-                                    viewModel = dashboardViewModel,
-                                    onNavigateToActivity = { navState.selectTab(FinanceTab.ACTIVITY) },
-                                    onNavigateToSettings = { navState.openSettings() }
-                                )
-                                FinanceTab.ACTIVITY -> TransactionsRoute(viewModel = transactionsViewModel)
-                                FinanceTab.STATISTICS -> AnalyticsRoute(viewModel = analyticsViewModel)
-                            }
-                        }
-                    }
+                    FinanceContentArea(
+                        navState = navState,
+                        dashboardViewModel = dashboardViewModel,
+                        transactionsViewModel = transactionsViewModel,
+                        analyticsViewModel = analyticsViewModel,
+                        settingsViewModel = settingsViewModel,
+                        fadeMs = fadeMs
+                    )
                 }
             }
         } else {
@@ -263,7 +266,7 @@ fun FinanceAppShell(
                 containerColor = MaterialTheme.colorScheme.background,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 bottomBar = {
-                    if (!navState.isSettingsOpen) {
+                    if (!navState.isSettingsOpen && navState.currentDetail == null) {
                         FinanceBottomNavigationBar(
                             selectedTab = navState.selectedTab,
                             onSelectTab = { navState.selectTab(it) }
@@ -277,29 +280,87 @@ fun FinanceAppShell(
                         .statusBarsPadding()
                         .padding(innerPadding)
                 ) {
-                    if (navState.isSettingsOpen) {
-                        SettingsRoute(
-                            viewModel = settingsViewModel,
-                            onNavigateBack = { navState.closeSettings() }
-                        )
-                    } else {
-                        Crossfade(
-                            targetState = navState.selectedTab,
-                            animationSpec = tween(fadeMs),
-                            label = "tab_crossfade_bottom"
-                        ) { tab ->
-                            when (tab) {
-                                FinanceTab.HOME -> DashboardRoute(
-                                    viewModel = dashboardViewModel,
-                                    onNavigateToActivity = { navState.selectTab(FinanceTab.ACTIVITY) },
-                                    onNavigateToSettings = { navState.openSettings() }
-                                )
-                                FinanceTab.ACTIVITY -> TransactionsRoute(viewModel = transactionsViewModel)
-                                FinanceTab.STATISTICS -> AnalyticsRoute(viewModel = analyticsViewModel)
-                            }
-                        }
-                    }
+                    FinanceContentArea(
+                        navState = navState,
+                        dashboardViewModel = dashboardViewModel,
+                        transactionsViewModel = transactionsViewModel,
+                        analyticsViewModel = analyticsViewModel,
+                        settingsViewModel = settingsViewModel,
+                        fadeMs = fadeMs
+                    )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FinanceContentArea(
+    navState: FinanceNavigationState,
+    dashboardViewModel: DashboardViewModel,
+    transactionsViewModel: TransactionsViewModel,
+    analyticsViewModel: AnalyticsViewModel,
+    settingsViewModel: AppSettingsViewModel,
+    fadeMs: Int
+) {
+    val currentDetail = navState.currentDetail
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    if (currentDetail != null) {
+        val uiState by dashboardViewModel.uiState.collectAsStateWithLifecycle()
+        val history by dashboardViewModel.accountHistory.collectAsStateWithLifecycle()
+        when (currentDetail) {
+            is DetailDestination.Account -> {
+                val accBalance = uiState.detectedBalances.firstOrNull { it.sender == currentDetail.sender }
+                val historyPoints = history?.balanceHistory?.get(currentDetail.sender) ?: emptyList()
+                val movements = history?.recentMovements?.get(currentDetail.sender) ?: emptyList()
+                com.keneni.finance.ui.screens.AccountDetailScreen(
+                    sender = currentDetail.sender,
+                    currencyCode = uiState.currencyCode,
+                    accountBalance = accBalance,
+                    historyPoints = historyPoints,
+                    movements = movements,
+                    onNavigateBack = { navState.closeDetail() },
+                    onUpdateReason = { newReason ->
+                        dashboardViewModel.updateAccountReason(currentDetail.sender, newReason, context)
+                    }
+                )
+            }
+            DetailDestination.Total -> {
+                com.keneni.finance.ui.screens.TotalDetailScreen(
+                    totalBalance = uiState.totalBalance,
+                    monthlyIncome = uiState.incomeThisMonth,
+                    monthlyExpense = uiState.expensesThisMonth,
+                    currencyCode = uiState.currencyCode,
+                    detectedBalances = uiState.detectedBalances,
+                    onNavigateBack = { navState.closeDetail() },
+                    onSelectAccount = { sender ->
+                        navState.openDetail(DetailDestination.Account(sender))
+                    }
+                )
+            }
+        }
+    } else if (navState.isSettingsOpen) {
+        SettingsRoute(
+            viewModel = settingsViewModel,
+            onNavigateBack = { navState.closeSettings() }
+        )
+    } else {
+        Crossfade(
+            targetState = navState.selectedTab,
+            animationSpec = tween(fadeMs),
+            label = "tab_crossfade"
+        ) { tab ->
+            when (tab) {
+                FinanceTab.HOME -> DashboardRoute(
+                    viewModel = dashboardViewModel,
+                    onNavigateToActivity = { navState.selectTab(FinanceTab.ACTIVITY) },
+                    onNavigateToSettings = { navState.openSettings() },
+                    onSelectAccount = { sender -> navState.openDetail(DetailDestination.Account(sender)) },
+                    onSelectTotal = { navState.openDetail(DetailDestination.Total) }
+                )
+                FinanceTab.ACTIVITY -> TransactionsRoute(viewModel = transactionsViewModel)
+                FinanceTab.STATISTICS -> AnalyticsRoute(viewModel = analyticsViewModel)
             }
         }
     }

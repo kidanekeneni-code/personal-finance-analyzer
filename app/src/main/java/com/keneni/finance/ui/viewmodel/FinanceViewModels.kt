@@ -176,6 +176,38 @@ class DashboardViewModel(
         }
     }
 
+    private val _accountHistory = MutableStateFlow<com.keneni.finance.sms.ParsedAccountHistory?>(null)
+    val accountHistory: StateFlow<com.keneni.finance.sms.ParsedAccountHistory?> = _accountHistory
+
+    fun loadAccountHistory(context: android.content.Context) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val history = com.keneni.finance.sms.SmsInboxScanner.scanAccountHistory(context)
+            _accountHistory.value = history
+            if (history.latestBalances.isNotEmpty()) {
+                preferencesRepository.setDetectedBalances(history.latestBalances)
+            }
+        }
+    }
+
+    fun updateAccountReason(sender: com.keneni.finance.sms.SmsBankSender, newReason: String, context: android.content.Context) {
+        viewModelScope.launch {
+            val prefs = preferencesRepository.userPreferences.first()
+            val updated = prefs.detectedBalances.map { acc ->
+                if (acc.sender == sender) acc.copy(reason = newReason) else acc
+            }
+            preferencesRepository.setDetectedBalances(updated)
+            _accountHistory.update { history ->
+                history?.let { h ->
+                    h.copy(
+                        latestBalances = h.latestBalances.map { acc ->
+                            if (acc.sender == sender) acc.copy(reason = newReason) else acc
+                        }
+                    )
+                }
+            }
+        }
+    }
+
     fun refreshBalances(context: android.content.Context) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val balances = com.keneni.finance.sms.SmsInboxScanner.scanLatestBalances(context)

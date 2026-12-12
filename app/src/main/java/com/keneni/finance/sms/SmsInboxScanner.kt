@@ -81,4 +81,51 @@ object SmsInboxScanner {
 
         return latestPerProvider.values.toList()
     }
+
+    fun scanAccountHistory(
+        context: Context,
+        maxMessagesToInspect: Int = 500
+    ): ParsedAccountHistory {
+        val hasPermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_SMS
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (!hasPermission) {
+            return ParsedAccountHistory(emptyList(), emptyMap(), emptyMap())
+        }
+
+        val messages = mutableListOf<RawSmsMessage>()
+        runCatching {
+            val projection = arrayOf(
+                Telephony.Sms.ADDRESS,
+                Telephony.Sms.BODY,
+                Telephony.Sms.DATE
+            )
+            val sortOrder = "${Telephony.Sms.DATE} DESC"
+
+            context.contentResolver.query(
+                INBOX_URI,
+                projection,
+                null,
+                null,
+                sortOrder
+            )?.use { cursor ->
+                val addressIdx = cursor.getColumnIndex(Telephony.Sms.ADDRESS)
+                val bodyIdx = cursor.getColumnIndex(Telephony.Sms.BODY)
+                val dateIdx = cursor.getColumnIndex(Telephony.Sms.DATE)
+
+                var count = 0
+                while (cursor.moveToNext() && count < maxMessagesToInspect) {
+                    count++
+                    val address = if (addressIdx >= 0) cursor.getString(addressIdx) else null
+                    val body = if (bodyIdx >= 0) cursor.getString(bodyIdx) else null
+                    val date = if (dateIdx >= 0) cursor.getLong(dateIdx) else System.currentTimeMillis()
+                    messages.add(RawSmsMessage(address, body, date))
+                }
+            }
+        }
+
+        return LocalSmsTransactionParser.parseAccountHistory(messages)
+    }
 }

@@ -1,4 +1,4 @@
-# Personal Finance Analyzer (v1.0.2)
+# Personal Finance Analyzer (v1.0.3)
 
 > **Understand your money. Control your spending.**  
 > A lightweight, offline-first personal finance tracker built specifically for Ethiopian Birr (ETB) with Jetpack Compose, Material 3, and the RichPath (Deep Black & Neon Orange) design system.
@@ -10,17 +10,33 @@
 Personal Finance Analyzer is designed to deliver crystal-clear visibility into your personal cashflow without complexity, account logins, subscriptions, or cloud tracking. All financial records and settings reside exclusively on your physical device.
 
 - **Application ID**: `com.keneni.finance`
-- **Version**: `1.0.2` (versionCode `3`)
+- **Version**: `1.0.3` (versionCode `4`)
 - **Target OS**: Android 8.0+ (API level 26+)
 - **Primary Currency**: Ethiopian Birr (ETB)
 - **Demo Asset**: [`docs/demo/intro-video.mp4`](docs/demo/intro-video.mp4) *(Demo animation preview; trim to 4–5s if converting to GIF)*
 
 ---
 
+## What's New in v1.0.3 (Futuristic Tap-for-Details & Hallmark Design Pass)
+
+1. **Futuristic Tap-for-Details Screens**:
+   - **Tap any My Accounts Card** (Telebirr, CBE, Awash, BOA) → **Account Detail Screen**: Big glowing balance, provider name, reason from latest message (with an edit button to update and persist the reason instantly), last message date, share of total balance, balance history line/area chart built from past SMS inbox messages (~30 points sorted by date), recent movements list with amounts and reasons, and total in / total out summary.
+   - **Tap the Home Hero Balance Card** → **Total Wealth Breakdown Screen**: Net available balance, monthly income/expense summary, and a per-account breakdown list with balance share percentage where tapping any account instantly opens its detailed account view.
+   - **Tap any Transaction** (Home recent list or Activity tab) → **Transaction Detail Sheet**: Big amount with color indicator, category icon badge, date, source (`Manual` or `SMS`), provider, editable description/reason, and category comparison context.
+2. **Hallmark Anti-AI-Slop Design Principles**:
+   - Built around the user's core job: how much you have, why it changed, and what happened in 3 seconds.
+   - Large real numbers first, plain human-readable reasons, one clean chart that earns its place, followed by recent movements.
+   - Strict floor gates: high contrast ratio, touch targets $\ge 48\text{dp}$, no overlapping text, subtle transitions, real device data only. Varied surface depth and rich black/orange neon aesthetics.
+3. **Robust History Parsing & Tests**:
+   - Local SMS history parsing extracts balance points across inbox messages with safe math guards against NaN, infinity, or division-by-zero.
+   - Full test coverage for balance history parsing, reason persistence, and deterministic navigation state machine.
+
+---
+
 ## What's New in v1.0.2
 
 1. **Local SMS Reason Detection**:
-   - Extends the on-device SMS parser for allowlisted Ethiopian providers (**Telebirr**, **CBE**, **Awash**, **BOA**) to extract short, clean transaction reasons (e.g. `Transfer to Abebe Kebede`, `Received from Sara`, `Payment to Ethio Telecom`, `Paid for airtime`, `Salary`, `Purchase at Shoa Supermarket`, `Cash withdrawal at ATM`, `Service charge`).
+   - Extends the on-device SMS parser for allowlisted Ethiopian providers (**Telebirr**, **CBE**, **Awash**, **BOA**) to extract short, clean transaction reasons (e.g. `Transfer to Abebe`, `Received from Sara`, `Payment to Ethio Telecom`, `Paid for airtime`, `Salary`, `Purchase at Shoa Supermarket`, `Cash withdrawal at ATM`, `Service charge`).
    - Strips balances, transaction amounts, reference numbers, OTPs, URLs, and full account/phone numbers so sensitive or noisy text is never placed in the reason.
    - When a bank message does not contain a clear reason, it is stored as blank and displayed honestly as **`Reason: Not found`**.
 2. **Type & Edit Reasons Anywhere**:
@@ -29,9 +45,7 @@ Personal Finance Analyzer is designed to deliver crystal-clear visibility into y
    - **Home "My accounts"**: Displays the detected reason (or `Reason: Not found`) under each detected bank balance and caches it locally in DataStore for instant display on launch.
 3. **CSV & JSON Export Updates**:
    - CSV export uses `date,type,amount,category,reason,source`.
-   - JSON backup includes `reason` alongside `note` and remains fully backwards-compatible when restoring older v1.0.0/v1.0.1 backups without a `reason` field.
-4. **Honest Limitation**:
-   - Ethiopian bank and mobile-money SMS templates vary across accounts, channels, and languages, so some real-world messages will not include a recognizable reason and will show **`Reason: Not found`** until you type one.
+   - JSON backup includes `reason` alongside `note` and remains fully backwards-compatible when restoring older v1.0.0/v1.0.1/v1.0.2 backups.
 
 ---
 
@@ -41,15 +55,13 @@ Personal Finance Analyzer is designed to deliver crystal-clear visibility into y
    - Replaced XML `AdaptiveIconDrawable` call in Compose's `painterResource` with raster foreground rendering, completely eliminating the startup crash on physical devices.
    - Added robust `try-catch` font loading fallbacks in `Type.kt` and mathematical division-by-zero / NaN / Infinity guards across all chart and currency components.
 2. **Fixed Bottom Navigation Tab Bug**:
-   - Replaced fragile `NavController` backstack transitions (`popUpTo(findStartDestination) saveState/restoreState`) with a deterministic `FinanceNavigationState` machine.
+   - Replaced fragile `NavController` backstack transitions with a deterministic `FinanceNavigationState` machine.
    - Tapping the Home bottom tab from Statistics or Activity now works instantly and reliably every time across all tab combinations.
    - System Back navigates back to Home from Statistics/Activity, returns from Settings to the prior tab, and exits cleanly from Home.
 3. **SMS Balance Detection & Home "My Accounts"**:
    - Declared `android.permission.READ_SMS` (local-only, zero network).
    - Scans up to 500 recent SMS inbox messages exclusively from allowlisted Ethiopian providers: **Commercial Bank of Ethiopia (CBE)**, **Awash Bank**, **Bank of Abyssinia (BOA)**, and **Telebirr**.
    - Displays latest detected account balances with timestamp in a dedicated "My accounts" section on the Home screen.
-   - Persists detected balances in DataStore so they appear immediately on launch.
-   - One-time explanation dialog post-onboarding with clear opt-in ("Allow" / "Not now") and zero nag loops.
 
 ---
 
@@ -64,27 +76,20 @@ Personal Finance Analyzer is designed to deliver crystal-clear visibility into y
 
 ### 2. Streamlined Transaction Entry & Editing
 - **One Reusable Bottom Sheet**: Used for both adding and editing transactions.
-- **Form Fields Only**: Type toggle (Income / Expense), numeric Amount, Category selector, Date picker (defaults to Today), and an optional Note.
+- **Form Fields Only**: Type toggle (Income / Expense), numeric Amount, Category selector, Date picker (defaults to Today), and an optional Note / Reason.
 - **Strictly Built-in Categories**:
   - *Income*: Salary, Business, Gift, Other income.
   - *Expense*: Food, Transport, Shopping, Bills, Other.
-- **Inline Validation**: Rejects zero, negative, non-numeric amounts, or missing categories before writing to Room.
 
 ### 3. Local SMS Pending Review & Balance Detection Flow
 - **Opt-in Detection**: Turned **OFF** by default. Controlled via an honest post-onboarding dialog or the Settings switch.
 - **Inbox Balance Detection**: Detects latest balances per provider (e.g. `balance is ETB 30.00`, `available balance`, `current balance`, Amharic `ቀሪ ሂሳብ`). Strictly display-only; never auto-creates transactions.
-- **Incoming Money Alerts**: Supports allowlisted senders: **Telebirr** (`127`), **Commercial Bank of Ethiopia** (`CBE`), **Awash Bank** (`AwashBank`), and **Bank of Abyssinia** (`BOA`).
-- **Strict Deduplication & Safety**: Outgoing debits, airtime/recharges, reversals, failures, promo messages, and OTP codes are strictly ignored. Duplicate alerts are blocked by reference ID or daily cryptographic hash.
 - **Separate Pending Store**: Incoming SMS alerts are placed in a quarantined pending list (`isApproved = false`) and **never** alter your balance, statistics, or activity until you review them.
-- **3 Simple Actions per Item**:
-  - **Approve**: Converts to an approved transaction (`source = SMS`) and updates totals.
-  - **Reject**: Permanently removes the alert and records its deduplication key so it never reappears.
-  - **Edit**: Pre-fills the transaction sheet so you can adjust the category, amount, or note before approving.
+- **3 Simple Actions per Item**: **Approve**, **Reject**, or **Edit** (pre-fills the transaction sheet to adjust category, amount, or reason before saving).
 
 ### 4. Settings & Offline Data Portability
 - **CSV Export**: Exports all approved transactions into standard format (`date,type,amount,category,reason,source`) via the Android Storage Access Framework (SAF) file picker.
-- **JSON Backup & Restore**: Exports full database state (transactions, categories, settings) to a JSON file. Restore includes schema validation and a confirmation warning before replacing local data.
-- **Privacy & Permissions Explanations**: Plain-language explanations of offline data storage and optional SMS permissions.
+- **JSON Backup & Restore**: Exports full database state (transactions, categories, settings) to a JSON file with validation and confirmation warnings.
 
 ---
 
@@ -96,18 +101,15 @@ Personal Finance Analyzer is designed to deliver crystal-clear visibility into y
 2. **Add a Transaction**:
    - On **Home**, tap the orange floating action button (`+`).
    - Select **Income** or **Expense**, enter the amount in ETB, select a built-in category, verify the date, and tap **Save**.
-   - Your Available Balance, monthly totals, and latest transactions update immediately.
 3. **Review an Incoming SMS Alert**:
    - When SMS detection is enabled in Settings and an incoming credit arrives from Telebirr, CBE, Awash, or BOA, a **Pending Review** banner appears on Home.
-   - Tap the banner or switch to **Activity**.
-   - Under the Pending section at the top, review the sender, amount, and reference. Tap **Approve** to accept, **Reject** to dismiss, or **Edit** to change the category before saving.
-4. **Inspect Analytics**:
-   - Navigate to **Statistics**.
-   - Switch periods using the `Month`, `3 months`, or `Year` selector.
-   - Tap any bar group to see exact income and expense amounts, or tap a category slice in the donut chart to highlight that category's spending.
+   - Tap the banner or switch to **Activity** to approve, reject, or edit.
+4. **Inspect Futuristic Details**:
+   - Tap any **My Accounts** card on Home to open the **Account Detail** screen with its balance history chart and inbox movements.
+   - Tap the **Hero Balance Card** at the top of Home to open the **Total Wealth Breakdown** screen across all accounts.
+   - Tap any transaction row to open its detailed breakdown sheet with edit/delete actions.
 5. **Backup Your Data**:
-   - On **Home**, tap the gear icon in the top right to open **Settings**.
-   - Under **Data Management**, tap **Export CSV** to save a spreadsheet file, or tap **Backup (JSON)** to create a complete restoration archive.
+   - On **Home**, tap the gear icon in the top right to open **Settings** to export CSV or backup/restore JSON.
 
 ---
 
@@ -124,7 +126,7 @@ Personal Finance Analyzer is designed to deliver crystal-clear visibility into y
 | Permission | Protection Level | Purpose |
 |---|---|---|
 | `RECEIVE_SMS` | Runtime / Restricted | Optional. Used solely to detect incoming credit alerts from allowlisted Ethiopian financial institutions when SMS Detection is switched **ON**. |
-| `READ_SMS` | Runtime / Restricted | Optional. Used solely to scan local SMS inbox for allowlisted bank balances to populate the Home "My accounts" section. |
+| `READ_SMS` | Runtime / Restricted | Optional. Used solely to scan local SMS inbox for allowlisted bank balances to populate the Home "My accounts" section and Account Detail charts. |
 
 ### Distribution Policy Note
 As documented in [`docs/SMS_POLICY.md`](docs/SMS_POLICY.md):
@@ -143,21 +145,15 @@ As documented in [`docs/SMS_POLICY.md`](docs/SMS_POLICY.md):
 ### Installing from AI Studio
 1. Open the project in the **Google AI Studio** workspace.
 2. Click the **Install** / **Run** action in the Streaming Emulator bar to install the debug build directly to the live browser emulator.
-3. Alternatively, export the project as an APK via the project settings menu.
 
 ### Sideloading the Debug APK
 1. Download `app-debug.apk` to your Android device.
-2. In your device settings, enable **Install unknown apps** for your browser or file manager (under *Settings > Apps > Special app access > Install unknown apps*).
+2. Enable **Install unknown apps** for your browser or file manager.
 3. Open the downloaded `.apk` file and tap **Install**.
 
 ---
 
 ## Building from Source
-
-### Prerequisites
-- **JDK**: Java Development Kit 17 or newer.
-- **Android SDK**: API 36 (Build Tools 36.0.0).
-- **Gradle**: Uses the Gradle Wrapper included in the repository.
 
 ### Commands
 
@@ -172,29 +168,6 @@ To compile and assemble the debug APK:
 ```
 The resulting package will be output to:
 `app/build/outputs/apk/debug/app-debug.apk`
-
----
-
-## Release Signing Instructions (For Keneni)
-
-> [!CAUTION]
-> **DO NOT COMMIT KEYSTORES OR PASSWORDS TO GIT.**  
-> The repository's `.gitignore` explicitly excludes `*.keystore`, `*.jks`, and `local.properties`. Keep your signing key strictly on your private local workstation.
-
-The debug APK assembled by AI Studio is signed with a generic development key suitable for testing. To produce a production-ready signed release APK or Android App Bundle (AAB):
-
-1. **Generate your private release keystore** (run locally on your workstation):
-   ```bash
-   keytool -genkey -v -keystore my-release-key.jks -keyalg RSA -keysize 2048 -validity 10000 -alias personal-finance-key
-   ```
-2. **Build and sign your release build**:
-   ```bash
-   ./gradlew :app:assembleRelease
-   ```
-   Or sign via `apksigner`:
-   ```bash
-   apksigner sign --ks my-release-key.jks --out app-release-signed.apk app/build/outputs/apk/release/app-release-unsigned.apk
-   ```
 
 ---
 
