@@ -1,4 +1,4 @@
-# Personal Finance Analyzer (v1.0.4)
+# Personal Finance Analyzer (v1.0.5)
 
 > **Understand your money. Control your spending.**  
 > A lightweight, offline-first personal finance tracker built specifically for Ethiopian Birr (ETB) with Jetpack Compose, Material 3, and the Payno App clean light/dark design system.
@@ -10,23 +10,28 @@
 Personal Finance Analyzer is designed to deliver crystal-clear visibility into your personal cashflow without complexity, account logins, subscriptions, or cloud tracking. All financial records and settings reside exclusively on your physical device.
 
 - **Application ID**: `com.keneni.finance`
-- **Version**: `1.0.4` (versionCode `5`)
+- **Version**: `1.0.5` (versionCode `6`)
 - **Target OS**: Android 8.0+ (API level 26+)
 - **Primary Currency**: Ethiopian Birr (ETB)
 - **Demo Asset**: [`docs/demo/intro-video.mp4`](docs/demo/intro-video.mp4) *(Demo animation preview; trim to 4–5s if converting to GIF)*
 
 ---
 
-## What's New in v1.0.4 (Payno Design System & Local Notifications)
+## What's New in v1.0.5 (Payno App Layout Replica)
 
-1. **Payno App Design Palette & Light/Dark Modes**:
-   - Clean minimalist aesthetic inspired by Payno App: crisp light background (`#F4F7FA`), deep navy text and accents (`#1B2A4A`), soft rounded cards, and elegant typography.
-   - Full dark mode support (`#0B132B` deep navy background, dark blue-grey cards, white text).
-   - Instant quick **Sun/Moon theme toggle** on the Home screen header and a dedicated switch in Settings.
+1. **Payno Design System & Measurement-Accurate Layouts**:
+   - Canvas background with vertical pinstripes (`#F4F7FA` light / `#0B1220` dark).
+   - Top row avatar greeting and round notification bell.
+   - Available Balance hero block with thin elegant typography, trend pill, and top-right arrow button opening Total Detail.
+   - 4 round circular quick action buttons.
+   - Single soft 28dp-radius card grouping "My accounts" (with consistent provider icons) and "Recent transactions".
+   - Custom floating white/dark pill bottom bar with raised centre add button.
 2. **Local Notifications & Bell Unread Badge**:
    - Room database persistence for local notifications (`notifications` table).
-   - In-app **Notifications Screen** accessible via the Home screen bell icon with unread badge count, unread indicator dots, and "Mark all read" action.
-   - Automatically pushes local notifications when bank SMS messages are detected.
+   - In-app Notifications Screen and real system notifications for pending SMS items.
+3. **Robust Local SMS Reason Parser & Portability**:
+   - On-device detection of Ethiopian bank/mobile money alerts (Telebirr, CBE, Awash, BOA) with reason parsing and typing support.
+   - CSV and JSON export/import.
 
 ---
 

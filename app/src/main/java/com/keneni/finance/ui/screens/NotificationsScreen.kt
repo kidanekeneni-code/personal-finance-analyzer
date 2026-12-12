@@ -25,7 +25,6 @@ import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Sms
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,20 +32,20 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.keneni.finance.data.local.entity.NotificationEntity
+import com.keneni.finance.ui.components.PaynoBackground
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.viewmodel.NotificationsViewModel
@@ -54,7 +53,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NotificationsRoute(
     viewModel: NotificationsViewModel,
@@ -72,7 +70,6 @@ fun NotificationsRoute(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NotificationsScreen(
     notifications: List<NotificationEntity>,
@@ -83,120 +80,135 @@ fun NotificationsScreen(
 ) {
     val tokens = LocalRichPathTokens.current
     val financeColors = LocalFinanceColors.current
+    val isDark = financeColors.isDark
     val dateTimeFormatter = rememberDateTimeFormatter()
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
+    PaynoBackground {
+        Scaffold(
+            containerColor = Color.Transparent
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 680.dp)
+                        .padding(tokens.spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(tokens.spacing.md)
+                ) {
+                    // Header Row (Plain background, round white back button, bold title)
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Notifications",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        if (unreadCount > 0) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Surface(
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primary
+                                color = if (isDark) Color(0xFF1E293B) else Color(0xFFFFFFFF),
+                                shadowElevation = 2.dp,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clickable(onClick = onNavigateBack)
                             ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = "Back",
+                                        tint = MaterialTheme.colorScheme.onBackground,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Notifications",
+                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            if (unreadCount > 0) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary
+                                ) {
+                                    Text(
+                                        text = unreadCount.toString(),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (unreadCount > 0) {
+                            TextButton(onClick = onMarkAllRead) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DoneAll,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = unreadCount.toString(),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    text = "Mark all read",
+                                    style = MaterialTheme.typography.labelMedium
                                 )
                             }
                         }
                     }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back",
-                            tint = MaterialTheme.colorScheme.onBackground
-                        )
-                    }
-                },
-                actions = {
-                    if (unreadCount > 0) {
-                        TextButton(onClick = onMarkAllRead) {
+
+                    if (notifications.isEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
                             Icon(
-                                imageVector = Icons.Rounded.DoneAll,
+                                imageVector = Icons.Rounded.Notifications,
                                 contentDescription = null,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(64.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.height(16.dp))
                             Text(
-                                text = "Mark all read",
-                                style = MaterialTheme.typography.labelMedium
+                                text = "No notifications yet",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Bank SMS alerts and monthly insights will appear here.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
                             )
                         }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            if (notifications.isEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Notifications,
-                        contentDescription = null,
-                        modifier = Modifier.size(64.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = "No notifications yet",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Bank SMS alerts and monthly insights will appear here.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .widthIn(max = 680.dp),
-                    contentPadding = PaddingValues(tokens.spacing.md),
-                    verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm)
-                ) {
-                    items(notifications, key = { it.id }) { notif ->
-                        NotificationCard(
-                            notification = notif,
-                            dateTimeFormatter = dateTimeFormatter,
-                            onClick = {
-                                if (!notif.isRead) {
-                                    onMarkRead(notif.id)
-                                }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
+                            contentPadding = PaddingValues(bottom = 90.dp)
+                        ) {
+                            items(notifications, key = { it.id }) { notif ->
+                                NotificationCard(
+                                    notification = notif,
+                                    dateTimeFormatter = dateTimeFormatter,
+                                    onClick = {
+                                        if (!notif.isRead) {
+                                            onMarkRead(notif.id)
+                                        }
+                                    }
+                                )
                             }
-                        )
+                        }
                     }
                 }
             }
@@ -211,6 +223,7 @@ fun NotificationCard(
     onClick: () -> Unit
 ) {
     val financeColors = LocalFinanceColors.current
+    val isDark = financeColors.isDark
     val timeStr = remember(notification.timestamp) {
         val instant = Instant.ofEpochMilli(notification.timestamp)
         val zdt = instant.atZone(ZoneId.systemDefault())
@@ -220,14 +233,15 @@ fun NotificationCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick),
-        color = if (notification.isRead) MaterialTheme.colorScheme.surface else financeColors.cardSurfaceElevated,
-        shape = RoundedCornerShape(16.dp),
-        border = androidx.compose.foundation.BorderStroke(
-            width = 1.dp,
-            color = if (notification.isRead) financeColors.cardBorder else MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
-        )
+        color = if (notification.isRead) {
+            if (isDark) Color(0xFF131D38) else Color(0xFFFFFFFF)
+        } else {
+            if (isDark) Color(0xFF1E293B) else Color(0xFFEEF3F8)
+        },
+        shape = RoundedCornerShape(20.dp),
+        shadowElevation = 1.dp
     ) {
         Row(
             modifier = Modifier

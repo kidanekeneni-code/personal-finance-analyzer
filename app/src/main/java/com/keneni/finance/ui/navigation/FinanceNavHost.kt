@@ -22,12 +22,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.PieChartOutline
-import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PieChart
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +41,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,6 +59,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.keneni.finance.ui.components.GlowingIndicatorDot
+import com.keneni.finance.ui.components.PaynoBackground
+import com.keneni.finance.ui.components.PaynoBottomBar
+import com.keneni.finance.ui.components.TransactionEditorSheet
 import com.keneni.finance.ui.screens.AnalyticsRoute
 import com.keneni.finance.ui.screens.DashboardRoute
 import com.keneni.finance.ui.screens.SettingsRoute
@@ -87,8 +91,8 @@ enum class FinanceTab(
     ACTIVITY(
         route = "activity",
         label = "Activity",
-        selectedIcon = Icons.Rounded.ReceiptLong,
-        unselectedIcon = Icons.Outlined.ReceiptLong
+        selectedIcon = Icons.AutoMirrored.Rounded.ReceiptLong,
+        unselectedIcon = Icons.AutoMirrored.Outlined.ReceiptLong
     ),
     STATISTICS(
         route = "statistics",
@@ -217,97 +221,117 @@ fun FinanceAppShell(
     val analyticsViewModel: AnalyticsViewModel = viewModel(factory = viewModelFactory)
     val notificationsViewModel: com.keneni.finance.ui.viewmodel.NotificationsViewModel = viewModel(factory = viewModelFactory)
 
+    val dashboardUiState by dashboardViewModel.uiState.collectAsStateWithLifecycle()
+    var showAddSheet by remember { mutableStateOf(false) }
+
+    if (showAddSheet) {
+        TransactionEditorSheet(
+            categories = dashboardUiState.categories,
+            currencyCode = dashboardUiState.currencyCode,
+            existingTransaction = null,
+            onDismiss = { showAddSheet = false },
+            onSave = { tx ->
+                dashboardViewModel.saveTransaction(tx)
+                showAddSheet = false
+            },
+            onDelete = null
+        )
+    }
+
     val fadeMs = LocalRichPathTokens.current.motion.fadeDurationMs
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useNavigationRail = maxWidth >= 600.dp
+    PaynoBackground {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useNavigationRail = maxWidth >= 600.dp
 
-        if (useNavigationRail) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
-                    .statusBarsPadding()
-            ) {
-                if (!navState.isSettingsOpen && !navState.isNotificationsOpen && navState.currentDetail == null) {
-                    NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier.fillMaxHeight()
-                    ) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        FinanceTab.entries.forEach { tab ->
-                            val selected = navState.selectedTab == tab
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = { navState.selectTab(tab) },
-                                colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                ),
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = tab.label
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = tab.label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                modifier = Modifier.testTag("nav_rail_${tab.route}")
-                            )
-                        }
-                    }
-                    VerticalDivider(color = LocalFinanceColors.current.cardBorder)
-                }
-
-                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    FinanceContentArea(
-                        navState = navState,
-                        dashboardViewModel = dashboardViewModel,
-                        transactionsViewModel = transactionsViewModel,
-                        analyticsViewModel = analyticsViewModel,
-                        settingsViewModel = settingsViewModel,
-                        notificationsViewModel = notificationsViewModel,
-                        fadeMs = fadeMs
-                    )
-                }
-            }
-        } else {
-            Scaffold(
-                containerColor = MaterialTheme.colorScheme.background,
-                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                bottomBar = {
-                    if (!navState.isSettingsOpen && !navState.isNotificationsOpen && navState.currentDetail == null) {
-                        FinanceBottomNavigationBar(
-                            selectedTab = navState.selectedTab,
-                            onSelectTab = { navState.selectTab(it) }
-                        )
-                    }
-                }
-            ) { innerPadding ->
-                Box(
+            if (useNavigationRail) {
+                Row(
                     modifier = Modifier
                         .fillMaxSize()
                         .statusBarsPadding()
-                        .padding(innerPadding)
                 ) {
-                    FinanceContentArea(
-                        navState = navState,
-                        dashboardViewModel = dashboardViewModel,
-                        transactionsViewModel = transactionsViewModel,
-                        analyticsViewModel = analyticsViewModel,
-                        settingsViewModel = settingsViewModel,
-                        notificationsViewModel = notificationsViewModel,
-                        fadeMs = fadeMs
-                    )
+                    if (!navState.isSettingsOpen && !navState.isNotificationsOpen && navState.currentDetail == null) {
+                        NavigationRail(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.fillMaxHeight()
+                        ) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            FinanceTab.entries.forEach { tab ->
+                                val selected = navState.selectedTab == tab
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = { navState.selectTab(tab) },
+                                    colors = NavigationRailItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = tab.label
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = tab.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("nav_rail_${tab.route}")
+                                )
+                            }
+                        }
+                        VerticalDivider(color = LocalFinanceColors.current.cardBorder)
+                    }
+
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        FinanceContentArea(
+                            navState = navState,
+                            dashboardViewModel = dashboardViewModel,
+                            transactionsViewModel = transactionsViewModel,
+                            analyticsViewModel = analyticsViewModel,
+                            settingsViewModel = settingsViewModel,
+                            notificationsViewModel = notificationsViewModel,
+                            fadeMs = fadeMs
+                        )
+                    }
+                }
+            } else {
+                Scaffold(
+                    containerColor = Color.Transparent,
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    bottomBar = {
+                        if (!navState.isSettingsOpen && !navState.isNotificationsOpen && navState.currentDetail == null) {
+                            PaynoBottomBar(
+                                selectedTab = navState.selectedTab,
+                                onSelectTab = { navState.selectTab(it) },
+                                onAddClick = { showAddSheet = true },
+                                onOpenSettings = { navState.openSettings() }
+                            )
+                        }
+                    }
+                ) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .padding(innerPadding)
+                    ) {
+                        FinanceContentArea(
+                            navState = navState,
+                            dashboardViewModel = dashboardViewModel,
+                            transactionsViewModel = transactionsViewModel,
+                            analyticsViewModel = analyticsViewModel,
+                            settingsViewModel = settingsViewModel,
+                            notificationsViewModel = notificationsViewModel,
+                            fadeMs = fadeMs
+                        )
+                    }
                 }
             }
         }
@@ -398,104 +422,4 @@ private fun FinanceContentArea(
     }
 }
 
-@Composable
-private fun FinanceBottomNavigationBar(
-    selectedTab: FinanceTab,
-    onSelectTab: (FinanceTab) -> Unit
-) {
-    val financeColors = LocalFinanceColors.current
-    Surface(
-        color = if (financeColors.isDark) RichPathSurface else MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Subtle top neon-orange edge highlight in dark mode
-            if (financeColors.isDark) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    financeColors.cardBorder,
-                                    RichPathOrangePrimary.copy(alpha = 0.45f),
-                                    financeColors.cardBorder
-                                )
-                            )
-                        )
-                )
-            } else {
-                HorizontalDivider(color = financeColors.cardBorder)
-            }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FinanceTab.entries.forEach { tab ->
-                    val selected = selectedTab == tab
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { onSelectTab(tab) }
-                            .padding(vertical = 4.dp)
-                            .testTag("bottom_nav_${tab.route}"),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (selected) {
-                                        if (financeColors.isDark) RichPathOrangePrimary.copy(alpha = 0.16f)
-                                        else MaterialTheme.colorScheme.primaryContainer
-                                    } else {
-                                        Color.Transparent
-                                    }
-                                )
-                                .padding(horizontal = 16.dp, vertical = 5.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                contentDescription = tab.label,
-                                tint = if (selected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            if (selected) {
-                                GlowingIndicatorDot(
-                                    color = MaterialTheme.colorScheme.primary,
-                                    size = 4.dp
-                                )
-                            }
-                            Text(
-                                text = tab.label,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                ),
-                                color = if (selected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}

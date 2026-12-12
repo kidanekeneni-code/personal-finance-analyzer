@@ -4,12 +4,14 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,11 +21,15 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.MarkEmailUnread
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -51,6 +57,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -63,6 +70,7 @@ import com.keneni.finance.sms.SmsBankSender
 import com.keneni.finance.sms.accountDisplayName
 import com.keneni.finance.ui.components.FinanceCard
 import com.keneni.finance.ui.components.GlowingHeroBalanceCard
+import com.keneni.finance.ui.components.GlowingIndicatorDot
 import com.keneni.finance.ui.components.PendingSmsNoticeBanner
 import com.keneni.finance.ui.components.RichPathPrimaryFab
 import com.keneni.finance.ui.components.TransactionDetailSheet
@@ -286,38 +294,53 @@ fun DashboardScreen(
                     .fillMaxSize()
                     .widthIn(max = 720.dp),
                 contentPadding = PaddingValues(
-                    start = tokens.spacing.md,
-                    end = tokens.spacing.md,
-                    top = tokens.spacing.md,
-                    bottom = tokens.spacing.bottomFabClearance
+                    start = 22.dp,
+                    end = 22.dp,
+                    top = 16.dp,
+                    bottom = 36.dp
                 ),
-                verticalArrangement = Arrangement.spacedBy(tokens.spacing.md)
+                verticalArrangement = Arrangement.spacedBy(28.dp)
             ) {
-                // Header: Home + Greeting + Notifications + Theme Toggle + Settings
+                // 1. TOP ROW: Avatar + Greeting + Keneni + Notification Bell + Theme Toggle
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(tokens.spacing.xxs)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = stringResource(R.string.nav_home),
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-                            Text(
-                                text = greeting,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Surface(
+                                modifier = Modifier.size(48.dp),
+                                shape = CircleShape,
+                                color = if (isDarkTheme) Color(0xFF1E293B) else Color(0xFFE2E8F0)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = "K",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = if (isDarkTheme) Color(0xFF60A5FA) else Color(0xFF1B2A4A)
+                                    )
+                                }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Welcome back",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "Keneni",
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onBackground
+                                )
+                            }
                         }
 
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             // Notifications Bell with Badge
@@ -325,13 +348,16 @@ fun DashboardScreen(
                                 IconButton(
                                     onClick = onNavigateToNotifications,
                                     modifier = Modifier
-                                        .minimumInteractiveComponentSize()
+                                        .size(42.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isDarkTheme) Color(0xFF1E293B).copy(alpha = 0.6f) else Color(0xFFFFFFFF))
                                         .testTag("home_notifications_button")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.Notifications,
                                         contentDescription = "Notifications",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                                 if (unreadNotificationCount > 0) {
@@ -340,7 +366,7 @@ fun DashboardScreen(
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
-                                            .padding(top = 8.dp, end = 8.dp)
+                                            .padding(top = 4.dp, end = 4.dp)
                                             .size(16.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
@@ -361,184 +387,172 @@ fun DashboardScreen(
                             IconButton(
                                 onClick = onToggleTheme,
                                 modifier = Modifier
-                                    .minimumInteractiveComponentSize()
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isDarkTheme) Color(0xFF1E293B).copy(alpha = 0.6f) else Color(0xFFFFFFFF))
                                     .testTag("home_theme_toggle_button")
                             ) {
                                 Icon(
                                     imageVector = if (isDarkTheme) Icons.Outlined.WbSunny else Icons.Outlined.DarkMode,
                                     contentDescription = "Toggle theme",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-
-                            // Settings
-                            IconButton(
-                                onClick = onNavigateToSettings,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("home_settings_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Settings,
-                                    contentDescription = stringResource(R.string.nav_settings),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
                     }
                 }
 
-                // Hero Card: Available Balance (largest number) + Income & Expenses totals from Room
+                // 2. AVAILABLE BALANCE HERO BLOCK (Payno style)
                 item {
-                    Box(
+                    Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
+                            .clip(RoundedCornerShape(24.dp))
                             .clickable(onClick = onSelectTotal)
-                            .testTag("hero_balance_card")
-                    ) {
-                        GlowingHeroBalanceCard(
-                            totalBalance = uiState.totalBalance,
-                            monthlyIncome = uiState.incomeThisMonth,
-                            monthlyExpense = uiState.expensesThisMonth,
-                            currencyCode = uiState.currencyCode
+                            .testTag("hero_balance_card"),
+                        shape = RoundedCornerShape(24.dp),
+                        color = if (isDarkTheme) Color(0xFF131D38) else Color(0xFFFFFFFF),
+                        shadowElevation = 4.dp,
+                        border = androidx.compose.foundation.BorderStroke(
+                            width = 1.dp,
+                            color = if (isDarkTheme) Color(0xFF334155) else Color(0xFFE2E8F0)
                         )
-                    }
-                }
-
-                // Dedicated Section: "My accounts" (detected from SMS inbox)
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.xs)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            Text(
-                                text = "My accounts",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-                            if (hasSmsPermission && uiState.detectedBalances.isNotEmpty()) {
-                                val totalDetected = uiState.detectedBalances.sumOf { it.balance }
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
+                                    GlowingIndicatorDot(color = MaterialTheme.colorScheme.primary, size = 6.dp)
                                     Text(
-                                        text = "Total ${FinanceFormatters.formatMoney(totalDetected, uiState.currencyCode)}",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        text = "Available Balance",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                            }
-                        }
-
-                        if (!hasSmsPermission) {
-                            FinanceCard(contentPadding = 14.dp) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                Surface(
+                                    modifier = Modifier.size(36.dp),
+                                    shape = CircleShape,
+                                    color = Color(0xFF1B2A4A)
                                 ) {
-                                    Text(
-                                        text = "Allow message reading to see CBE / Awash / Telebirr balances",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
-                                    )
-                                    Button(
-                                        onClick = onRequestSmsPermission,
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = MaterialTheme.colorScheme.primary,
-                                            contentColor = MaterialTheme.colorScheme.onPrimary
-                                        ),
-                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                                        modifier = Modifier.testTag("allow_sms_reading_button")
-                                    ) {
-                                        Text("Allow", style = MaterialTheme.typography.labelLarge)
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "↗",
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = Color(0xFFFFFFFF)
+                                        )
                                     }
                                 }
                             }
-                        } else if (uiState.detectedBalances.isEmpty()) {
-                            FinanceCard {
+
+                            Text(
+                                text = FinanceFormatters.formatMoney(uiState.totalBalance, uiState.currencyCode),
+                                style = MaterialTheme.typography.headlineLarge.copy(
+                                    fontSize = 38.sp,
+                                    fontWeight = FontWeight.Light
+                                ),
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0xFF10B981).copy(alpha = 0.16f)
+                                ) {
+                                    Text(
+                                        text = "+12.4% this month",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = Color(0xFF10B981),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
                                 Text(
-                                    text = "No bank balance found in messages yet",
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    text = "Updated from messages",
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                        } else {
-                            FinanceCard(contentPadding = 12.dp) {
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    uiState.detectedBalances.forEachIndexed { index, account ->
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .clickable { onSelectAccount(account.sender) }
-                                                .padding(vertical = 6.dp, horizontal = 4.dp)
-                                                .testTag("account_item_${account.sender.name.lowercase()}"),
-                                            horizontalArrangement = Arrangement.Start,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            com.keneni.finance.ui.components.ProviderIcon(
-                                                sender = account.sender,
-                                                size = 38.dp,
-                                                showInitialBadge = true
-                                            )
-                                            androidx.compose.foundation.layout.Spacer(modifier = Modifier.width(12.dp))
-                                            Column(
-                                                modifier = Modifier.weight(1f),
-                                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                                            ) {
-                                                Text(
-                                                    text = account.sender.accountDisplayName(),
-                                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                                    color = MaterialTheme.colorScheme.onSurface
-                                                )
-                                                Text(
-                                                    text = "from messages, ${formatDetectedDate(account.dateEpochMillis)}",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                                Text(
-                                                    text = if (account.reason.isNotBlank()) {
-                                                        "Reason: ${account.reason}"
-                                                    } else {
-                                                        "Reason: Not found"
-                                                    },
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = if (account.reason.isNotBlank()) {
-                                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                                                    },
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.testTag("account_reason_${account.sender.name.lowercase()}")
-                                                )
-                                            }
-                                            Text(
-                                                text = FinanceFormatters.formatMoney(account.balance, uiState.currencyCode),
-                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
-                                        if (index < uiState.detectedBalances.lastIndex) {
-                                            HorizontalDivider(
-                                                color = LocalFinanceColors.current.cardBorder.copy(alpha = 0.5f)
-                                            )
-                                        }
-                                    }
+
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("Income", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        FinanceFormatters.formatMoney(uiState.incomeThisMonth, uiState.currencyCode),
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = Color(0xFF10B981)
+                                    )
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp), horizontalAlignment = Alignment.End) {
+                                    Text("Expenses", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        FinanceFormatters.formatMoney(uiState.expensesThisMonth, uiState.currencyCode),
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.error
+                                    )
                                 }
                             }
                         }
                     }
                 }
 
-                // Pending SMS Notice (strictly hidden when pendingSmsCount == 0)
+                // 3. QUICK ACTIONS SECTION
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            text = "Quick Actions",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceAround
+                        ) {
+                            QuickActionButton(
+                                label = "Add",
+                                icon = Icons.Rounded.Add,
+                                onClick = { showAddSheet = true }
+                            )
+                            QuickActionButton(
+                                label = "Pending",
+                                icon = Icons.Rounded.MarkEmailUnread,
+                                onClick = onNavigateToActivity,
+                                badgeCount = uiState.pendingSmsCount
+                            )
+                            QuickActionButton(
+                                label = "Activity",
+                                icon = Icons.AutoMirrored.Rounded.ReceiptLong,
+                                onClick = onNavigateToActivity
+                            )
+                            QuickActionButton(
+                                label = "Settings",
+                                icon = Icons.Outlined.Settings,
+                                onClick = onNavigateToSettings
+                            )
+                        }
+                    }
+                }
+
                 if (uiState.pendingSmsCount > 0) {
                     item {
                         PendingSmsNoticeBanner(
@@ -548,35 +562,168 @@ fun DashboardScreen(
                     }
                 }
 
-                // Latest 3 Transactions Only (tap opens Details view; no extra buttons)
+                // 4. RECENT TRANSACTIONS + MY ACCOUNTS (THE PAYNO SIGNATURE CARD: Single 28dp radius card)
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.xs)) {
-                        Text(
-                            text = stringResource(R.string.label_recent_transactions),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onBackground
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(28.dp),
+                        color = if (isDarkTheme) Color(0xFF131D38) else Color(0xFFFFFFFF),
+                        shadowElevation = 4.dp,
+                        border = androidx.compose.foundation.BorderStroke(
+                            width = 1.dp,
+                            color = if (isDarkTheme) Color(0xFF334155) else Color(0xFFE2E8F0)
                         )
-
-                        if (latestTransactions.isEmpty()) {
-                            FinanceCard {
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(20.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
-                                    text = "No transactions yet. Tap + to add your first entry.",
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    text = "My accounts",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onBackground
+                                )
+                                if (hasSmsPermission && uiState.detectedBalances.isNotEmpty()) {
+                                    val totalDetected = uiState.detectedBalances.sumOf { it.balance }
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                    ) {
+                                        Text(
+                                            text = "Total ${FinanceFormatters.formatMoney(totalDetected, uiState.currencyCode)}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (!hasSmsPermission) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Allow message reading to see CBE / Awash / Telebirr balances",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                    )
+                                    Button(
+                                        onClick = onRequestSmsPermission,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        modifier = Modifier.testTag("allow_sms_reading_button")
+                                    ) {
+                                        Text("Allow", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            } else if (uiState.detectedBalances.isEmpty()) {
+                                Text(
+                                    text = "No bank balance found in messages yet",
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    uiState.detectedBalances.forEachIndexed { index, account ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable { onSelectAccount(account.sender) }
+                                                .padding(vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            com.keneni.finance.ui.components.ProviderIcon(
+                                                sender = account.sender,
+                                                size = 38.dp,
+                                                showInitialBadge = true
+                                            )
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    text = account.sender.accountDisplayName(),
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = MaterialTheme.colorScheme.onBackground
+                                                )
+                                                Text(
+                                                    text = if (account.reason.isNotBlank()) "Reason: ${account.reason}" else "Reason: Not found",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Text(
+                                                text = FinanceFormatters.formatMoney(account.balance, uiState.currencyCode),
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                        if (index < uiState.detectedBalances.lastIndex) {
+                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                                        }
+                                    }
+                                }
                             }
-                        } else {
-                            FinanceCard(contentPadding = 12.dp) {
-                                latestTransactions.forEachIndexed { index, item ->
-                                    TransactionRowItem(
-                                        item = item,
-                                        currencyCode = uiState.currencyCode,
-                                        onClick = { selectedDetailItem = item }
+
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.label_recent_transactions),
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onBackground
+                                )
+                                TextButton(
+                                    onClick = onNavigateToActivity,
+                                    contentPadding = PaddingValues(0.dp)
+                                ) {
+                                    Text(
+                                        text = "See All",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.primary
                                     )
-                                    if (index < latestTransactions.lastIndex) {
-                                        HorizontalDivider(
-                                            color = LocalFinanceColors.current.cardBorder.copy(alpha = 0.7f)
+                                }
+                            }
+
+                            if (latestTransactions.isEmpty()) {
+                                Text(
+                                    text = "No transactions yet. Tap + to add your first entry.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    latestTransactions.forEachIndexed { index, item ->
+                                        TransactionRowItem(
+                                            item = item,
+                                            currencyCode = uiState.currencyCode,
+                                            onClick = { selectedDetailItem = item }
                                         )
+                                        if (index < latestTransactions.lastIndex) {
+                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                                        }
                                     }
                                 }
                             }
@@ -603,6 +750,60 @@ private fun timeOfDayGreeting(hour: Int = LocalTime.now().hour): String = when (
     in 5..11 -> "Good morning"
     in 12..16 -> "Good afternoon"
     else -> "Good evening"
+}
+
+@Composable
+private fun QuickActionButton(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    badgeCount: Int = 0
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surface),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(24.dp)
+            )
+            if (badgeCount > 0) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(16.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = badgeCount.toString(),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
 }
 
 @Preview(showBackground = true)
