@@ -13,11 +13,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -79,8 +86,12 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun DashboardRoute(
     viewModel: DashboardViewModel,
+    unreadNotificationCount: Int = 0,
+    isDarkTheme: Boolean = true,
     onNavigateToActivity: () -> Unit,
     onNavigateToSettings: () -> Unit,
+    onNavigateToNotifications: () -> Unit,
+    onToggleTheme: () -> Unit,
     onSelectAccount: (SmsBankSender) -> Unit,
     onSelectTotal: () -> Unit
 ) {
@@ -119,6 +130,8 @@ fun DashboardRoute(
     DashboardScreen(
         uiState = uiState,
         hasSmsPermission = hasSmsPermission,
+        unreadNotificationCount = unreadNotificationCount,
+        isDarkTheme = isDarkTheme,
         onRequestSmsPermission = {
             permissionLauncher.launch(
                 arrayOf(
@@ -132,6 +145,8 @@ fun DashboardRoute(
         onDeleteTransaction = viewModel::deleteTransaction,
         onNavigateToActivity = onNavigateToActivity,
         onNavigateToSettings = onNavigateToSettings,
+        onNavigateToNotifications = onNavigateToNotifications,
+        onToggleTheme = onToggleTheme,
         onSelectAccount = onSelectAccount,
         onSelectTotal = onSelectTotal
     )
@@ -141,12 +156,16 @@ fun DashboardRoute(
 fun DashboardScreen(
     uiState: DashboardUiState,
     hasSmsPermission: Boolean = false,
+    unreadNotificationCount: Int = 0,
+    isDarkTheme: Boolean = true,
     onRequestSmsPermission: () -> Unit = {},
     onDismissSmsPermissionPrompt: () -> Unit = {},
     onSaveTransaction: (TransactionEntity) -> Unit = {},
     onDeleteTransaction: (Long) -> Unit = {},
     onNavigateToActivity: () -> Unit = {},
     onNavigateToSettings: () -> Unit = {},
+    onNavigateToNotifications: () -> Unit = {},
+    onToggleTheme: () -> Unit = {},
     onSelectAccount: (SmsBankSender) -> Unit = {},
     onSelectTotal: () -> Unit = {}
 ) {
@@ -274,7 +293,7 @@ fun DashboardScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(tokens.spacing.md)
             ) {
-                // Header: Home + Greeting + Single Settings Gear Icon
+                // Header: Home + Greeting + Notifications + Theme Toggle + Settings
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -296,17 +315,75 @@ fun DashboardScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        IconButton(
-                            onClick = onNavigateToSettings,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("home_settings_button")
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Settings,
-                                contentDescription = stringResource(R.string.nav_settings),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            // Notifications Bell with Badge
+                            Box {
+                                IconButton(
+                                    onClick = onNavigateToNotifications,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("home_notifications_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Notifications,
+                                        contentDescription = "Notifications",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (unreadNotificationCount > 0) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(top = 8.dp, end = 8.dp)
+                                            .size(16.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = if (unreadNotificationCount > 9) "9+" else unreadNotificationCount.toString(),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = MaterialTheme.colorScheme.onPrimary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Theme Toggle (Sun / Moon)
+                            IconButton(
+                                onClick = onToggleTheme,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("home_theme_toggle_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (isDarkTheme) Icons.Outlined.WbSunny else Icons.Outlined.DarkMode,
+                                    contentDescription = "Toggle theme",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            // Settings
+                            IconButton(
+                                onClick = onNavigateToSettings,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("home_settings_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Settings,
+                                    contentDescription = stringResource(R.string.nav_settings),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -403,9 +480,15 @@ fun DashboardScreen(
                                                 .clickable { onSelectAccount(account.sender) }
                                                 .padding(vertical = 6.dp, horizontal = 4.dp)
                                                 .testTag("account_item_${account.sender.name.lowercase()}"),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            horizontalArrangement = Arrangement.Start,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
+                                            com.keneni.finance.ui.components.ProviderIcon(
+                                                sender = account.sender,
+                                                size = 38.dp,
+                                                showInitialBadge = true
+                                            )
+                                            androidx.compose.foundation.layout.Spacer(modifier = Modifier.width(12.dp))
                                             Column(
                                                 modifier = Modifier.weight(1f),
                                                 verticalArrangement = Arrangement.spacedBy(2.dp)

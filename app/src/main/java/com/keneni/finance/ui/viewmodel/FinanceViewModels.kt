@@ -67,6 +67,12 @@ class AppSettingsViewModel(
         }
     }
 
+    fun setDarkTheme(isDark: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setDarkTheme(isDark)
+        }
+    }
+
     suspend fun generateCsvExport(): String = repository.generateCsvExport()
 
     suspend fun generateJsonBackup(): String {
@@ -708,6 +714,38 @@ class CategoriesViewModel(
     fun deleteCustomCategory(category: CategoryEntity) {
         viewModelScope.launch {
             repository.deleteCustomCategory(category)
+        }
+    }
+}
+
+// ---------------- Notifications ----------------
+
+class NotificationsViewModel(
+    private val repository: FinanceRepository
+) : ViewModel() {
+    val notifications: StateFlow<List<com.keneni.finance.data.local.entity.NotificationEntity>> =
+        repository.allNotifications.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val unreadCount: StateFlow<Int> =
+        repository.unreadNotificationCount.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = 0
+        )
+
+    fun markAllRead() {
+        viewModelScope.launch {
+            repository.markAllNotificationsRead()
+        }
+    }
+
+    fun markRead(id: Long) {
+        viewModelScope.launch {
+            repository.markNotificationRead(id)
         }
     }
 }

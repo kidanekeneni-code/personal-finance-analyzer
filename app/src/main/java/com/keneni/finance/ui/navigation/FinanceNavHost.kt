@@ -111,24 +111,26 @@ sealed class DetailDestination {
 class FinanceNavigationState(
     initialTab: FinanceTab = FinanceTab.HOME,
     initialSettingsOpen: Boolean = false,
+    initialNotificationsOpen: Boolean = false,
     initialPreviousTab: FinanceTab = FinanceTab.HOME,
     initialDetail: DetailDestination? = null
 ) {
     var selectedTab by mutableStateOf(initialTab)
     var isSettingsOpen by mutableStateOf(initialSettingsOpen)
+    var isNotificationsOpen by mutableStateOf(initialNotificationsOpen)
     var previousTabBeforeSettings by mutableStateOf(initialPreviousTab)
     var currentDetail by mutableStateOf<DetailDestination?>(initialDetail)
 
     fun selectTab(tab: FinanceTab) {
         currentDetail = null
-        if (isSettingsOpen) {
-            isSettingsOpen = false
-        }
+        isSettingsOpen = false
+        isNotificationsOpen = false
         selectedTab = tab
     }
 
     fun openSettings() {
         currentDetail = null
+        isNotificationsOpen = false
         previousTabBeforeSettings = selectedTab
         isSettingsOpen = true
     }
@@ -136,6 +138,16 @@ class FinanceNavigationState(
     fun closeSettings() {
         isSettingsOpen = false
         selectedTab = previousTabBeforeSettings
+    }
+
+    fun openNotifications() {
+        currentDetail = null
+        isSettingsOpen = false
+        isNotificationsOpen = true
+    }
+
+    fun closeNotifications() {
+        isNotificationsOpen = false
     }
 
     fun openDetail(destination: DetailDestination) {
@@ -160,6 +172,10 @@ class FinanceNavigationState(
                 closeSettings()
                 true
             }
+            isNotificationsOpen -> {
+                closeNotifications()
+                true
+            }
             selectedTab != FinanceTab.HOME -> {
                 selectedTab = FinanceTab.HOME
                 true
@@ -170,12 +186,13 @@ class FinanceNavigationState(
 
     companion object {
         val Saver: Saver<FinanceNavigationState, Any> = listSaver(
-            save = { listOf(it.selectedTab.name, it.isSettingsOpen, it.previousTabBeforeSettings.name) },
+            save = { listOf(it.selectedTab.name, it.isSettingsOpen, it.isNotificationsOpen, it.previousTabBeforeSettings.name) },
             restore = { saved ->
                 FinanceNavigationState(
                     initialTab = runCatching { FinanceTab.valueOf(saved[0] as String) }.getOrDefault(FinanceTab.HOME),
                     initialSettingsOpen = saved[1] as? Boolean ?: false,
-                    initialPreviousTab = runCatching { FinanceTab.valueOf(saved[2] as String) }.getOrDefault(FinanceTab.HOME)
+                    initialNotificationsOpen = saved[2] as? Boolean ?: false,
+                    initialPreviousTab = runCatching { FinanceTab.valueOf(saved[3] as String) }.getOrDefault(FinanceTab.HOME)
                 )
             }
         )
@@ -190,14 +207,15 @@ fun FinanceAppShell(
         FinanceNavigationState()
     }
 ) {
-    // Intercept back button when detail open, settings open, or not on Home
-    BackHandler(enabled = navState.currentDetail != null || navState.isSettingsOpen || navState.selectedTab != FinanceTab.HOME) {
+    // Intercept back button when detail open, settings open, notifications open, or not on Home
+    BackHandler(enabled = navState.currentDetail != null || navState.isSettingsOpen || navState.isNotificationsOpen || navState.selectedTab != FinanceTab.HOME) {
         navState.handleBack()
     }
 
     val dashboardViewModel: DashboardViewModel = viewModel(factory = viewModelFactory)
     val transactionsViewModel: TransactionsViewModel = viewModel(factory = viewModelFactory)
     val analyticsViewModel: AnalyticsViewModel = viewModel(factory = viewModelFactory)
+    val notificationsViewModel: com.keneni.finance.ui.viewmodel.NotificationsViewModel = viewModel(factory = viewModelFactory)
 
     val fadeMs = LocalRichPathTokens.current.motion.fadeDurationMs
 
@@ -211,7 +229,7 @@ fun FinanceAppShell(
                     .background(MaterialTheme.colorScheme.background)
                     .statusBarsPadding()
             ) {
-                if (!navState.isSettingsOpen && navState.currentDetail == null) {
+                if (!navState.isSettingsOpen && !navState.isNotificationsOpen && navState.currentDetail == null) {
                     NavigationRail(
                         containerColor = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.fillMaxHeight()
@@ -257,6 +275,7 @@ fun FinanceAppShell(
                         transactionsViewModel = transactionsViewModel,
                         analyticsViewModel = analyticsViewModel,
                         settingsViewModel = settingsViewModel,
+                        notificationsViewModel = notificationsViewModel,
                         fadeMs = fadeMs
                     )
                 }
@@ -266,7 +285,7 @@ fun FinanceAppShell(
                 containerColor = MaterialTheme.colorScheme.background,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 bottomBar = {
-                    if (!navState.isSettingsOpen && navState.currentDetail == null) {
+                    if (!navState.isSettingsOpen && !navState.isNotificationsOpen && navState.currentDetail == null) {
                         FinanceBottomNavigationBar(
                             selectedTab = navState.selectedTab,
                             onSelectTab = { navState.selectTab(it) }
@@ -286,6 +305,7 @@ fun FinanceAppShell(
                         transactionsViewModel = transactionsViewModel,
                         analyticsViewModel = analyticsViewModel,
                         settingsViewModel = settingsViewModel,
+                        notificationsViewModel = notificationsViewModel,
                         fadeMs = fadeMs
                     )
                 }
@@ -301,10 +321,13 @@ private fun FinanceContentArea(
     transactionsViewModel: TransactionsViewModel,
     analyticsViewModel: AnalyticsViewModel,
     settingsViewModel: AppSettingsViewModel,
+    notificationsViewModel: com.keneni.finance.ui.viewmodel.NotificationsViewModel,
     fadeMs: Int
 ) {
     val currentDetail = navState.currentDetail
     val context = androidx.compose.ui.platform.LocalContext.current
+    val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+    val unreadNotifCount by notificationsViewModel.unreadCount.collectAsStateWithLifecycle()
 
     if (currentDetail != null) {
         val uiState by dashboardViewModel.uiState.collectAsStateWithLifecycle()
@@ -340,6 +363,11 @@ private fun FinanceContentArea(
                 )
             }
         }
+    } else if (navState.isNotificationsOpen) {
+        com.keneni.finance.ui.screens.NotificationsRoute(
+            viewModel = notificationsViewModel,
+            onNavigateBack = { navState.closeNotifications() }
+        )
     } else if (navState.isSettingsOpen) {
         SettingsRoute(
             viewModel = settingsViewModel,
@@ -354,8 +382,12 @@ private fun FinanceContentArea(
             when (tab) {
                 FinanceTab.HOME -> DashboardRoute(
                     viewModel = dashboardViewModel,
+                    unreadNotificationCount = unreadNotifCount,
+                    isDarkTheme = settingsState.isDarkTheme,
                     onNavigateToActivity = { navState.selectTab(FinanceTab.ACTIVITY) },
                     onNavigateToSettings = { navState.openSettings() },
+                    onNavigateToNotifications = { navState.openNotifications() },
+                    onToggleTheme = { settingsViewModel.setDarkTheme(!settingsState.isDarkTheme) },
                     onSelectAccount = { sender -> navState.openDetail(DetailDestination.Account(sender)) },
                     onSelectTotal = { navState.openDetail(DetailDestination.Total) }
                 )

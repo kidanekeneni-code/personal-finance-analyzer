@@ -1787,6 +1787,30 @@ class FinanceUnitTest {
         assertTrue(nav.handleBack())
         assertNull(nav.currentDetail)
     }
+
+    @Test
+    fun providerIconMappingAndSpecsAreConsistent() {
+        val telebirrSpec = com.keneni.finance.ui.components.getProviderVisualSpec(SmsBankSender.TELEBIRR)
+        assertEquals("Telebirr", telebirrSpec.label)
+        assertEquals("T", telebirrSpec.initial)
+        assertNotNull(telebirrSpec.icon)
+
+        val cbeSpec = com.keneni.finance.ui.components.getProviderVisualSpec(SmsBankSender.CBE)
+        assertEquals("CBE", cbeSpec.label)
+        assertEquals("C", cbeSpec.initial)
+
+        val awashSpec = com.keneni.finance.ui.components.getProviderVisualSpec(SmsBankSender.AWASH)
+        assertEquals("Awash", awashSpec.label)
+        assertEquals("A", awashSpec.initial)
+
+        val boaSpec = com.keneni.finance.ui.components.getProviderVisualSpec(SmsBankSender.BOA)
+        assertEquals("Abyssinia / BOA", boaSpec.label)
+        assertEquals("B", boaSpec.initial)
+
+        val manualSpec = com.keneni.finance.ui.components.getProviderVisualSpec(null)
+        assertEquals("Manual / Cash", manualSpec.label)
+        assertEquals("M", manualSpec.initial)
+    }
 }
 
 

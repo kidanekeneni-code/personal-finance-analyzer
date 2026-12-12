@@ -39,6 +39,7 @@ import com.keneni.finance.sms.DetectedAccountBalance
 import com.keneni.finance.sms.SmsBankSender
 import com.keneni.finance.sms.accountDisplayName
 import com.keneni.finance.ui.components.FinanceCard
+import com.keneni.finance.ui.components.ProviderIcon
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.theme.RichPathCardPrimary
@@ -241,19 +242,11 @@ fun TotalDetailScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
-                                            Surface(
-                                                shape = RoundedCornerShape(10.dp),
-                                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.AccountBalance,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier
-                                                        .padding(8.dp)
-                                                        .size(20.dp)
-                                                )
-                                            }
+                                            ProviderIcon(
+                                                sender = account.sender,
+                                                size = 40.dp,
+                                                showInitialBadge = true
+                                            )
                                             Column {
                                                 Text(
                                                     text = account.sender.accountDisplayName(),

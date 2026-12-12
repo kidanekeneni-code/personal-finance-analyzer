@@ -1,7 +1,7 @@
-# Personal Finance Analyzer (v1.0.3)
+# Personal Finance Analyzer (v1.0.4)
 
 > **Understand your money. Control your spending.**  
-> A lightweight, offline-first personal finance tracker built specifically for Ethiopian Birr (ETB) with Jetpack Compose, Material 3, and the RichPath (Deep Black & Neon Orange) design system.
+> A lightweight, offline-first personal finance tracker built specifically for Ethiopian Birr (ETB) with Jetpack Compose, Material 3, and the Payno App clean light/dark design system.
 
 ---
 
@@ -10,26 +10,23 @@
 Personal Finance Analyzer is designed to deliver crystal-clear visibility into your personal cashflow without complexity, account logins, subscriptions, or cloud tracking. All financial records and settings reside exclusively on your physical device.
 
 - **Application ID**: `com.keneni.finance`
-- **Version**: `1.0.3` (versionCode `4`)
+- **Version**: `1.0.4` (versionCode `5`)
 - **Target OS**: Android 8.0+ (API level 26+)
 - **Primary Currency**: Ethiopian Birr (ETB)
 - **Demo Asset**: [`docs/demo/intro-video.mp4`](docs/demo/intro-video.mp4) *(Demo animation preview; trim to 4–5s if converting to GIF)*
 
 ---
 
-## What's New in v1.0.3 (Futuristic Tap-for-Details & Hallmark Design Pass)
+## What's New in v1.0.4 (Payno Design System & Local Notifications)
 
-1. **Futuristic Tap-for-Details Screens**:
-   - **Tap any My Accounts Card** (Telebirr, CBE, Awash, BOA) → **Account Detail Screen**: Big glowing balance, provider name, reason from latest message (with an edit button to update and persist the reason instantly), last message date, share of total balance, balance history line/area chart built from past SMS inbox messages (~30 points sorted by date), recent movements list with amounts and reasons, and total in / total out summary.
-   - **Tap the Home Hero Balance Card** → **Total Wealth Breakdown Screen**: Net available balance, monthly income/expense summary, and a per-account breakdown list with balance share percentage where tapping any account instantly opens its detailed account view.
-   - **Tap any Transaction** (Home recent list or Activity tab) → **Transaction Detail Sheet**: Big amount with color indicator, category icon badge, date, source (`Manual` or `SMS`), provider, editable description/reason, and category comparison context.
-2. **Hallmark Anti-AI-Slop Design Principles**:
-   - Built around the user's core job: how much you have, why it changed, and what happened in 3 seconds.
-   - Large real numbers first, plain human-readable reasons, one clean chart that earns its place, followed by recent movements.
-   - Strict floor gates: high contrast ratio, touch targets $\ge 48\text{dp}$, no overlapping text, subtle transitions, real device data only. Varied surface depth and rich black/orange neon aesthetics.
-3. **Robust History Parsing & Tests**:
-   - Local SMS history parsing extracts balance points across inbox messages with safe math guards against NaN, infinity, or division-by-zero.
-   - Full test coverage for balance history parsing, reason persistence, and deterministic navigation state machine.
+1. **Payno App Design Palette & Light/Dark Modes**:
+   - Clean minimalist aesthetic inspired by Payno App: crisp light background (`#F4F7FA`), deep navy text and accents (`#1B2A4A`), soft rounded cards, and elegant typography.
+   - Full dark mode support (`#0B132B` deep navy background, dark blue-grey cards, white text).
+   - Instant quick **Sun/Moon theme toggle** on the Home screen header and a dedicated switch in Settings.
+2. **Local Notifications & Bell Unread Badge**:
+   - Room database persistence for local notifications (`notifications` table).
+   - In-app **Notifications Screen** accessible via the Home screen bell icon with unread badge count, unread indicator dots, and "Mark all read" action.
+   - Automatically pushes local notifications when bank SMS messages are detected.
 
 ---
 

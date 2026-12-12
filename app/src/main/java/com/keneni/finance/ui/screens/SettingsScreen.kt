@@ -26,6 +26,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Info
@@ -259,6 +261,7 @@ fun SettingsRoute(
         smsStatusNotice = effectiveNotice,
         snackbarHostState = snackbarHostState,
         onNavigateBack = onNavigateBack,
+        onToggleTheme = viewModel::setDarkTheme,
         onToggleSmsDetection = { desiredEnabled ->
             if (!desiredEnabled) {
                 smsStatusNotice = null
@@ -294,6 +297,7 @@ fun SettingsScreen(
     smsStatusNotice: String? = null,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onNavigateBack: (() -> Unit)? = null,
+    onToggleTheme: (Boolean) -> Unit = {},
     onToggleSmsDetection: (Boolean) -> Unit,
     onExportCsv: () -> Unit = {},
     onBackupJson: () -> Unit = {},
@@ -351,6 +355,48 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.headlineMedium,
                             color = MaterialTheme.colorScheme.onBackground
                         )
+                    }
+                }
+
+                // Theme Toggle Switch card
+                item(key = "settings_theme_switch") {
+                    FinanceCard(contentPadding = 16.dp) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onToggleTheme(!uiState.isDarkTheme) }
+                                .padding(vertical = 4.dp)
+                                .testTag("settings_theme_row"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (uiState.isDarkTheme) Icons.Outlined.DarkMode else Icons.Outlined.WbSunny,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Dark theme",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = if (uiState.isDarkTheme) "Dark mode enabled" else "Light mode enabled (Payno clean light)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Switch(
+                                checked = uiState.isDarkTheme,
+                                onCheckedChange = onToggleTheme,
+                                modifier = Modifier.testTag("settings_dark_theme_switch")
+                            )
+                        }
                     }
                 }
 

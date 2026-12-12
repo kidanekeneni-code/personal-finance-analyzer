@@ -174,6 +174,11 @@ fun AccountDetailScreen(
                                 tint = MaterialTheme.colorScheme.onBackground
                             )
                         }
+                        com.keneni.finance.ui.components.ProviderIcon(
+                            sender = sender,
+                            size = 36.dp,
+                            showInitialBadge = false
+                        )
                         Text(
                             text = sender.displayName,
                             style = MaterialTheme.typography.headlineMedium,

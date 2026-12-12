@@ -10,6 +10,7 @@ import androidx.room.Update
 import com.keneni.finance.data.local.entity.BudgetEntity
 import com.keneni.finance.data.local.entity.CategoryEntity
 import com.keneni.finance.data.local.entity.HandledSmsKeyEntity
+import com.keneni.finance.data.local.entity.NotificationEntity
 import com.keneni.finance.data.local.entity.PendingSmsEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionType
@@ -152,4 +153,26 @@ interface HandledSmsKeyDao {
     @Query("DELETE FROM handled_sms_keys")
     suspend fun deleteAll()
 }
+
+@Dao
+interface NotificationDao {
+    @Query("SELECT * FROM notifications ORDER BY timestamp DESC")
+    fun observeAllNotifications(): Flow<List<NotificationEntity>>
+
+    @Query("SELECT COUNT(*) FROM notifications WHERE isRead = 0")
+    fun observeUnreadCount(): Flow<Int>
+
+    @Query("UPDATE notifications SET isRead = 1")
+    suspend fun markAllAsRead()
+
+    @Query("UPDATE notifications SET isRead = 1 WHERE id = :id")
+    suspend fun markAsRead(id: Long)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertNotification(notification: NotificationEntity): Long
+
+    @Query("DELETE FROM notifications")
+    suspend fun deleteAllNotifications()
+}
+
 

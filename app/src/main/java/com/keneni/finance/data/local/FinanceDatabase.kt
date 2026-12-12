@@ -10,12 +10,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.keneni.finance.data.local.dao.BudgetDao
 import com.keneni.finance.data.local.dao.CategoryDao
 import com.keneni.finance.data.local.dao.HandledSmsKeyDao
+import com.keneni.finance.data.local.dao.NotificationDao
 import com.keneni.finance.data.local.dao.PendingSmsDao
 import com.keneni.finance.data.local.dao.TransactionDao
 import com.keneni.finance.data.local.entity.BudgetEntity
 import com.keneni.finance.data.local.entity.CategoryEntity
 import com.keneni.finance.data.local.entity.FinanceTypeConverters
 import com.keneni.finance.data.local.entity.HandledSmsKeyEntity
+import com.keneni.finance.data.local.entity.NotificationEntity
 import com.keneni.finance.data.local.entity.PendingSmsEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
 
@@ -25,9 +27,10 @@ import com.keneni.finance.data.local.entity.TransactionEntity
         TransactionEntity::class,
         BudgetEntity::class,
         PendingSmsEntity::class,
-        HandledSmsKeyEntity::class
+        HandledSmsKeyEntity::class,
+        NotificationEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 @TypeConverters(FinanceTypeConverters::class)
@@ -37,6 +40,7 @@ abstract class FinanceDatabase : RoomDatabase() {
     abstract fun budgetDao(): BudgetDao
     abstract fun pendingSmsDao(): PendingSmsDao
     abstract fun handledSmsKeyDao(): HandledSmsKeyDao
+    abstract fun notificationDao(): NotificationDao
 
     companion object {
         private const val DATABASE_NAME = "personal_finance_analyzer.db"
@@ -96,6 +100,27 @@ abstract class FinanceDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `notifications` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `message` TEXT NOT NULL,
+                        `timestamp` INTEGER NOT NULL,
+                        `isRead` INTEGER NOT NULL DEFAULT 0,
+                        `type` TEXT NOT NULL DEFAULT 'INFO',
+                        `dedupeKey` TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_notifications_dedupeKey` ON `notifications` (`dedupeKey`)"
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: FinanceDatabase? = null
 
@@ -106,7 +131,7 @@ abstract class FinanceDatabase : RoomDatabase() {
                     FinanceDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

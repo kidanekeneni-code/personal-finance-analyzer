@@ -9,6 +9,7 @@ import com.keneni.finance.data.local.FinanceDatabase
 import com.keneni.finance.data.local.entity.BudgetEntity
 import com.keneni.finance.data.local.entity.CategoryEntity
 import com.keneni.finance.data.local.entity.HandledSmsKeyEntity
+import com.keneni.finance.data.local.entity.NotificationEntity
 import com.keneni.finance.data.local.entity.PendingSmsEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionSource
@@ -30,6 +31,7 @@ class FinanceRepository(
     private val budgetDao = database.budgetDao()
     private val pendingSmsDao = database.pendingSmsDao()
     private val handledSmsKeyDao = database.handledSmsKeyDao()
+    private val notificationDao = database.notificationDao()
 
     val allCategories: Flow<List<CategoryEntity>> = categoryDao.observeAllCategories()
     val allTransactions: Flow<List<TransactionWithCategory>> =
@@ -37,6 +39,8 @@ class FinanceRepository(
     val allBudgets: Flow<List<BudgetEntity>> = budgetDao.observeAllBudgets()
     val pendingSmsCount: Flow<Int> = pendingSmsDao.observePendingCount()
     val allPendingSms: Flow<List<PendingSmsEntity>> = pendingSmsDao.observeAllPendingSms()
+    val allNotifications: Flow<List<NotificationEntity>> = notificationDao.observeAllNotifications()
+    val unreadNotificationCount: Flow<Int> = notificationDao.observeUnreadCount()
 
     fun observeTransactionById(id: Long): Flow<TransactionWithCategory?> =
         transactionDao.observeTransactionById(id)
@@ -108,8 +112,40 @@ class FinanceRepository(
                     isApproved = false
                 )
             )
-            insertedId != -1L
+            val success = insertedId != -1L
+            if (success) {
+                notificationDao.insertNotification(
+                    NotificationEntity(
+                        title = "New Bank SMS Detected",
+                        message = "${parsed.sender.displayName}: Received ${parsed.amount} ETB. Tap Activity to review.",
+                        type = "SMS",
+                        dedupeKey = "notif_${parsed.dedupeKey}",
+                        timestamp = System.currentTimeMillis()
+                    )
+                )
+            }
+            success
         }
+    }
+
+    suspend fun markAllNotificationsRead() = withContext(Dispatchers.IO) {
+        notificationDao.markAllAsRead()
+    }
+
+    suspend fun markNotificationRead(id: Long) = withContext(Dispatchers.IO) {
+        notificationDao.markAsRead(id)
+    }
+
+    suspend fun pushNotification(title: String, message: String, type: String = "INFO", dedupeKey: String) = withContext(Dispatchers.IO) {
+        notificationDao.insertNotification(
+            NotificationEntity(
+                title = title,
+                message = message,
+                type = type,
+                dedupeKey = dedupeKey,
+                timestamp = System.currentTimeMillis()
+            )
+        )
     }
 
     suspend fun updatePendingSmsReason(pendingId: Long, reason: String) = withContext(Dispatchers.IO) {

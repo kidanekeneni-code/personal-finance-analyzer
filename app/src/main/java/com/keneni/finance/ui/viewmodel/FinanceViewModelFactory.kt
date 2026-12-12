@@ -45,6 +45,11 @@ class FinanceViewModelFactory(
                     repository = container.financeRepository
                 ) as T
 
+            modelClass.isAssignableFrom(NotificationsViewModel::class.java) ->
+                NotificationsViewModel(
+                    repository = container.financeRepository
+                ) as T
+
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
     }

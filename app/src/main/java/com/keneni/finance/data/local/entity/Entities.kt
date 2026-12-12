@@ -114,3 +114,18 @@ data class HandledSmsKeyEntity(
     val handledAt: Long = System.currentTimeMillis()
 )
 
+@Entity(
+    tableName = "notifications",
+    indices = [Index(value = ["dedupeKey"], unique = true)]
+)
+data class NotificationEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val message: String,
+    val timestamp: Long = System.currentTimeMillis(),
+    val isRead: Boolean = false,
+    val type: String = "INFO",
+    val dedupeKey: String
+)
+
+

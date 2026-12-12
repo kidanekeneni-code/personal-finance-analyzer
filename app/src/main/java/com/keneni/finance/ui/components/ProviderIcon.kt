@@ -1,0 +1,132 @@
+package com.keneni.finance.ui.components
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.Wallet
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.keneni.finance.sms.SmsBankSender
+
+data class ProviderVisualSpec(
+    val label: String,
+    val initial: String,
+    val icon: ImageVector,
+    val containerColorLight: Color,
+    val containerColorDark: Color,
+    val iconTintLight: Color,
+    val iconTintDark: Color
+)
+
+fun getProviderVisualSpec(sender: SmsBankSender?): ProviderVisualSpec {
+    return when (sender) {
+        SmsBankSender.TELEBIRR -> ProviderVisualSpec(
+            label = "Telebirr",
+            initial = "T",
+            icon = Icons.Outlined.PhoneAndroid,
+            containerColorLight = Color(0xFFDCFCE7), // soft green
+            containerColorDark = Color(0xFF064E3B),
+            iconTintLight = Color(0xFF16A34A),
+            iconTintDark = Color(0xFF4ADE80)
+        )
+        SmsBankSender.CBE -> ProviderVisualSpec(
+            label = "CBE",
+            initial = "C",
+            icon = Icons.Outlined.AccountBalance,
+            containerColorLight = Color(0xFFE0E7FF), // navy/purple
+            containerColorDark = Color(0xFF312E81),
+            iconTintLight = Color(0xFF3730A3),
+            iconTintDark = Color(0xFF818CF8)
+        )
+        SmsBankSender.AWASH -> ProviderVisualSpec(
+            label = "Awash",
+            initial = "A",
+            icon = Icons.Outlined.AccountBalance,
+            containerColorLight = Color(0xFFCCFBF1), // teal
+            containerColorDark = Color(0xFF042F2E),
+            iconTintLight = Color(0xFF0D9488),
+            iconTintDark = Color(0xFF2DD4BF)
+        )
+        SmsBankSender.BOA -> ProviderVisualSpec(
+            label = "Abyssinia / BOA",
+            initial = "B",
+            icon = Icons.Outlined.AccountBalance,
+            containerColorLight = Color(0xFFFEF3C7), // amber
+            containerColorDark = Color(0xFF451A03),
+            iconTintLight = Color(0xFFD97706),
+            iconTintDark = Color(0xFFFBBF24)
+        )
+        null -> ProviderVisualSpec(
+            label = "Manual / Cash",
+            initial = "M",
+            icon = Icons.Outlined.Wallet,
+            containerColorLight = Color(0xFFEEF3F8),
+            containerColorDark = Color(0xFF1E293B),
+            iconTintLight = Color(0xFF475569),
+            iconTintDark = Color(0xFF94A3B8)
+        )
+    }
+}
+
+@Composable
+fun ProviderIcon(
+    sender: SmsBankSender?,
+    modifier: Modifier = Modifier,
+    size: androidx.compose.ui.unit.Dp = 40.dp,
+    showInitialBadge: Boolean = false
+) {
+    val spec = getProviderVisualSpec(sender)
+    val isDark = com.keneni.finance.ui.theme.LocalFinanceColors.current.isDark
+    val bg = if (isDark) spec.containerColorDark else spec.containerColorLight
+    val tint = if (isDark) spec.iconTintDark else spec.iconTintLight
+
+    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
+        Surface(
+            shape = CircleShape,
+            color = bg,
+            modifier = Modifier.size(size)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = spec.icon,
+                    contentDescription = spec.label,
+                    tint = tint,
+                    modifier = Modifier.size(size * 0.5f)
+                )
+            }
+        }
+        if (showInitialBadge) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(16.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = spec.initial,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                }
+            }
+        }
+    }
+}
