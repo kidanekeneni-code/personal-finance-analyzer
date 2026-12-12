@@ -349,12 +349,20 @@ fun TransactionEditorSheet(
                 }
             }
 
-            // 5. Optional Note Field
+            // 5. Optional Reason / Note Field
+            val isSmsTransaction = existingTransaction?.source == TransactionSource.SMS
             OutlinedTextField(
                 value = noteText,
                 onValueChange = { noteText = it },
-                label = { Text("Note (optional)") },
-                placeholder = { Text("Add a short note...") },
+                label = {
+                    Text(if (isSmsTransaction) "Reason" else "Note / Reason (optional)")
+                },
+                placeholder = {
+                    Text(
+                        if (isSmsTransaction) "Type the reason (optional)"
+                        else "Add a short note or reason..."
+                    )
+                },
                 minLines = 2,
                 maxLines = 3,
                 shape = RoundedCornerShape(14.dp),
@@ -551,10 +559,11 @@ fun TransactionDetailSheet(
                     value = tx.source.label
                 )
                 HorizontalDivider(color = financeColors.cardBorder)
+                val isSms = tx.source == TransactionSource.SMS
                 DetailRow(
                     icon = Icons.Rounded.Notes,
-                    label = "Note",
-                    value = tx.note.ifBlank { "—" }
+                    label = if (isSms) "Reason" else "Note / Reason",
+                    value = tx.note.ifBlank { if (isSms) "Not found" else "—" }
                 )
             }
 

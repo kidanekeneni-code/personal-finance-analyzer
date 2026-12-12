@@ -124,7 +124,8 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
         fun serializeBalances(balances: List<DetectedAccountBalance>): String {
             return balances.joinToString(";;") { item ->
                 val safeSnippet = item.snippet.replace(";;", " ").replace("|", " ")
-                "${item.sender.name}|${item.balance}|${item.dateEpochMillis}|$safeSnippet"
+                val safeReason = item.reason.replace(";;", " ").replace("|", " ")
+                "${item.sender.name}|${item.balance}|${item.dateEpochMillis}|$safeSnippet|$safeReason"
             }
         }
 
@@ -137,8 +138,9 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
                     val balance = parts[1].toDoubleOrNull()
                     val date = parts[2].toLongOrNull()
                     val snippet = if (parts.size >= 4) parts[3] else ""
+                    val reason = if (parts.size >= 5) parts[4] else ""
                     if (sender != null && balance != null && date != null) {
-                        DetectedAccountBalance(sender, balance, date, snippet)
+                        DetectedAccountBalance(sender, balance, date, snippet, reason)
                     } else null
                 } else null
             }

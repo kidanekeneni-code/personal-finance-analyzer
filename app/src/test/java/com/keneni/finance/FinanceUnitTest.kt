@@ -397,7 +397,7 @@ class FinanceUnitTest {
         )
 
         val lines = csv.trimEnd().lines()
-        assertEquals("date,type,amount,category,description,source", lines.first())
+        assertEquals("date,type,amount,category,reason,source", lines.first())
         assertFalse(csv.contains("Should not export"))
         assertFalse(csv.contains("9999.00"))
         assertTrue(csv.contains("2026-12-10,EXPENSE,1250.50,Food,\"Lunch, \"\"special\"\"\nline 2\",Manual"))
@@ -1512,7 +1512,246 @@ class FinanceUnitTest {
         val formattedNaN = FinanceFormatters.formatMoney(Double.NaN, "ETB")
         assertEquals("ETB 0.00", formattedNaN)
     }
+
+    @Test
+    fun testSmsReasonParserNamedPartiesUtilitiesAndPurposes() {
+        // 1. Transfer to named person (full phone & service charge & balance & ref stripped)
+        val telebirrTransfer =
+            "You have transferred ETB 500.00 to Abebe Kebede (0911223344) on 12/12/2026. Service charge is ETB 2.00. Txn ID: TB123456. Your current balance is ETB 1,200.00."
+        val r1 = LocalSmsTransactionParser.extractReason("127", telebirrTransfer)
+        assertEquals("Transfer to Abebe Kebede", r1)
+
+        // 2. Received from named person (full phone & URL & ref stripped)
+        val telebirrReceived =
+            "You have received ETB 1,500.00 from Sara Tadesse (+251911998877) on 2026-12-11. Ref: TB778899. Visit https://telebirr.et/r/TB778899. Your balance is ETB 4,500.00."
+        val r2 = LocalSmsTransactionParser.extractReason("Telebirr", telebirrReceived)
+        assertEquals("Received from Sara Tadesse", r2)
+
+        // 3. Payment to Ethio Telecom
+        val ethioTelecomPay =
+            "CBE: You have paid ETB 850.00 to Ethio Telecom for internet bill. Ref: FT554433. Available balance is ETB 3,150.00."
+        val r3 = LocalSmsTransactionParser.extractReason("CBE", ethioTelecomPay)
+        assertEquals("Payment to Ethio Telecom", r3)
+
+        // 4. Paid for airtime / utilities (airtime, electricity, water, internet)
+        assertEquals(
+            "Paid for airtime",
+            LocalSmsTransactionParser.extractReason(
+                "127",
+                "You have paid ETB 100.00 for airtime recharge. Txn ID: TB888999. Balance is ETB 450.00."
+            )
+        )
+        assertEquals(
+            "Paid for electricity",
+            LocalSmsTransactionParser.extractReason(
+                "CBE",
+                "Your account 100012345678 has been debited ETB 420.00 for electricity bill. Balance is ETB 2,100.00."
+            )
+        )
+        assertEquals(
+            "Paid for water",
+            LocalSmsTransactionParser.extractReason(
+                "AwashBank",
+                "AwashBank: Bill payment of ETB 180.00 for water supply. Ref: AW112233. Balance is ETB 900.00."
+            )
+        )
+        assertEquals(
+            "Paid for internet",
+            LocalSmsTransactionParser.extractReason(
+                "127",
+                "You paid ETB 350.00 for internet package. Current balance is ETB 600.00."
+            )
+        )
+
+        // 5. Salary
+        val salarySms =
+            "Dear Customer, your account 1000****5678 has been credited with ETB 15,000.00 for Monthly Salary. Ref: FT123456. Available balance is ETB 18,500.00."
+        assertEquals("Salary", LocalSmsTransactionParser.extractReason("CBE", salarySms))
+
+        // 6. Merchant payment & Purchase at shop
+        val merchantSms =
+            "Telebirr: Merchant payment of ETB 320.00 to Kaldis Coffee. Txn ID: TB445566. Balance: ETB 800.00."
+        assertEquals("Merchant payment: Kaldis Coffee", LocalSmsTransactionParser.extractReason("127", merchantSms))
+
+        val purchaseSms =
+            "CBE: Purchase of ETB 640.00 at Shoa Supermarket via POS. Ref: FT654321. Current balance is ETB 2,100.00."
+        assertEquals("Purchase at Shoa Supermarket", LocalSmsTransactionParser.extractReason("CBE", purchaseSms))
+
+        // 7. ATM withdrawal
+        val atmSms =
+            "AwashBank: Dear customer, your account 01320123456789 is debited with ETB 2,000.00 for ATM Cash Withdrawal at Bole Branch on 10-12-2026. Current balance is ETB 40.00."
+        assertEquals("Cash withdrawal at ATM", LocalSmsTransactionParser.extractReason("AwashBank", atmSms))
+
+        // 8. Loan repayment
+        val loanSms =
+            "CBE: Your account has been debited ETB 2,500.00 for loan repayment. Available balance ETB 5,000.00."
+        assertEquals("Loan repayment", LocalSmsTransactionParser.extractReason("CBE", loanSms))
+
+        // 9. Standalone service charge
+        val feeSms =
+            "Bank of Abyssinia: Debited ETB 15.00 for monthly service charge. Ref: BOA991122. Remaining balance: ETB 2,450.00."
+        assertEquals("Service charge", LocalSmsTransactionParser.extractReason("Abyssinia", feeSms))
+
+        // 10. Masked phone/account allowed ONLY when already masked in message
+        val maskedTransferSms =
+            "You have transferred ETB 250.00 to 0911****44 on 12/12/2026. Balance is ETB 30.00."
+        assertEquals("Transfer to 0911****44", LocalSmsTransactionParser.extractReason("127", maskedTransferSms))
+    }
+
+    @Test
+    fun testSmsReasonParserRejectsOtpPromoUnknownAndNeverLeaksSensitiveData() {
+        // 1. Reason not found -> empty string
+        val plainCreditSms =
+            "Dear Customer, your account 100012345678 has been credited with ETB 5,200.50. Ref: FT987654321. Available balance is ETB 12,000.00."
+        assertEquals("", LocalSmsTransactionParser.extractReason("CBE", plainCreditSms))
+
+        // 2. Incoming credit with trailing "Service charge ETB 0.00" should NOT fabricate "Service charge"
+        val creditWithZeroFee =
+            "Dear Customer, your account 100012345678 has been credited with ETB 500.00. Service charge ETB 0.00. Balance is ETB 1,000.00."
+        assertEquals("", LocalSmsTransactionParser.extractReason("CBE", creditWithZeroFee))
+
+        // 3. OTP ignored -> empty
+        val otpSms =
+            "Your CBE OTP verification code is 876543 for transfer to Abebe. Do not share this code."
+        assertEquals("", LocalSmsTransactionParser.extractReason("CBE", otpSms))
+
+        // 4. Promo ignored -> empty
+        val promoSms =
+            "Promotion: Pay for electricity via Telebirr and win a bonus! Dial *127# to subscribe."
+        assertEquals("", LocalSmsTransactionParser.extractReason("127", promoSms))
+
+        // 5. Non-allowlisted sender ignored -> empty
+        assertEquals(
+            "",
+            LocalSmsTransactionParser.extractReason("RANDOM_SENDER", "Transferred ETB 500 to Abebe Kebede.")
+        )
+
+        // 6. Full unmasked account/phone/balance/ref/URL MUST NOT leak into reason
+        val leakySms =
+            "CBE: Transferred ETB 900.00 to 10001234567890 Ref: FT99887766 https://apps.cbe.com.et/r/123 Balance is ETB 30.00."
+        val leakyReason = LocalSmsTransactionParser.extractReason("CBE", leakySms)
+        assertFalse(leakyReason.contains("10001234567890"))
+        assertFalse(leakyReason.contains("FT99887766"))
+        assertFalse(leakyReason.contains("https://"))
+        assertFalse(leakyReason.contains("900.00"))
+        assertFalse(leakyReason.contains("30.00"))
+        assertEquals("", leakyReason)
+
+        // 7. Length capped at ~60 chars for very long merchant/recipient names
+        val veryLongShopSms =
+            "CBE: Purchase of ETB 1,200.00 at Addis Ababa International Grand Supermarket And Wholesale Trading Center PLC. Balance is ETB 4,000.00."
+        val cappedReason = LocalSmsTransactionParser.extractReason("CBE", veryLongShopSms)
+        assertTrue(cappedReason.isNotEmpty())
+        assertTrue(
+            "Reason exceeded max length (${cappedReason.length}): $cappedReason",
+            cappedReason.length <= LocalSmsTransactionParser.MAX_REASON_LENGTH
+        )
+        assertTrue(cappedReason.startsWith("Purchase at Addis Ababa"))
+    }
+
+    @Test
+    fun testBalanceAndPendingParsersPopulateReasonAndPreservePendingRules() {
+        val ts = 1_796_985_600_000L
+
+        // Balance alert for outgoing transfer extracts BOTH balance and reason (display-only)
+        val cbeOutgoing =
+            "CBE: You have transferred ETB 200.00 to Abebe Kebede. Ref: FT112233. Your current balance is ETB 30.00."
+        val balanceDetected = LocalSmsTransactionParser.parseBalanceAlert("CBE", cbeOutgoing, ts)
+        assertNotNull(balanceDetected)
+        assertEquals(30.0, balanceDetected!!.balance, 0.001)
+        assertEquals("Transfer to Abebe Kebede", balanceDetected.reason)
+
+        // Outgoing transfer MUST still be rejected for pending transaction creation (preserve v1.0.1 rule)
+        assertNull(LocalSmsTransactionParser.parseIncomingAlert("CBE", cbeOutgoing, ts))
+
+        // Balance alert with no reason -> empty reason string (UI displays "Reason: Not found")
+        val awashPlain =
+            "AwashBank: Dear customer, your current balance is ETB 40.00. Ref: AW998877."
+        val awashBalance = LocalSmsTransactionParser.parseBalanceAlert("AwashBank", awashPlain, ts)
+        assertNotNull(awashBalance)
+        assertEquals(40.0, awashBalance!!.balance, 0.001)
+        assertEquals("", awashBalance.reason)
+
+        // Incoming credit populates reason on ParsedSmsIncome
+        val telebirrIncoming =
+            "You have received ETB 1,500.00 from Sara Tadesse. Txn ID: TB556677. Current balance is ETB 4,500.00."
+        val parsedIncome = LocalSmsTransactionParser.parseIncomingAlert("127", telebirrIncoming, ts)
+        assertNotNull(parsedIncome)
+        assertEquals(1500.0, parsedIncome!!.amount, 0.001)
+        assertEquals("Received from Sara Tadesse", parsedIncome.reason)
+    }
+
+    @Test
+    fun testDataStoreBalancesSerializationPreservesReasonAndLegacyV101Format() {
+        val balances = listOf(
+            DetectedAccountBalance(
+                sender = SmsBankSender.CBE,
+                balance = 30.0,
+                dateEpochMillis = 1702300000000L,
+                snippet = "CBE snippet",
+                reason = "Transfer to Abebe"
+            ),
+            DetectedAccountBalance(
+                sender = SmsBankSender.AWASH,
+                balance = 40.0,
+                dateEpochMillis = 1702300050000L,
+                snippet = "Awash snippet",
+                reason = ""
+            )
+        )
+
+        val serialized = UserPreferencesRepository.serializeBalances(balances)
+        val restored = UserPreferencesRepository.deserializeBalances(serialized)
+        assertEquals(2, restored.size)
+        assertEquals("Transfer to Abebe", restored[0].reason)
+        assertEquals("", restored[1].reason)
+
+        // Backwards compatibility: v1.0.1 4-part string without reason still restores cleanly
+        val legacyRaw = "CBE|30.0|1702300000000|CBE balance is ETB 30.00"
+        val legacyRestored = UserPreferencesRepository.deserializeBalances(legacyRaw)
+        assertEquals(1, legacyRestored.size)
+        assertEquals(SmsBankSender.CBE, legacyRestored[0].sender)
+        assertEquals(30.0, legacyRestored[0].balance, 0.001)
+        assertEquals("", legacyRestored[0].reason)
+    }
+
+    @Test
+    fun testJsonBackupIncludesReasonAndRestoreToleratesLegacyBackupsWithoutReason() {
+        val categories = DefaultCategories.allDefaults.mapIndexed { idx, cat -> cat.copy(id = idx + 1L) }
+        val salaryCat = categories.first { it.name == "Salary" }
+        val smsTx = TransactionEntity(
+            id = 50L,
+            title = "Salary",
+            amount = 5000.0,
+            type = TransactionType.INCOME,
+            categoryId = salaryCat.id,
+            dateEpochMillis = 1_796_900_000_000L,
+            note = "Received from Sara",
+            paymentMethod = "Telebirr",
+            source = TransactionSource.SMS,
+            isApproved = true,
+            createdAt = 1_796_900_000_100L
+        )
+        val json = BackupExportCodec.encodeJsonBackup(
+            categories = categories,
+            transactions = listOf(smsTx),
+            settings = BackupSettingsSnapshot(smsDetectionEnabled = true),
+            exportedAtEpochMillis = 1_797_000_000_000L
+        )
+        assertTrue(json.contains("\"reason\": \"Received from Sara\""))
+
+        // Simulate legacy backup without "reason" field
+        val legacyWithoutReason = json.replace("      \"reason\": \"Received from Sara\",\n", "")
+        val parsedLegacy = BackupExportCodec.parseAndValidateJsonBackup(legacyWithoutReason).getOrThrow()
+        assertEquals("Received from Sara", parsedLegacy.transactions.first().note)
+
+        // Simulate legacy backup with neither "reason" nor "note" -> defaults cleanly to empty string
+        val legacyWithoutBoth = legacyWithoutReason.replace("      \"note\": \"Received from Sara\",\n", "")
+        val parsedEmpty = BackupExportCodec.parseAndValidateJsonBackup(legacyWithoutBoth).getOrThrow()
+        assertEquals("", parsedEmpty.transactions.first().note)
+    }
 }
+
 
 
 

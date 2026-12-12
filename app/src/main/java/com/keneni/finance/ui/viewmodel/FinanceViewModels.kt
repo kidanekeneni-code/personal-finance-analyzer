@@ -339,9 +339,15 @@ class TransactionsViewModel(
         }
     }
 
-    fun approvePendingSms(pendingId: Long, categoryId: Long? = null) {
+    fun updatePendingSmsReason(pendingId: Long, reason: String) {
         viewModelScope.launch {
-            repository.approvePendingSms(pendingId, categoryId)
+            repository.updatePendingSmsReason(pendingId, reason)
+        }
+    }
+
+    fun approvePendingSms(pendingId: Long, categoryId: Long? = null, reasonOverride: String? = null) {
+        viewModelScope.launch {
+            repository.approvePendingSms(pendingId, categoryId, reasonOverride)
         }
     }
 

@@ -29,6 +29,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,9 +63,11 @@ import com.keneni.finance.ui.components.TransactionDetailSheet
 import com.keneni.finance.ui.components.TransactionEditorSheet
 import com.keneni.finance.ui.components.TransactionRowItem
 import com.keneni.finance.ui.preview.SamplePreviewData
+import androidx.compose.ui.graphics.Color
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
+import com.keneni.finance.ui.theme.RichPathCardElevated
 import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.viewmodel.TransactionsUiState
 import com.keneni.finance.ui.viewmodel.TransactionsViewModel
@@ -77,6 +81,7 @@ fun TransactionsRoute(
         uiState = uiState,
         onSaveTransaction = viewModel::saveTransaction,
         onDeleteTransaction = viewModel::deleteTransaction,
+        onUpdatePendingReason = viewModel::updatePendingSmsReason,
         onApprovePending = viewModel::approvePendingSms,
         onApprovePendingWithEdits = viewModel::approvePendingWithEdits,
         onRejectPending = viewModel::rejectPendingSms
@@ -88,14 +93,15 @@ fun TransactionsScreen(
     uiState: TransactionsUiState,
     onSaveTransaction: (TransactionEntity) -> Unit,
     onDeleteTransaction: (Long) -> Unit,
-    onApprovePending: (Long, Long?) -> Unit = { _, _ -> },
+    onUpdatePendingReason: (Long, String) -> Unit = { _, _ -> },
+    onApprovePending: (Long, Long?, String?) -> Unit = { _, _, _ -> },
     onApprovePendingWithEdits: (Long, TransactionEntity) -> Unit = { _, _ -> },
     onRejectPending: (Long) -> Unit = {}
 ) {
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
-    var editingPendingItem by remember { mutableStateOf<PendingSmsEntity?>(null) }
+    var editingPendingItem by remember { mutableStateOf<Pair<PendingSmsEntity, String>?>(null) }
     var selectedDetailItem by remember { mutableStateOf<TransactionWithCategory?>(null) }
 
     // Phase 4 Transaction Editor Sheet for editing approved transactions
@@ -117,10 +123,10 @@ fun TransactionsScreen(
     }
 
     // Reusable Phase 4 Transaction Editor Sheet pre-filled for editing a pending SMS before approve
-    editingPendingItem?.let { pending ->
+    editingPendingItem?.let { (pending, draftReason) ->
         val defaultIncomeCat = uiState.categories.firstOrNull { it.type == TransactionType.INCOME }
             ?: DefaultCategories.incomeDefaults.first()
-        val prefilledTx = remember(pending) {
+        val prefilledTx = remember(pending, draftReason) {
             TransactionEntity(
                 id = 0L,
                 title = defaultIncomeCat.name,
@@ -128,8 +134,7 @@ fun TransactionsScreen(
                 type = TransactionType.INCOME,
                 categoryId = defaultIncomeCat.id,
                 dateEpochMillis = pending.dateEpochMillis,
-                note = pending.referenceId?.let { "Ref: $it" }
-                    ?: pending.bodyPreview.ifBlank { "SMS from ${pending.senderName}" }.take(80),
+                note = draftReason.trim(),
                 paymentMethod = pending.senderName,
                 source = TransactionSource.SMS,
                 isApproved = true,
@@ -250,9 +255,10 @@ fun TransactionsScreen(
                         item = item,
                         currencyCode = uiState.currencyCode,
                         categoryName = incomeCat.name,
-                        onApprove = { onApprovePending(item.id, incomeCat.id) },
+                        onReasonChange = { newReason -> onUpdatePendingReason(item.id, newReason) },
+                        onApprove = { reason -> onApprovePending(item.id, incomeCat.id, reason) },
                         onReject = { onRejectPending(item.id) },
-                        onEdit = { editingPendingItem = item }
+                        onEdit = { reason -> editingPendingItem = item to reason }
                     )
                 }
 
@@ -332,12 +338,14 @@ fun PendingSmsCard(
     item: PendingSmsEntity,
     currencyCode: String,
     categoryName: String,
-    onApprove: () -> Unit,
+    onReasonChange: (String) -> Unit = {},
+    onApprove: (String) -> Unit,
     onReject: () -> Unit,
-    onEdit: () -> Unit,
+    onEdit: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val financeColors = LocalFinanceColors.current
+    var reasonText by remember(item.id) { mutableStateOf(item.detectedReason) }
 
     FinanceCard(
         modifier = modifier.testTag("pending_sms_card_${item.id}"),
@@ -426,21 +434,48 @@ fun PendingSmsCard(
                 }
             }
 
-            // Reference ID if present
+            // Detected Reason status + inline editable Reason field
+            Text(
+                text = if (reasonText.isNotBlank()) "Reason: ${reasonText.trim()}" else "Reason: Not found",
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontWeight = if (reasonText.isNotBlank()) FontWeight.Medium else FontWeight.Normal
+                ),
+                color = if (reasonText.isNotBlank()) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("pending_reason_status_${item.id}")
+            )
+
+            OutlinedTextField(
+                value = reasonText,
+                onValueChange = { updated ->
+                    reasonText = updated
+                    onReasonChange(updated)
+                },
+                label = { Text("Reason") },
+                placeholder = { Text("Type the reason (optional)") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = if (financeColors.isDark) RichPathCardElevated else Color.Transparent,
+                    unfocusedContainerColor = if (financeColors.isDark) RichPathCardElevated else Color.Transparent
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("pending_reason_input_${item.id}")
+            )
+
+            // Reference ID metadata if present (kept separate from reason)
             if (!item.referenceId.isNullOrBlank()) {
                 Text(
                     text = "Ref: ${item.referenceId}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("pending_ref_${item.id}")
-                )
-            } else if (item.bodyPreview.isNotBlank()) {
-                Text(
-                    text = item.bodyPreview,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -452,7 +487,7 @@ fun PendingSmsCard(
             ) {
                 // 1. Approve (1 tap)
                 Button(
-                    onClick = onApprove,
+                    onClick = { onApprove(reasonText.trim()) },
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
@@ -477,7 +512,7 @@ fun PendingSmsCard(
 
                 // 2. Edit before approve
                 OutlinedButton(
-                    onClick = onEdit,
+                    onClick = { onEdit(reasonText.trim()) },
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier

@@ -452,7 +452,7 @@ fun SettingsScreen(
                     InfoSectionCard(
                         icon = Icons.Rounded.Info,
                         title = "About SMS permission",
-                        body = "Receive-SMS permission is optional and is requested only when you turn SMS detection on. This direct APK build does not read your past inbox messages and does not claim Google Play SMS approval. Manual transaction entry always works without SMS permission."
+                        body = "SMS permissions are optional and used only locally on your phone to show detected balances and transaction reasons from allowlisted senders (Telebirr, CBE, Awash, BOA) and to queue incoming credit alerts for your approval. This direct APK build does not claim Google Play SMS approval. Manual transaction entry always works without SMS permission."
                     )
                 }
 
@@ -461,7 +461,7 @@ fun SettingsScreen(
                     InfoSectionCard(
                         icon = Icons.Rounded.Lock,
                         title = "Privacy & offline storage",
-                        body = "All transactions, categories, and pending alerts stay strictly on your device in local storage. This app works offline with no cloud upload, no AI/cloud scanning, no analytics, and no bank login. When SMS detection is enabled, only incoming money alerts from Telebirr, CBE, Awash, and BOA are parsed locally into pending review items."
+                        body = "All transactions, categories, balances, reasons, and pending alerts stay strictly on your device in local storage. This app has no internet permission and works 100% offline with no cloud upload, no AI/cloud scanning, no analytics, and no bank login."
                     )
                 }
 

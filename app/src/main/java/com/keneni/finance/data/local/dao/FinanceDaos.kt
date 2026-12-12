@@ -131,6 +131,9 @@ interface PendingSmsDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnoreDuplicate(item: PendingSmsEntity): Long
 
+    @Query("UPDATE pending_sms SET detectedReason = :reason WHERE id = :id")
+    suspend fun updateDetectedReason(id: Long, reason: String)
+
     @Query("DELETE FROM pending_sms WHERE id = :id")
     suspend fun deleteById(id: Long): Int
 

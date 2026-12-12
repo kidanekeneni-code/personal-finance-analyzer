@@ -1,4 +1,4 @@
-# Personal Finance Analyzer (v1.0.1)
+# Personal Finance Analyzer (v1.0.2)
 
 > **Understand your money. Control your spending.**  
 > A lightweight, offline-first personal finance tracker built specifically for Ethiopian Birr (ETB) with Jetpack Compose, Material 3, and the RichPath (Deep Black & Neon Orange) design system.
@@ -10,10 +10,28 @@
 Personal Finance Analyzer is designed to deliver crystal-clear visibility into your personal cashflow without complexity, account logins, subscriptions, or cloud tracking. All financial records and settings reside exclusively on your physical device.
 
 - **Application ID**: `com.keneni.finance`
-- **Version**: `1.0.1` (versionCode `2`)
+- **Version**: `1.0.2` (versionCode `3`)
 - **Target OS**: Android 8.0+ (API level 26+)
 - **Primary Currency**: Ethiopian Birr (ETB)
 - **Demo Asset**: [`docs/demo/intro-video.mp4`](docs/demo/intro-video.mp4) *(Demo animation preview; trim to 4–5s if converting to GIF)*
+
+---
+
+## What's New in v1.0.2
+
+1. **Local SMS Reason Detection**:
+   - Extends the on-device SMS parser for allowlisted Ethiopian providers (**Telebirr**, **CBE**, **Awash**, **BOA**) to extract short, clean transaction reasons (e.g. `Transfer to Abebe Kebede`, `Received from Sara`, `Payment to Ethio Telecom`, `Paid for airtime`, `Salary`, `Purchase at Shoa Supermarket`, `Cash withdrawal at ATM`, `Service charge`).
+   - Strips balances, transaction amounts, reference numbers, OTPs, URLs, and full account/phone numbers so sensitive or noisy text is never placed in the reason.
+   - When a bank message does not contain a clear reason, it is stored as blank and displayed honestly as **`Reason: Not found`**.
+2. **Type & Edit Reasons Anywhere**:
+   - **Pending SMS Review Card**: Shows the detected reason (or `Reason: Not found`) plus an inline **Reason** text field so you can type or fix the reason before tapping **Approve** or **Edit**. Persists across app restarts before approval.
+   - **Activity & Transaction Details**: Shows the reason under each item (or `Reason: Not found` in muted grey on SMS items without a reason). Tap any transaction → **Edit** to type or update the reason anytime.
+   - **Home "My accounts"**: Displays the detected reason (or `Reason: Not found`) under each detected bank balance and caches it locally in DataStore for instant display on launch.
+3. **CSV & JSON Export Updates**:
+   - CSV export uses `date,type,amount,category,reason,source`.
+   - JSON backup includes `reason` alongside `note` and remains fully backwards-compatible when restoring older v1.0.0/v1.0.1 backups without a `reason` field.
+4. **Honest Limitation**:
+   - Ethiopian bank and mobile-money SMS templates vary across accounts, channels, and languages, so some real-world messages will not include a recognizable reason and will show **`Reason: Not found`** until you type one.
 
 ---
 
@@ -64,7 +82,7 @@ Personal Finance Analyzer is designed to deliver crystal-clear visibility into y
   - **Edit**: Pre-fills the transaction sheet so you can adjust the category, amount, or note before approving.
 
 ### 4. Settings & Offline Data Portability
-- **CSV Export**: Exports all approved transactions into standard format (`date,type,amount,category,description,source`) via the Android Storage Access Framework (SAF) file picker.
+- **CSV Export**: Exports all approved transactions into standard format (`date,type,amount,category,reason,source`) via the Android Storage Access Framework (SAF) file picker.
 - **JSON Backup & Restore**: Exports full database state (transactions, categories, settings) to a JSON file. Restore includes schema validation and a confirmation warning before replacing local data.
 - **Privacy & Permissions Explanations**: Plain-language explanations of offline data storage and optional SMS permissions.
 

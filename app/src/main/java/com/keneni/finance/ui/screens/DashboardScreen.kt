@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -396,6 +397,22 @@ fun DashboardScreen(
                                                     text = "from messages, ${formatDetectedDate(account.dateEpochMillis)}",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    text = if (account.reason.isNotBlank()) {
+                                                        "Reason: ${account.reason}"
+                                                    } else {
+                                                        "Reason: Not found"
+                                                    },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = if (account.reason.isNotBlank()) {
+                                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                                                    },
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.testTag("account_reason_${account.sender.name.lowercase()}")
                                                 )
                                             }
                                             Text(

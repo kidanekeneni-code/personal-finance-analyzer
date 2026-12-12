@@ -19,22 +19,25 @@ data class ParsedSmsIncome(
     val dateEpochMillis: Long,
     val referenceId: String?,
     val dedupeKey: String,
-    val bodyPreview: String
+    val bodyPreview: String,
+    val reason: String = ""
 )
 
 data class DetectedAccountBalance(
     val sender: SmsBankSender,
     val balance: Double,
     val dateEpochMillis: Long,
-    val snippet: String = ""
+    val snippet: String = "",
+    val reason: String = ""
 )
-
 
 /**
  * Pure Kotlin local SMS alert parser for allowlisted Ethiopian bank & mobile money senders.
  * Zero network calls, zero AI/cloud APIs, and zero Android framework dependencies.
  */
 object LocalSmsTransactionParser {
+
+    const val MAX_REASON_LENGTH = 60
 
     private val incomingKeywords = listOf(
         "received",
@@ -119,6 +122,65 @@ object LocalSmsTransactionParser {
         """(?i)\b(?:ref(?:erence)?(?:\.?\s*(?:no\.?|number|id|#))?|tx(?:n)?(?:\.?\s*(?:id|no\.?|ref))?|transaction(?:\s*(?:id|no\.?|number|ref))?|ft(?:\.?\s*(?:no\.?|id))?|receipt(?:\.?\s*(?:no\.?|id))?)\s*(?:is\s+|[:#.\-]\s*)*([A-Z0-9]{5,24})\b"""
     )
 
+    // Sanitization & Reason Extraction Patterns
+    // Note: (?:[^.;\n]|\.(?=\d)) allows decimal dots inside numbers (e.g. 500.00) while stopping at sentence periods.
+    private val urlRegex = Regex("""(?i)\b(?:https?://|www\.)\S+|\b[a-z0-9.-]+\.(?:com|et|org|net|gov)/\S*""")
+    private val balanceClauseRegex = Regex(
+        """(?i)(?:\byour\s+)?(?:\b(?:available|current|remaining|account|new)\s+)?\bbalance\b(?:[^.;\n]|\.(?=\d))*|\bbal\s*[:=](?:[^.;\n]|\.(?=\d))*|ቀሪ\s*ሂሳብ(?:[^.;\n]|\.(?=\d))*"""
+    )
+    private val refClauseRegex = Regex(
+        """(?i)\b(?:ref(?:erence)?(?:\.?\s*(?:no\.?|number|id|#))?|tx(?:n)?(?:\.?\s*(?:id|no\.?|ref))?|transaction(?:\s*(?:id|no\.?|number|ref))?|ft(?:\.?\s*(?:no\.?|id))?|receipt(?:\.?\s*(?:no\.?|id))?)\s*(?:is\s+|[:#.\-]\s*)*[A-Z0-9\-]{4,28}\b"""
+    )
+    private val unmaskedPhoneParenRegex = Regex("""\(\s*(?:\+?251|0)?\d[\d\s\-]{6,16}\s*\)""")
+    private val unmaskedNumberRegex = Regex("""(?:\+?251\d{8,10}\b|\b0[79]\d{8}\b|\b\d{7,20}\b)""")
+    private val dateTimeTailRegex = Regex(
+        """(?i)\b(?:on|at)\s+\d{1,4}[-/]\d{1,2}[-/]\d{1,4}(?:\s+(?:at\s+)?\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?)?.*$|\bat\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?.*$"""
+    )
+    private val trailingNoiseClauseRegex = Regex(
+        """(?i)\b(?:via\s+pos|via\s+mobile|via\s+app|via\s+ussd|via\s+telebirr|via\s+cbe|using\s+.*|with\s+(?:ref|tx|id|account|etb|birr|br)\b.*|service\s+charge\b.*|transaction\s+fee\b.*|thank\s+you\b.*|visit\s+.*|for\s+more\s+info.*|if\s+you\s+did\s+not.*)$"""
+    )
+    private val currencyAmountRegex = Regex(
+        """(?i)(?:ETB|Birr|Br\.?)\s*[0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|(?:ETB|Birr|Br\.?)\s*[0-9]+(?:\.[0-9]{1,2})?|[0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?\s*(?:ETB|Birr|Br\.?)|[0-9]+(?:\.[0-9]{1,2})?\s*(?:ETB|Birr|Br\.?)"""
+    )
+    private val emptyParensRegex = Regex("""\(\s*[,.\-:/]*\s*\)|\[\s*[,.\-:/]*\s*]""")
+
+    private val explicitReasonRegex = Regex(
+        """(?i)\b(?:reason|remark|narration|purpose|description)\s*(?:is\s+|[:\-]\s*)+((?:[^.;\n]|\.(?=\d))+)"""
+    )
+    private val merchantPaymentNamedRegex = Regex(
+        """(?i)\bmerchant\s+payment\b(?:[^.;\n]|\.(?=\d))*?\b(?:to|at)\s+((?:[^.;,\n]|\.(?=\d))+)"""
+    )
+    private val purchaseAtRegex = Regex(
+        """(?i)\b(?:pos\s+)?(?:purchase|purchased|bought)\b(?:[^.;\n]|\.(?=\d))*?\bat\s+((?:[^.;,\n]|\.(?=\d))+)"""
+    )
+    private val transferToRegex = Regex(
+        """(?i)\b(?:transferred|transfer|sent)\b(?:[^.;\n]|\.(?=\d))*?\bto\s+((?:[^.;,\n]|\.(?=\d))+)"""
+    )
+    private val receivedFromRegex = Regex(
+        """(?i)\b(?:received|credited|deposited|transferred)\b(?:[^.;\n]|\.(?=\d))*?\b(?:from|by)\s+((?:[^.;,\n]|\.(?=\d))+)"""
+    )
+    private val paymentToRegex = Regex(
+        """(?i)\b(?:paid|payment)\b(?:[^.;\n]|\.(?=\d))*?\bto\s+((?:[^.;,\n]|\.(?=\d))+)"""
+    )
+    private val paidForRegex = Regex(
+        """(?i)\b(?:paid|payment|bill\s+payment|debited|credited|deducted|withdrawn)\b(?:[^.;\n]|\.(?=\d))*?\bfor\s+((?:[^.;,\n]|\.(?=\d))+)"""
+    )
+    private val atmAtLocationRegex = Regex(
+        """(?i)\b(?:atm\s+(?:cash\s+)?withdrawal|cash\s+withdrawal(?:\s+at\s+atm)?|withdrawn)\b(?:[^.;\n]|\.(?=\d))*?\bat\s+((?:[^.;,\n]|\.(?=\d))+)"""
+    )
+    private val serviceChargePrimaryRegex = Regex(
+        """(?i)(?:debited|deducted|charged)\b(?:[^.;\n]|\.(?=\d))*?\b(?:service\s*(?:charge|fee)|bank\s*(?:charge|fee)|sms\s*(?:charge|fee)|maintenance\s*fee|commission)|\b(?:monthly\s+)?(?:service\s*(?:charge|fee)|bank\s*(?:charge|fee)|sms\s*(?:charge|fee)|maintenance\s*fee)\s+(?:of\s+)?(?:ETB|Birr|Br\.?)?\s*[0-9.,]+\s*(?:ETB|Birr|Br\.?)?\s*(?:deducted|debited|charged)"""
+    )
+
+    private val genericPartyStopWords = setOf(
+        "you", "your", "your account", "account", "acc", "acct", "bank", "customer",
+        "dear customer", "etb", "birr", "br", "mobile", "branch", "wallet",
+        "telebirr", "cbe", "awash", "awashbank", "boa", "abyssinia",
+        "cbe account", "awash account", "telebirr account", "your wallet",
+        "your telebirr", "your telebirr account", "your cbe account", "your bank account",
+        "account no", "account number", "atm"
+    )
+
     fun matchAllowlistedSender(rawSender: String?): SmsBankSender? {
         val cleaned = rawSender
             ?.trim()
@@ -148,6 +210,246 @@ object LocalSmsTransactionParser {
 
             else -> null
         }
+    }
+
+    /**
+     * Extracts a short, clean human-readable reason from an allowlisted bank/mobile-money SMS.
+     * Supports both incoming and outgoing messages for inbox display, pending review, and tests.
+     * Returns empty string ("") when sender is not allowlisted, message is OTP/promo, or no reason is present.
+     * Never leaks balance, transaction amount, reference number, OTP, full account/phone numbers, URLs, or full SMS.
+     */
+    fun extractReason(rawSender: String?, body: String?): String {
+        matchAllowlistedSender(rawSender) ?: return ""
+        val normalizedBody = body?.trim()?.replace(Regex("\\s+"), " ") ?: return ""
+        if (normalizedBody.isEmpty()) return ""
+
+        val lower = normalizedBody.lowercase(Locale.US)
+        if (otpOrPromoKeywords.any { lower.contains(it) }) return ""
+
+        return extractReasonFromNormalized(normalizedBody, lower)
+    }
+
+    private fun extractReasonFromNormalized(normalizedBody: String, lower: String): String {
+        if (otpOrPromoKeywords.any { lower.contains(it) }) return ""
+
+        // Strip URLs, balance clauses, and reference IDs so they can never leak into a reason
+        val cleanedText = normalizedBody
+            .replace(urlRegex, " ")
+            .replace(balanceClauseRegex, ". ")
+            .replace(refClauseRegex, " ")
+            .replace(unmaskedPhoneParenRegex, " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+        val cleanedLower = cleanedText.lowercase(Locale.US)
+
+        // 1. Explicit Reason / Remark / Narration / Purpose field
+        explicitReasonRegex.find(cleanedText)?.groupValues?.getOrNull(1)?.let { raw ->
+            val sanitized = sanitizeCandidate(raw)
+            if (sanitized.isNotEmpty()) {
+                return formatFinalReason(sanitized)
+            }
+        }
+
+        // 2. Merchant payment with merchant name ("Merchant payment of ETB 320 to Kaldis Coffee")
+        merchantPaymentNamedRegex.find(cleanedText)?.groupValues?.getOrNull(1)?.let { raw ->
+            val target = sanitizePartyName(raw)
+            if (target.isNotEmpty()) {
+                return formatFinalReason("Merchant payment: $target")
+            }
+        }
+
+        // 3. Purchase at shop ("Purchase of ETB 640 at Shoa Supermarket")
+        purchaseAtRegex.find(cleanedText)?.groupValues?.getOrNull(1)?.let { raw ->
+            val shop = sanitizePartyName(raw)
+            if (shop.isNotEmpty()) {
+                return formatFinalReason("Purchase at $shop")
+            }
+        }
+
+        // 4. Transfer / Sent to named person or masked account/phone
+        transferToRegex.find(cleanedText)?.groupValues?.getOrNull(1)?.let { raw ->
+            val recipient = sanitizePartyName(raw)
+            if (recipient.isNotEmpty()) {
+                return formatFinalReason("Transfer to $recipient")
+            }
+        }
+
+        // 5. Payment to named entity ("payment to Ethio Telecom", "paid ETB 500 to Kaldis Coffee")
+        paymentToRegex.find(cleanedText)?.groupValues?.getOrNull(1)?.let { raw ->
+            // If raw contains " for <purpose>", extract the entity before " for "
+            val entityPart = raw.split(Regex("(?i)\\s+for\\s+"), limit = 2).firstOrNull().orEmpty()
+            val entity = sanitizePartyName(entityPart)
+            if (entity.isNotEmpty()) {
+                return formatFinalReason("Payment to $entity")
+            }
+        }
+
+        // 6. Received / Credited / Deposited from named person or company
+        receivedFromRegex.find(cleanedText)?.groupValues?.getOrNull(1)?.let { raw ->
+            val senderName = sanitizePartyName(raw)
+            if (senderName.isNotEmpty()) {
+                return formatFinalReason("Received from $senderName")
+            }
+        }
+
+        // 7. Paid / Debited / Credited "for <purpose>"
+        paidForRegex.find(cleanedText)?.groupValues?.getOrNull(1)?.let { raw ->
+            val rawLower = raw.lowercase(Locale.US)
+            when {
+                rawLower.contains("atm") || rawLower.contains("cash withdrawal") ->
+                    return formatFinalReason(formatAtmReason(raw))
+                rawLower.contains("salary") || rawLower.contains("payroll") ->
+                    return formatFinalReason("Salary")
+                rawLower.contains("loan") ->
+                    return formatFinalReason("Loan repayment")
+                isServiceChargeText(rawLower) ->
+                    return formatFinalReason("Service charge")
+                rawLower.contains("airtime") || rawLower.contains("recharge") || rawLower.contains("top-up") || rawLower.contains("top up") ->
+                    return formatFinalReason("Paid for airtime")
+                rawLower.contains("electricity") || rawLower.contains("eeu") || rawLower.contains("power bill") ->
+                    return formatFinalReason("Paid for electricity")
+                rawLower.contains("water") || rawLower.contains("aawsa") ->
+                    return formatFinalReason("Paid for water")
+                rawLower.contains("internet") || rawLower.contains("broadband") || rawLower.contains("wifi") || rawLower.contains("wi-fi") || rawLower.contains("data bundle") || rawLower.contains("data package") ->
+                    return formatFinalReason("Paid for internet")
+                else -> {
+                    val purpose = sanitizeCandidate(raw)
+                    if (purpose.isNotEmpty()) {
+                        return formatFinalReason("Paid for $purpose")
+                    }
+                }
+            }
+        }
+
+        // 8. Keyword-based purpose detection (for messages without "to/from/for" syntax)
+        return when {
+            cleanedLower.contains("salary") || cleanedLower.contains("payroll") ->
+                formatFinalReason("Salary")
+
+            cleanedLower.contains("loan repayment") || cleanedLower.contains("loan payment") ->
+                formatFinalReason("Loan repayment")
+
+            cleanedLower.contains("atm") && (cleanedLower.contains("withdraw") || cleanedLower.contains("debit") || cleanedLower.contains("cash")) -> {
+                val loc = atmAtLocationRegex.find(cleanedText)?.groupValues?.getOrNull(1)
+                formatFinalReason(formatAtmReason(loc.orEmpty()))
+            }
+
+            cleanedLower.contains("cash withdrawal") || cleanedLower.contains("cash out") || cleanedLower.contains("cash-out") ->
+                formatFinalReason("Cash withdrawal")
+
+            cleanedLower.contains("airtime") || cleanedLower.contains("recharged") || cleanedLower.contains("top-up") || cleanedLower.contains("top up") ->
+                formatFinalReason("Paid for airtime")
+
+            cleanedLower.contains("electricity") || cleanedLower.contains("power bill") ->
+                formatFinalReason("Paid for electricity")
+
+            cleanedLower.contains("water bill") || cleanedLower.contains("water supply") ->
+                formatFinalReason("Paid for water")
+
+            cleanedLower.contains("internet bill") || cleanedLower.contains("internet package") || cleanedLower.contains("data bundle") || cleanedLower.contains("data package") ->
+                formatFinalReason("Paid for internet")
+
+            cleanedLower.contains("merchant payment") ->
+                formatFinalReason("Merchant payment")
+
+            cleanedLower.contains("pos purchase") || cleanedLower.contains("pos payment") ->
+                formatFinalReason("POS purchase")
+
+            // Standalone service charge / bank fee only when the transaction itself is the fee
+            incomingKeywords.none { cleanedLower.contains(it) } && serviceChargePrimaryRegex.containsMatchIn(cleanedText) ->
+                formatFinalReason("Service charge")
+
+            else -> ""
+        }
+    }
+
+    private fun isServiceChargeText(lower: String): Boolean =
+        lower.contains("service charge") ||
+            lower.contains("service fee") ||
+            lower.contains("bank charge") ||
+            lower.contains("bank fee") ||
+            lower.contains("sms charge") ||
+            lower.contains("sms fee") ||
+            lower.contains("maintenance fee") ||
+            lower.contains("commission")
+
+    private fun formatAtmReason(rawLocationOrClause: String): String {
+        val lower = rawLocationOrClause.lowercase(Locale.US)
+        if (lower.contains("atm") || rawLocationOrClause.isBlank()) {
+            return "Cash withdrawal at ATM"
+        }
+        val cleanedLoc = sanitizePartyName(rawLocationOrClause)
+        return if (cleanedLoc.isNotEmpty() && !cleanedLoc.equals("atm", ignoreCase = true)) {
+            "Cash withdrawal at ATM"
+        } else {
+            "Cash withdrawal at ATM"
+        }
+    }
+
+    private fun sanitizePartyName(raw: String): String {
+        val cleaned = sanitizeCandidate(raw)
+        if (cleaned.isEmpty()) return ""
+        val lower = cleaned.lowercase(Locale.US)
+        if (lower in genericPartyStopWords) return ""
+        if (lower.startsWith("your ") || lower.startsWith("account ")) return ""
+        if (lower.startsWith("ac ") || lower.startsWith("a/c")) return ""
+        return cleaned
+    }
+
+    private fun sanitizeCandidate(raw: String): String {
+        var text = raw
+            .replace(urlRegex, " ")
+            .replace(unmaskedPhoneParenRegex, " ")
+            .replace(dateTimeTailRegex, "")
+            .replace(trailingNoiseClauseRegex, "")
+            .replace(currencyAmountRegex, " ")
+            .replace(refClauseRegex, " ")
+            .replace(unmaskedNumberRegex, " ")
+            .replace(emptyParensRegex, " ")
+
+        // Strip leading "account" / "acc" / "a/c" boilerplate if followed by nothing meaningful
+        text = text.replace(Regex("""(?i)\b(?:account|acct|acc|a/c)\s*(?:no\.?|number|#)?\s*(?=\s|$)"""), " ")
+
+        // Collapse whitespace and trim stray punctuation
+        text = text
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+            .trimStart('.', ',', ':', ';', '-', '_', '/', '|', '(', ')', '[', ']', '"', '\'', ' ')
+            .trimEnd('.', ',', ':', ';', '-', '_', '/', '|', '(', ')', '[', ']', '"', '\'', '!', '?', ' ')
+
+        // Strip dangling prepositions at the end ("to", "at", "on", "for", "from", "with", "by", "via", "of")
+        text = text.replace(Regex("""(?i)\s+\b(?:to|at|on|for|from|with|by|via|of|in|the|a|an)$"""), "").trim()
+
+        // Must contain at least one letter or a masked pattern (digits with asterisks like 0911****44)
+        val hasLetter = text.any { it.isLetter() }
+        val isMaskedIdentifier = text.contains('*') && text.any { it.isDigit() }
+        if (!hasLetter && !isMaskedIdentifier) return ""
+
+        // Reject if residual contains any long unmasked digit run (safety guard against account/phone leak)
+        if (Regex("""\d{7,}""").containsMatchIn(text)) return ""
+
+        // Reject if residual still mentions balance or reference
+        val lower = text.lowercase(Locale.US)
+        if (lower.contains("balance") || lower.contains("otp") || lower.contains("http")) return ""
+
+        return text
+    }
+
+    private fun formatFinalReason(raw: String): String {
+        val collapsed = raw.trim().replace(Regex("\\s+"), " ")
+        if (collapsed.isEmpty()) return ""
+
+        val capitalized = collapsed.replaceFirstChar { ch ->
+            if (ch.isLowerCase()) ch.titlecase(Locale.US) else ch.toString()
+        }
+
+        if (capitalized.length <= MAX_REASON_LENGTH) return capitalized
+
+        val slice = capitalized.substring(0, MAX_REASON_LENGTH)
+        val lastSpace = slice.lastIndexOf(' ')
+        val trimmed = if (lastSpace >= 20) slice.substring(0, lastSpace) else slice
+        return trimmed.trimEnd('.', ',', ':', ';', '-', '_', '/', ' ')
     }
 
     fun parseIncomingAlert(
@@ -183,6 +485,7 @@ object LocalSmsTransactionParser {
             zoneId = zoneId
         )
 
+        val reason = extractReasonFromNormalized(normalizedBody, lower)
         val preview = normalizedBody.take(180)
         return ParsedSmsIncome(
             sender = sender,
@@ -191,7 +494,8 @@ object LocalSmsTransactionParser {
             dateEpochMillis = timestampMillis,
             referenceId = referenceId,
             dedupeKey = dedupeKey,
-            bodyPreview = preview
+            bodyPreview = preview,
+            reason = reason
         )
     }
 
@@ -213,7 +517,8 @@ object LocalSmsTransactionParser {
     )
 
     /**
-     * Parses the latest account or mobile money balance from allowlisted bank SMS messages.
+     * Parses the latest account or mobile money balance (plus optional detected reason)
+     * from allowlisted bank SMS messages.
      * Rejects OTP, promotional, reversed, failed, or cancelled messages.
      * Returns null if sender is not allowlisted or no valid non-negative balance is detected.
      */
@@ -245,11 +550,13 @@ object LocalSmsTransactionParser {
                 if (!numStr.isNullOrEmpty()) {
                     val amount = parseNumber(numStr)
                     if (amount != null && amount.isFinite() && amount >= 0.0) {
+                        val reason = extractReasonFromNormalized(normalizedBody, lower)
                         return DetectedAccountBalance(
                             sender = sender,
                             balance = amount,
                             dateEpochMillis = timestampMillis,
-                            snippet = normalizedBody.take(160)
+                            snippet = normalizedBody.take(160),
+                            reason = reason
                         )
                     }
                 }
@@ -257,7 +564,6 @@ object LocalSmsTransactionParser {
         }
         return null
     }
-
 
     fun buildDedupeKey(
         sender: SmsBankSender,

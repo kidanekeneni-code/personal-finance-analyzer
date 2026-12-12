@@ -103,6 +103,7 @@ data class PendingSmsEntity(
     val referenceId: String? = null,
     val dedupeKey: String,
     val bodyPreview: String = "",
+    val detectedReason: String = "",
     val isApproved: Boolean = false,
     val createdAt: Long = System.currentTimeMillis()
 )

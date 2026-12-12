@@ -104,6 +104,7 @@ class FinanceRepository(
                     referenceId = parsed.referenceId,
                     dedupeKey = parsed.dedupeKey,
                     bodyPreview = parsed.bodyPreview,
+                    detectedReason = parsed.reason,
                     isApproved = false
                 )
             )
@@ -111,7 +112,15 @@ class FinanceRepository(
         }
     }
 
-    suspend fun approvePendingSms(pendingId: Long, categoryId: Long? = null): Boolean = withContext(Dispatchers.IO) {
+    suspend fun updatePendingSmsReason(pendingId: Long, reason: String) = withContext(Dispatchers.IO) {
+        pendingSmsDao.updateDetectedReason(pendingId, reason.trim())
+    }
+
+    suspend fun approvePendingSms(
+        pendingId: Long,
+        categoryId: Long? = null,
+        reasonOverride: String? = null
+    ): Boolean = withContext(Dispatchers.IO) {
         database.withTransaction {
             val pending = pendingSmsDao.getPendingById(pendingId) ?: return@withTransaction false
             val deleted = pendingSmsDao.deleteById(pendingId)
@@ -124,8 +133,7 @@ class FinanceRepository(
                 ?: allCats.firstOrNull { it.type == TransactionType.INCOME }
                 ?: DefaultCategories.incomeDefaults.first()
 
-            val note = pending.referenceId?.let { "Ref: $it" }
-                ?: pending.bodyPreview.ifBlank { "SMS from ${pending.senderName}" }.take(80)
+            val cleanReason = (reasonOverride ?: pending.detectedReason).trim()
 
             transactionDao.insertTransaction(
                 TransactionEntity(
@@ -134,7 +142,7 @@ class FinanceRepository(
                     type = TransactionType.INCOME,
                     categoryId = chosenCat.id,
                     dateEpochMillis = pending.dateEpochMillis,
-                    note = note,
+                    note = cleanReason,
                     paymentMethod = pending.senderName,
                     source = TransactionSource.SMS,
                     isApproved = true,

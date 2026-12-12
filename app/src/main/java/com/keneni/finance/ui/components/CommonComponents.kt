@@ -749,12 +749,24 @@ fun TransactionRowItem(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(2.dp))
+            val isSms = tx.source == TransactionSource.SMS
+            val subtitleText = when {
+                tx.note.isNotBlank() -> tx.note
+                isSms -> "Reason: Not found"
+                else -> if (isIncome) "Income" else "Expense"
+            }
+            val isMissingSmsReason = isSms && tx.note.isBlank()
+            val subtitleColor = if (isMissingSmsReason) {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            }
+
             if (showSourceLabel) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    val isSms = tx.source == TransactionSource.SMS
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
@@ -773,18 +785,18 @@ fun TransactionRowItem(
                         )
                     }
                     Text(
-                        text = tx.note.ifBlank { if (isIncome) "Income" else "Expense" },
+                        text = subtitleText,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = subtitleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             } else {
                 Text(
-                    text = tx.note.ifBlank { if (isIncome) "Income" else "Expense" },
+                    text = subtitleText,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = subtitleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

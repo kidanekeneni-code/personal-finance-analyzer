@@ -30,7 +30,7 @@ data class ValidatedBackupData(
 object BackupExportCodec {
     const val CURRENT_BACKUP_VERSION = 1
     const val APP_IDENTIFIER = "Personal Finance Analyzer"
-    const val CSV_HEADER = "date,type,amount,category,description,source"
+    const val CSV_HEADER = "date,type,amount,category,reason,source"
 
     fun encodeApprovedTransactionsCsv(
         transactions: List<TransactionEntity>,
@@ -131,6 +131,7 @@ object BackupExportCodec {
             sb.append("      \"categoryId\": ").append(tx.categoryId).append(",\n")
             sb.append("      \"dateEpochMillis\": ").append(tx.dateEpochMillis).append(",\n")
             sb.append("      \"note\": ").append(jsonString(tx.note)).append(",\n")
+            sb.append("      \"reason\": ").append(jsonString(tx.note)).append(",\n")
             sb.append("      \"paymentMethod\": ").append(jsonString(tx.paymentMethod)).append(",\n")
             sb.append("      \"source\": ").append(jsonString(tx.source.name)).append(",\n")
             sb.append("      \"isApproved\": ").append(tx.isApproved).append(",\n")
@@ -243,7 +244,9 @@ object BackupExportCodec {
                 throw IllegalArgumentException("Transaction #$index has invalid date.")
             }
 
-            val note = obj.optionalString("note", "")
+            val legacyNote = obj.optionalString("note", "")
+            val reasonField = obj.optionalString("reason", "")
+            val note = if (reasonField.isNotEmpty()) reasonField else legacyNote
             val paymentMethod = obj.optionalString("paymentMethod", "Cash")
 
             val sourceRaw = obj.requireString("source")
