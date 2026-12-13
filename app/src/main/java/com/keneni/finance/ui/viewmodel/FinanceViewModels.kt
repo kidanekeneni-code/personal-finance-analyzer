@@ -157,6 +157,7 @@ data class DashboardUiState(
     val detectedBalances: List<com.keneni.finance.sms.DetectedAccountBalance> = emptyList(),
     val isPreferencesLoaded: Boolean = false,
     val trendingExpenditure: TrendingExpenditureSummary = TrendingExpenditureSummary(),
+    val homeDailySummary: com.keneni.finance.ui.util.HomeDailySummary = com.keneni.finance.ui.util.HomeDailySummary(),
     val allApprovedTransactions: List<TransactionWithCategory> = emptyList()
 )
 
@@ -355,6 +356,10 @@ class DashboardViewModel(
                 smsMovements = smsMovements,
                 referenceMonth = month
             )
+            val homeDailySummary = com.keneni.finance.ui.util.DailyTransactionsRanker.computeHomeDailySummary(
+                allTransactions = allTxs,
+                today = LocalDate.now()
+            )
 
             return DashboardUiState(
                 selectedMonth = month,
@@ -377,6 +382,7 @@ class DashboardViewModel(
                 detectedBalances = resolvedBalance.latestPerAccount,
                 isPreferencesLoaded = true,
                 trendingExpenditure = trendingExpenditure,
+                homeDailySummary = homeDailySummary,
                 allApprovedTransactions = allTxs
             )
         }

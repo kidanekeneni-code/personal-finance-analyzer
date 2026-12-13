@@ -1,4 +1,4 @@
-# Personal Finance Analyzer (v1.0.8)
+# Personal Finance Analyzer (v1.0.9)
 
 > **Understand your money. Control your spending.**  
 > A lightweight, offline-first personal finance tracker built specifically for Ethiopian Birr (ETB) with Jetpack Compose, Material 3, and the Payno App clean light/dark design system.
@@ -10,10 +10,28 @@
 Personal Finance Analyzer is designed to deliver crystal-clear visibility into your personal cashflow without complexity, account logins, subscriptions, or cloud tracking. All financial records and settings reside exclusively on your physical device.
 
 - **Application ID**: `com.keneni.finance`
-- **Version**: `1.0.8` (versionCode `9`)
+- **Version**: `1.0.9` (versionCode `10`)
 - **Target OS**: Android 8.0+ (API level 26+)
 - **Primary Currency**: Ethiopian Birr (ETB)
 - **Demo Asset**: [`docs/demo/intro-video.mp4`](docs/demo/intro-video.mp4) *(Demo animation preview; trim to 4–5s if converting to GIF)*
+
+---
+
+## What's New in v1.0.9
+
+1. **Unified Home Daily / Trending Leaderboard Podium**:
+   - Replaced the separate Trending section with **ONE unified Payno card** on Home positioned between **My accounts** and **Latest Transactions**:
+     - **Top oval sliding pill toggle**: `Daily transactions | Trending transactions` (Payno navy thumb in light mode, white thumb in coal dark mode).
+     - **Inside oval pill toggle**: `Expenses | Incomes` (default `Expenses`), strictly separating expense and income leaderboards.
+     - **Top-3 Podium Layout**: **#1 in the centre** with a larger circular Reason Category icon, gold ring, gold crown above, and gold `1` badge; **#2 on the left** (smaller silver); **#3 on the right** (smaller bronze). Adapts gracefully when fewer than 3 categories exist (no empty fake slots).
+     - **#4 & #5 Wide Pill Rows**: Rounded oval pill rows beneath the podium showing rank number, category icon circle, Reason Category name, `×N` count, and signed ETB total (red expenses / green incomes).
+     - **Bottom oval sliding pill toggle**: `Daily | Weekly | Monthly` controlling BOTH modes — `Daily` (today with honest Yesterday fallback notice when today is empty, never mislabelled as today), `Weekly` (current Mon–Sun week), and `Monthly` (current calendar month).
+2. **Tappable Leaderboard Details & Full View-All Screens**:
+   - Every podium slot (`#1`, `#2`, `#3`) and every pill row (`#4`, `#5`, and `#6+`) opens **Reason Category Detail** (total, share `%`, count, average, most/least expensive, timeline chart, and matching transactions one by one → Transaction Detail with Edit/Delete).
+   - **View all** opens the full **Daily Transactions** leaderboard screen (`< >` period arrows with forward disabled at current period, `Daily | Weekly | Monthly` & `Expenses | Incomes | All` & `Ranked | Newest` oval toggles, reconciled Money in / Money out / Net totals, full podium + pill rows for `#4+`, or chronological transactions in `Newest`) or the full **Trending** leaderboard screen. Back returns to Home with all toggles preserved.
+3. **Matte Payno/Coal Credit-Card Style My Accounts**:
+   - Redesigned **My accounts** on Home into a horizontal scrollable row of matte credit-card proportioned (`~1.6:1`, `20dp` corners) cards with the next card peeking at the right edge and a `View all` shortcut on the heading.
+   - Strictly uses our **matte Payno light / coal dark palette** (no glossy gradients) with each provider's colour used only as a small icon chip & accent dot, contactless icon top-right, clear `Total Balance` in ETB, honest reason, real masked account digits (`•••• 1234` only when present in SMS, otherwise `••••`), and real latest SMS date (`MM/yy`) bottom-right. Tapping any card opens its Account Detail.
 
 ---
 

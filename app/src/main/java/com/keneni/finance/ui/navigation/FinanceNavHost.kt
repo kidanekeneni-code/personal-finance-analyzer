@@ -107,6 +107,15 @@ const val ROUTE_SETTINGS = "settings"
 sealed class DetailDestination {
     data class Account(val sender: com.keneni.finance.sms.SmsBankSender) : DetailDestination()
     object Total : DetailDestination()
+    data class DailyTransactions(
+        val initialDateEpochDay: Long,
+        val initialPeriod: com.keneni.finance.ui.util.HomeTransactionsPeriod = com.keneni.finance.ui.util.HomeTransactionsPeriod.DAILY,
+        val initialFilter: com.keneni.finance.ui.util.DailyFilterType = com.keneni.finance.ui.util.DailyFilterType.EXPENSES
+    ) : DetailDestination()
+    data class TrendingList(
+        val initialPeriod: com.keneni.finance.ui.util.HomeTransactionsPeriod = com.keneni.finance.ui.util.HomeTransactionsPeriod.DAILY,
+        val initialFilter: com.keneni.finance.ui.util.DailyFilterType = com.keneni.finance.ui.util.DailyFilterType.EXPENSES
+    ) : DetailDestination()
 }
 
 /**
@@ -424,6 +433,33 @@ private fun FinanceContentArea(
                     onDeleteTransaction = dashboardViewModel::deleteTransaction
                 )
             }
+            is DetailDestination.DailyTransactions -> {
+                com.keneni.finance.ui.screens.DailyTransactionsScreen(
+                    allTransactions = uiState.allApprovedTransactions,
+                    categories = uiState.categories,
+                    currencyCode = uiState.currencyCode,
+                    isDarkTheme = settingsState.isDarkTheme,
+                    initialDate = java.time.LocalDate.ofEpochDay(currentDetail.initialDateEpochDay),
+                    initialPeriod = currentDetail.initialPeriod,
+                    initialFilter = currentDetail.initialFilter,
+                    onNavigateBack = { navState.closeDetail() },
+                    onSaveTransaction = dashboardViewModel::saveTransaction,
+                    onDeleteTransaction = dashboardViewModel::deleteTransaction
+                )
+            }
+            is DetailDestination.TrendingList -> {
+                com.keneni.finance.ui.screens.TrendingListScreen(
+                    allTransactions = uiState.allApprovedTransactions,
+                    categories = uiState.categories,
+                    currencyCode = uiState.currencyCode,
+                    isDarkTheme = settingsState.isDarkTheme,
+                    initialPeriod = currentDetail.initialPeriod,
+                    initialFilter = currentDetail.initialFilter,
+                    onNavigateBack = { navState.closeDetail() },
+                    onSaveTransaction = dashboardViewModel::saveTransaction,
+                    onDeleteTransaction = dashboardViewModel::deleteTransaction
+                )
+            }
         }
     } else if (navState.isNotificationsOpen) {
         com.keneni.finance.ui.screens.NotificationsRoute(
@@ -451,19 +487,22 @@ private fun FinanceContentArea(
                     onToggleTheme = { settingsViewModel.setDarkTheme(!settingsState.isDarkTheme) },
                     onSelectAccount = { sender -> navState.openDetail(DetailDestination.Account(sender)) },
                     onSelectTotal = { navState.openDetail(DetailDestination.Total) },
-                    onSelectTrendingItem = { item ->
-                        if (item.isFromReason) {
-                            analyticsViewModel.setPeriod(com.keneni.finance.ui.viewmodel.StatisticsPeriod.MONTH)
-                            navState.openStatisticsForReason(item.label)
-                        } else if (item.categoryId != null) {
-                            analyticsViewModel.setPeriod(com.keneni.finance.ui.viewmodel.StatisticsPeriod.MONTH)
-                            navState.openStatisticsForCategory(item.categoryId)
-                        } else if (item.providerSender != null) {
-                            navState.openDetail(DetailDestination.Account(item.providerSender))
-                        } else {
-                            analyticsViewModel.setPeriod(com.keneni.finance.ui.viewmodel.StatisticsPeriod.MONTH)
-                            navState.selectTab(FinanceTab.STATISTICS)
-                        }
+                    onOpenDailyTransactions = { date, period, filter ->
+                        navState.openDetail(
+                            DetailDestination.DailyTransactions(
+                                initialDateEpochDay = date.toEpochDay(),
+                                initialPeriod = period,
+                                initialFilter = filter
+                            )
+                        )
+                    },
+                    onOpenTrendingList = { period, filter ->
+                        navState.openDetail(
+                            DetailDestination.TrendingList(
+                                initialPeriod = period,
+                                initialFilter = filter
+                            )
+                        )
                     }
                 )
                 FinanceTab.ACTIVITY -> TransactionsRoute(viewModel = transactionsViewModel)
