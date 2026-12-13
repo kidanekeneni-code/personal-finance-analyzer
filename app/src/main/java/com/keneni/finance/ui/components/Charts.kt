@@ -31,7 +31,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.keneni.finance.ui.theme.LocalFinanceColors
+import com.keneni.finance.ui.util.CashflowBucketBar
 import com.keneni.finance.ui.util.FinanceFormatters
+import com.keneni.finance.ui.util.LocalHideAmounts
+import com.keneni.finance.ui.util.LocalStrings
 import java.time.YearMonth
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -57,13 +60,14 @@ fun ChartLegendRow(
     modifier: Modifier = Modifier
 ) {
     val financeColors = LocalFinanceColors.current
+    val strings = LocalStrings.current
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        LegendDot(color = financeColors.income, label = "Income")
-        LegendDot(color = financeColors.expense, label = "Expenses")
+        LegendDot(color = financeColors.income, label = strings.income)
+        LegendDot(color = financeColors.expense, label = strings.expenses)
     }
 }
 
@@ -249,6 +253,160 @@ fun MonthlyCashflowBarChart(
 }
 
 /**
+ * Paired Income vs Expenses bar chart for Daily (hourly / today In vs Out) and Weekly (Mon–Sun) periods.
+ */
+@Composable
+fun CashflowBucketBarChart(
+    bars: List<CashflowBucketBar>,
+    modifier: Modifier = Modifier,
+    selectedIndex: Int? = null,
+    onBarGroupClick: ((Int) -> Unit)? = null
+) {
+    val financeColors = LocalFinanceColors.current
+    val highlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+    val selectedStrokeColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+    val safeBars = bars.map { bar ->
+        bar.copy(
+            income = if (bar.income.isFinite() && bar.income > 0.0) bar.income else 0.0,
+            expense = if (bar.expense.isFinite() && bar.expense > 0.0) bar.expense else 0.0
+        )
+    }
+    val rawMax = safeBars.maxOfOrNull { max(it.income, it.expense) } ?: 0.0
+    val maxVal = if (rawMax.isFinite() && rawMax > 0.0) rawMax else 1.0
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(172.dp)
+                .then(
+                    if (onBarGroupClick != null && safeBars.isNotEmpty()) {
+                        Modifier.pointerInput(safeBars, onBarGroupClick) {
+                            detectTapGestures { offset ->
+                                val groupWidth = size.width.toFloat() / safeBars.size
+                                val tappedIndex = (offset.x / groupWidth)
+                                    .toInt()
+                                    .coerceIn(0, safeBars.lastIndex)
+                                onBarGroupClick(tappedIndex)
+                            }
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
+            val gridLines = 3
+            val topPad = 12.dp.toPx()
+            val bottomPad = 8.dp.toPx()
+            val chartHeight = (size.height - topPad - bottomPad).coerceAtLeast(0f)
+            if (chartHeight <= 0f || size.width <= 0f) return@Canvas
+
+            for (i in 0..gridLines) {
+                val y = topPad + (chartHeight / gridLines) * i
+                drawLine(
+                    color = financeColors.chartGrid,
+                    start = Offset(0f, y),
+                    end = Offset(size.width, y),
+                    strokeWidth = 1.dp.toPx()
+                )
+            }
+
+            if (safeBars.isEmpty()) return@Canvas
+
+            val groupWidth = size.width / safeBars.size
+            val barWidth = when {
+                safeBars.size == 1 -> 38.dp.toPx()
+                safeBars.size <= 4 -> (groupWidth * 0.24f).coerceIn(14.dp.toPx(), 24.dp.toPx())
+                else -> (groupWidth * 0.28f).coerceIn(8.dp.toPx(), 16.dp.toPx())
+            }
+            val gapBetweenBars = when {
+                safeBars.size == 1 -> 14.dp.toPx()
+                safeBars.size <= 4 -> 6.dp.toPx()
+                else -> 3.dp.toPx()
+            }
+            val radius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+
+            safeBars.forEachIndexed { index, bar ->
+                val groupLeft = groupWidth * index
+                val centerX = groupLeft + groupWidth / 2f
+                val isSelected = selectedIndex == index
+
+                if (isSelected) {
+                    val highlightWidth = (barWidth * 2f + gapBetweenBars + 10.dp.toPx())
+                        .coerceIn(0f, (groupWidth - 2.dp.toPx()).coerceAtLeast(0f))
+                    val highlightLeft = centerX - highlightWidth / 2f
+                    if (highlightWidth > 0f) {
+                        drawRoundRect(
+                            color = highlightColor,
+                            topLeft = Offset(highlightLeft, topPad - 4.dp.toPx()),
+                            size = Size(highlightWidth, chartHeight + 8.dp.toPx()),
+                            cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx())
+                        )
+                        drawRoundRect(
+                            color = selectedStrokeColor,
+                            topLeft = Offset(highlightLeft, topPad - 4.dp.toPx()),
+                            size = Size(highlightWidth, chartHeight + 8.dp.toPx()),
+                            cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
+                            style = Stroke(width = 1.dp.toPx())
+                        )
+                    }
+                }
+
+                val incomeHeight = ((bar.income / maxVal).toFloat() * chartHeight)
+                    .coerceIn(0f, chartHeight)
+                val expenseHeight = ((bar.expense / maxVal).toFloat() * chartHeight)
+                    .coerceIn(0f, chartHeight)
+
+                val baseY = topPad + chartHeight
+
+                if (incomeHeight > 0f) {
+                    drawRoundRect(
+                        color = financeColors.income,
+                        topLeft = Offset(centerX - gapBetweenBars / 2f - barWidth, baseY - incomeHeight),
+                        size = Size(barWidth, incomeHeight),
+                        cornerRadius = radius
+                    )
+                }
+                if (expenseHeight > 0f) {
+                    drawRoundRect(
+                        color = financeColors.expense,
+                        topLeft = Offset(centerX + gapBetweenBars / 2f, baseY - expenseHeight),
+                        size = Size(barWidth, expenseHeight),
+                        cornerRadius = radius
+                    )
+                }
+            }
+        }
+
+        if (safeBars.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                safeBars.forEachIndexed { index, bar ->
+                    val isSelected = selectedIndex == index
+                    Text(
+                        text = bar.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (isSelected || bar.isToday) FontWeight.Bold else FontWeight.Normal,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
  * Crisp category donut chart with immediate rendering, center summary, and slice tap detection.
  */
 @Composable
@@ -363,7 +521,7 @@ fun CategoryDonutChart(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = FinanceFormatters.formatCompactMoney(safeTotal, currencyCode),
+                text = FinanceFormatters.formatCompactMoney(safeTotal, currencyCode, hideAmounts = LocalHideAmounts.current),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface
             )

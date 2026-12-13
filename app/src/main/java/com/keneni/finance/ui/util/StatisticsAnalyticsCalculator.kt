@@ -4,6 +4,7 @@ import com.keneni.finance.data.local.ReasonCategoryClassifier
 import com.keneni.finance.data.local.entity.TransactionSource
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
+import com.keneni.finance.sms.DetectedAccountBalance
 import com.keneni.finance.sms.SmsBankSender
 import com.keneni.finance.sms.accountDisplayName
 import java.time.DayOfWeek
@@ -21,6 +22,37 @@ enum class StatisticsChartPeriod(val label: String) {
     DAILY("Daily"),
     WEEKLY("Weekly"),
     MONTHLY("Monthly")
+}
+
+sealed class StatisticsAccountScope {
+    data object AllAccounts : StatisticsAccountScope()
+    data class Provider(val sender: SmsBankSender) : StatisticsAccountScope()
+
+    fun displayLabel(allAccountsLabel: String): String = when (this) {
+        AllAccounts -> allAccountsLabel
+        is Provider -> when (sender) {
+            SmsBankSender.BOA -> "Abyssinia"
+            else -> sender.accountDisplayName()
+        }
+    }
+}
+
+data class CashflowBucketBar(
+    val label: String,
+    val detailLabel: String,
+    val income: Double,
+    val expense: Double,
+    val isToday: Boolean = false
+)
+
+data class ScopedCashflowChartSummary(
+    val period: StatisticsChartPeriod,
+    val bars: List<CashflowBucketBar> = emptyList(),
+    val totalIncome: Double = 0.0,
+    val totalExpense: Double = 0.0
+) {
+    val hasData: Boolean
+        get() = totalIncome > 0.0 || totalExpense > 0.0 || bars.any { it.income > 0.0 || it.expense > 0.0 }
 }
 
 data class SpendingReasonSlice(
@@ -691,6 +723,174 @@ object StatisticsAnalyticsCalculator {
             percentChange > 0 -> "$base That is ${percentChange}% more than $prevPhrase."
             percentChange < 0 -> "$base That is ${abs(percentChange)}% less than $prevPhrase."
             else -> "$base That is the same as $prevPhrase."
+        }
+    }
+
+    fun availableAccountScopes(
+        transactions: List<TransactionWithCategory>,
+        detectedBalances: List<DetectedAccountBalance> = emptyList()
+    ): List<StatisticsAccountScope> {
+        val presentSenders = linkedSetOf<SmsBankSender>()
+        detectedBalances.forEach { presentSenders.add(it.sender) }
+        transactions
+            .filter { it.transaction.isApproved }
+            .forEach { item ->
+                inferSender(item.transaction.paymentMethod, item.transaction.source)?.let {
+                    presentSenders.add(it)
+                }
+            }
+        val orderedSenders = listOf(
+            SmsBankSender.TELEBIRR,
+            SmsBankSender.CBE,
+            SmsBankSender.AWASH,
+            SmsBankSender.BOA
+        ).filter { it in presentSenders }
+
+        return listOf(StatisticsAccountScope.AllAccounts) +
+            orderedSenders.map { StatisticsAccountScope.Provider(it) }
+    }
+
+    fun filterTransactionsByAccountScope(
+        transactions: List<TransactionWithCategory>,
+        scope: StatisticsAccountScope
+    ): List<TransactionWithCategory> {
+        val approved = transactions.filter { it.transaction.isApproved }
+        return when (scope) {
+            StatisticsAccountScope.AllAccounts -> approved
+            is StatisticsAccountScope.Provider -> approved.filter {
+                inferSender(it.transaction.paymentMethod, it.transaction.source) == scope.sender
+            }
+        }
+    }
+
+    fun computeCashflowForChartPeriod(
+        scopedApprovedTransactions: List<TransactionWithCategory>,
+        period: StatisticsChartPeriod,
+        referenceDate: LocalDate = LocalDate.now(),
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): ScopedCashflowChartSummary {
+        fun localDateTimeOf(item: TransactionWithCategory) =
+            Instant.ofEpochMilli(item.transaction.dateEpochMillis).atZone(zoneId).toLocalDateTime()
+
+        return when (period) {
+            StatisticsChartPeriod.DAILY -> {
+                val todayTxs = scopedApprovedTransactions.filter {
+                    localDateTimeOf(it).toLocalDate() == referenceDate
+                }
+                val totalIn = todayTxs
+                    .filter { it.transaction.type == TransactionType.INCOME }
+                    .sumOf { it.transaction.amount }
+                val totalOut = todayTxs
+                    .filter { it.transaction.type == TransactionType.EXPENSE }
+                    .sumOf { it.transaction.amount }
+
+                val hasMeaningfulHours = todayTxs.any {
+                    val dt = localDateTimeOf(it)
+                    dt.hour != 0 || dt.minute != 0
+                }
+                val bars = if (todayTxs.isEmpty()) {
+                    emptyList()
+                } else if (hasMeaningfulHours) {
+                    val bucketStarts = listOf(0, 4, 8, 12, 16, 20)
+                    bucketStarts.map { start ->
+                        val bucketTxs = todayTxs.filter { localDateTimeOf(it).hour in start..(start + 3) }
+                        val endHour = start + 3
+                        CashflowBucketBar(
+                            label = String.format(Locale.US, "%02dh", start),
+                            detailLabel = String.format(Locale.US, "%02d:00–%02d:59", start, endHour),
+                            income = bucketTxs
+                                .filter { it.transaction.type == TransactionType.INCOME }
+                                .sumOf { it.transaction.amount },
+                            expense = bucketTxs
+                                .filter { it.transaction.type == TransactionType.EXPENSE }
+                                .sumOf { it.transaction.amount },
+                            isToday = true
+                        )
+                    }
+                } else {
+                    val shortDate = referenceDate.format(DateTimeFormatter.ofPattern("MMM d", Locale.US))
+                    listOf(
+                        CashflowBucketBar(
+                            label = shortDate,
+                            detailLabel = shortDate,
+                            income = totalIn,
+                            expense = totalOut,
+                            isToday = true
+                        )
+                    )
+                }
+
+                ScopedCashflowChartSummary(
+                    period = StatisticsChartPeriod.DAILY,
+                    bars = bars,
+                    totalIncome = totalIn,
+                    totalExpense = totalOut
+                )
+            }
+
+            StatisticsChartPeriod.WEEKLY -> {
+                val weekStart = referenceDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                val weekEnd = weekStart.plusDays(6)
+                val weekTxs = scopedApprovedTransactions.filter {
+                    val d = localDateTimeOf(it).toLocalDate()
+                    !d.isBefore(weekStart) && !d.isAfter(weekEnd)
+                }
+                val totalIn = weekTxs
+                    .filter { it.transaction.type == TransactionType.INCOME }
+                    .sumOf { it.transaction.amount }
+                val totalOut = weekTxs
+                    .filter { it.transaction.type == TransactionType.EXPENSE }
+                    .sumOf { it.transaction.amount }
+
+                val dayLabels = listOf(
+                    DayOfWeek.MONDAY to "Mon",
+                    DayOfWeek.TUESDAY to "Tue",
+                    DayOfWeek.WEDNESDAY to "Wed",
+                    DayOfWeek.THURSDAY to "Thu",
+                    DayOfWeek.FRIDAY to "Fri",
+                    DayOfWeek.SATURDAY to "Sat",
+                    DayOfWeek.SUNDAY to "Sun"
+                )
+                val detailFormatter = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
+                val txByDay = weekTxs.groupBy { localDateTimeOf(it).toLocalDate() }
+                val bars = dayLabels.map { (dow, short) ->
+                    val date = weekStart.plusDays((dow.value - 1).toLong())
+                    val dayTxs = txByDay[date].orEmpty()
+                    CashflowBucketBar(
+                        label = short,
+                        detailLabel = date.format(detailFormatter),
+                        income = dayTxs
+                            .filter { it.transaction.type == TransactionType.INCOME }
+                            .sumOf { it.transaction.amount },
+                        expense = dayTxs
+                            .filter { it.transaction.type == TransactionType.EXPENSE }
+                            .sumOf { it.transaction.amount },
+                        isToday = date == referenceDate
+                    )
+                }
+
+                ScopedCashflowChartSummary(
+                    period = StatisticsChartPeriod.WEEKLY,
+                    bars = bars,
+                    totalIncome = totalIn,
+                    totalExpense = totalOut
+                )
+            }
+
+            StatisticsChartPeriod.MONTHLY -> {
+                val totalIn = scopedApprovedTransactions
+                    .filter { it.transaction.type == TransactionType.INCOME }
+                    .sumOf { it.transaction.amount }
+                val totalOut = scopedApprovedTransactions
+                    .filter { it.transaction.type == TransactionType.EXPENSE }
+                    .sumOf { it.transaction.amount }
+                ScopedCashflowChartSummary(
+                    period = StatisticsChartPeriod.MONTHLY,
+                    bars = emptyList(),
+                    totalIncome = totalIn,
+                    totalExpense = totalOut
+                )
+            }
         }
     }
 

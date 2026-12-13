@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.keneni.finance.ui.navigation.FinanceTab
 import com.keneni.finance.ui.theme.LocalFinanceColors
+import com.keneni.finance.ui.util.LocalStrings
 
 @Composable
 fun PaynoBottomBar(
@@ -47,6 +48,7 @@ fun PaynoBottomBar(
     onOpenSettings: () -> Unit
 ) {
     val financeColors = LocalFinanceColors.current
+    val strings = LocalStrings.current
     val isDark = financeColors.isDark
     val pillBg = if (isDark) Color(0xFF1B1B1E) else Color(0xFFFFFFFF)
     val pillBorder = if (isDark) Color(0xFF2C2C30) else Color(0xFFE6ECF2)
@@ -80,7 +82,7 @@ fun PaynoBottomBar(
             ) {
                 // Slot 1: Home
                 PaynoBottomItem(
-                    label = "Home",
+                    label = strings.navHome,
                     icon = Icons.Outlined.Home,
                     selected = selectedTab == FinanceTab.HOME,
                     activeTint = activeTint,
@@ -92,7 +94,7 @@ fun PaynoBottomBar(
 
                 // Slot 2: Activity (wallet icon)
                 PaynoBottomItem(
-                    label = "Activity",
+                    label = strings.navActivity,
                     icon = Icons.Outlined.AccountBalanceWallet,
                     selected = selectedTab == FinanceTab.ACTIVITY,
                     activeTint = activeTint,
@@ -123,7 +125,7 @@ fun PaynoBottomBar(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.Add,
-                                contentDescription = "Add transaction",
+                                contentDescription = strings.addTransactionCd,
                                 tint = centerPlusTint,
                                 modifier = Modifier.size(24.dp)
                             )
@@ -133,7 +135,7 @@ fun PaynoBottomBar(
 
                 // Slot 4: Statistics
                 PaynoBottomItem(
-                    label = "Statistics",
+                    label = strings.navStatistics,
                     icon = Icons.Outlined.PieChartOutline,
                     selected = selectedTab == FinanceTab.STATISTICS,
                     activeTint = activeTint,
@@ -145,7 +147,7 @@ fun PaynoBottomBar(
 
                 // Slot 5: Settings
                 PaynoBottomItem(
-                    label = "Settings",
+                    label = strings.navSettings,
                     icon = Icons.Outlined.PersonOutline,
                     selected = false,
                     activeTint = activeTint,

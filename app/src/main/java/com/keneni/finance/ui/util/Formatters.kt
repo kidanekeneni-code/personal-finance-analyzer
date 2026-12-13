@@ -1,5 +1,6 @@
 package com.keneni.finance.ui.util
 
+import androidx.compose.runtime.staticCompositionLocalOf
 import com.keneni.finance.data.preferences.SupportedCurrencies
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -11,6 +12,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 
+val LocalHideAmounts = staticCompositionLocalOf { false }
+
 object FinanceFormatters {
     private val decimalSymbols = DecimalFormatSymbols(Locale.US)
     private val standardDecimal = DecimalFormat("#,##0.00", decimalSymbols)
@@ -21,7 +24,13 @@ object FinanceFormatters {
     private val shortDateFormatter = DateTimeFormatter.ofPattern("EEE, MMM dd", Locale.US)
     private val shortDateOnlyFormatter = DateTimeFormatter.ofPattern("MMM dd", Locale.US)
 
-    fun formatMoney(amount: Double, currencyCode: String, showSign: Boolean = false): String {
+    fun maskedMoney(currencyCode: String): String {
+        val symbol = SupportedCurrencies.symbolFor(currencyCode)
+        return "•••• $symbol"
+    }
+
+    fun formatMoney(amount: Double, currencyCode: String, showSign: Boolean = false, hideAmounts: Boolean = false): String {
+        if (hideAmounts) return maskedMoney(currencyCode)
         val safeAmount = if (amount.isFinite()) amount else 0.0
         val symbol = SupportedCurrencies.symbolFor(currencyCode)
         val absFormatted = standardDecimal.format(abs(safeAmount))
@@ -37,7 +46,20 @@ object FinanceFormatters {
         }
     }
 
-    fun formatCompactMoney(amount: Double, currencyCode: String): String {
+    fun formatSignedMoney(
+        amount: Double,
+        currencyCode: String,
+        isPositive: Boolean,
+        hideAmounts: Boolean = false
+    ): String {
+        if (hideAmounts) return maskedMoney(currencyCode)
+        val safeAbs = abs(if (amount.isFinite()) amount else 0.0)
+        val prefix = if (isPositive) "+" else "-"
+        return "$prefix${formatMoney(safeAbs, currencyCode, showSign = false, hideAmounts = false)}"
+    }
+
+    fun formatCompactMoney(amount: Double, currencyCode: String, hideAmounts: Boolean = false): String {
+        if (hideAmounts) return maskedMoney(currencyCode)
         val safeAmount = if (amount.isFinite()) amount else 0.0
         val symbol = SupportedCurrencies.symbolFor(currencyCode)
         val absValue = abs(safeAmount)
@@ -50,7 +72,8 @@ object FinanceFormatters {
         return if (symbol.length > 1) "$sign$symbol $formatted" else "$sign$symbol$formatted"
     }
 
-    fun formatCompactAxis(amount: Double): String {
+    fun formatCompactAxis(amount: Double, hideAmounts: Boolean = false): String {
+        if (hideAmounts) return "••••"
         val safeAmount = if (amount.isFinite()) amount else 0.0
         val absValue = abs(safeAmount)
         return when {

@@ -53,6 +53,8 @@ import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.util.CategoryOrReasonDetailSummary
 import com.keneni.finance.ui.util.CategoryTimePoint
 import com.keneni.finance.ui.util.FinanceFormatters
+import com.keneni.finance.ui.util.LocalHideAmounts
+import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.StatisticsAnalyticsCalculator
 import java.time.Instant
 import java.time.ZoneId
@@ -76,6 +78,8 @@ fun CategoryDetailOverlay(
 
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
+    val strings = LocalStrings.current
+    val hideAmounts = LocalHideAmounts.current
     val accentColor = Color(detail.colorHex)
     val dateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy • HH:mm", Locale.US)
 
@@ -113,7 +117,7 @@ fun CategoryDetailOverlay(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back",
+                                contentDescription = strings.backCd,
                                 tint = MaterialTheme.colorScheme.onBackground
                             )
                         }
@@ -136,7 +140,7 @@ fun CategoryDetailOverlay(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "$periodLabel • ${detail.transactionCount} ${if (detail.transactionCount == 1) "entry" else "entries"}",
+                                text = "$periodLabel • ${strings.entriesCountText(detail.transactionCount)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -154,12 +158,12 @@ fun CategoryDetailOverlay(
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    text = "Total spent",
+                                    text = strings.totalSpentLabel,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = FinanceFormatters.formatMoney(detail.totalAmount, currencyCode),
+                                    text = FinanceFormatters.formatMoney(detail.totalAmount, currencyCode, hideAmounts = hideAmounts),
                                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                                     color = financeColors.expense
                                 )
@@ -169,7 +173,7 @@ fun CategoryDetailOverlay(
                                 color = financeColors.expenseContainer
                             ) {
                                 Text(
-                                    text = String.format(Locale.US, "%.1f%% of spending", detail.sharePercent),
+                                    text = strings.spendingShareText(String.format(Locale.US, "%.1f", detail.sharePercent)),
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = financeColors.expense,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -186,13 +190,13 @@ fun CategoryDetailOverlay(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             DetailMetricColumn(
-                                label = "Count",
+                                label = strings.countLabel,
                                 value = "${detail.transactionCount}×",
                                 modifier = Modifier.weight(1f)
                             )
                             DetailMetricColumn(
-                                label = "Average",
-                                value = FinanceFormatters.formatMoney(detail.averageAmount, currencyCode),
+                                label = strings.averageLabel,
+                                value = FinanceFormatters.formatMoney(detail.averageAmount, currencyCode, hideAmounts = hideAmounts),
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -222,12 +226,12 @@ fun CategoryDetailOverlay(
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Text(
-                                            text = "Most expensive",
+                                            text = strings.mostExpensiveLabel,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(
-                                            text = FinanceFormatters.formatMoney(maxItem.transaction.amount, currencyCode),
+                                            text = FinanceFormatters.formatMoney(maxItem.transaction.amount, currencyCode, hideAmounts = hideAmounts),
                                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                             color = financeColors.expense,
                                             maxLines = 1,
@@ -257,12 +261,12 @@ fun CategoryDetailOverlay(
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Text(
-                                            text = "Least expensive",
+                                            text = strings.leastExpensiveLabel,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(
-                                            text = FinanceFormatters.formatMoney(minItem.transaction.amount, currencyCode),
+                                            text = FinanceFormatters.formatMoney(minItem.transaction.amount, currencyCode, hideAmounts = hideAmounts),
                                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
@@ -285,7 +289,7 @@ fun CategoryDetailOverlay(
                     item(key = "cat_detail_chart") {
                         FinanceCard {
                             Text(
-                                text = "Spending over time",
+                                text = strings.spendingOverTimeLabel(),
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -301,7 +305,7 @@ fun CategoryDetailOverlay(
                 // Transactions ONE BY ONE (newest first)
                 item(key = "cat_detail_list_header") {
                     Text(
-                        text = "Transactions (${detail.transactions.size})",
+                        text = strings.transactionsCountHeaderText(detail.transactions.size),
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onBackground
                     )
@@ -311,7 +315,7 @@ fun CategoryDetailOverlay(
                     item(key = "cat_detail_empty") {
                         FinanceCard {
                             Text(
-                                text = "No transactions recorded in this period.",
+                                text = strings.noTransactionsRecordedPeriodText(),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -374,13 +378,18 @@ fun CategoryDetailOverlay(
                                         }
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = FinanceFormatters.formatMoney(-tx.amount, currencyCode, showSign = true),
+                                            text = FinanceFormatters.formatSignedMoney(
+                                                amount = tx.amount,
+                                                currencyCode = currencyCode,
+                                                isPositive = false,
+                                                hideAmounts = hideAmounts
+                                            ),
                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                             color = financeColors.expense
                                         )
                                         Icon(
                                             imageVector = Icons.Rounded.ChevronRight,
-                                            contentDescription = "View details",
+                                            contentDescription = strings.tapForDetails,
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(18.dp)
                                         )

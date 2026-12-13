@@ -70,6 +70,8 @@ import com.keneni.finance.ui.theme.RichPathCardPrimary
 import com.keneni.finance.ui.theme.RichPathSurface
 import com.keneni.finance.ui.util.AccountMovementsTimeline
 import com.keneni.finance.ui.util.FinanceFormatters
+import com.keneni.finance.ui.util.LocalHideAmounts
+import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.MovementFilterMode
 import com.keneni.finance.ui.util.TimelineMovementItem
 import java.time.Instant
@@ -92,6 +94,7 @@ fun AccountDetailScreen(
 ) {
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
+    val strings = LocalStrings.current
     var showEditReasonDialog by remember { mutableStateOf(false) }
     var draftReason by remember(accountBalance?.reason) { mutableStateOf(accountBalance?.reason ?: "") }
     var activeFilterMode by remember(sender) { mutableStateOf<MovementFilterMode?>(null) }
@@ -188,7 +191,7 @@ fun AccountDetailScreen(
                     OutlinedTextField(
                         value = draftReason,
                         onValueChange = { draftReason = it },
-                        label = { Text("Reason") },
+                        label = { Text(strings.reasonLabel) },
                         placeholder = { Text("e.g., Salary account, Mobile wallet") },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
@@ -210,12 +213,12 @@ fun AccountDetailScreen(
                     ),
                     modifier = Modifier.testTag("save_account_reason_button")
                 ) {
-                    Text("Save")
+                    Text(strings.saveLabel)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showEditReasonDialog = false }) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(strings.cancelLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
             containerColor = if (financeColors.isDark) RichPathSurface else MaterialTheme.colorScheme.surface,
@@ -257,7 +260,7 @@ fun AccountDetailScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ArrowBack,
-                                contentDescription = "Back",
+                                contentDescription = strings.backCd,
                                 tint = MaterialTheme.colorScheme.onBackground
                             )
                         }
@@ -280,7 +283,7 @@ fun AccountDetailScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Edit,
-                            contentDescription = "Edit reason",
+                            contentDescription = strings.editLabel,
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -295,12 +298,12 @@ fun AccountDetailScreen(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = "Current Balance",
+                            text = strings.currentBalanceLabel(),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = FinanceFormatters.formatMoney(currentBalance, currencyCode),
+                            text = FinanceFormatters.formatMoney(currentBalance, currencyCode, hideAmounts = LocalHideAmounts.current),
                             style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -312,7 +315,7 @@ fun AccountDetailScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (accountBalance?.reason.isNullOrBlank()) "Reason: Not found" else "Reason: ${accountBalance?.reason}",
+                                    text = if (accountBalance?.reason.isNullOrBlank()) strings.reasonNotFound else "${strings.reasonLabel}: ${accountBalance?.reason}",
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                     color = if (accountBalance?.reason.isNullOrBlank()) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                                     else MaterialTheme.colorScheme.onSurface,
@@ -335,7 +338,7 @@ fun AccountDetailScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.xs)) {
                     Text(
-                        text = "Balance History",
+                        text = strings.balanceHistoryLabel(),
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onBackground
                     )
@@ -392,7 +395,7 @@ fun AccountDetailScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.TrendingUp,
-                                        contentDescription = "Money In",
+                                        contentDescription = strings.moneyIn,
                                         tint = financeColors.income,
                                         modifier = Modifier
                                             .padding(8.dp)
@@ -401,19 +404,19 @@ fun AccountDetailScreen(
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Total In",
+                                        text = strings.totalInLabel(),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = FinanceFormatters.formatMoney(timelineSummary.totalIn, currencyCode),
+                                        text = FinanceFormatters.formatMoney(timelineSummary.totalIn, currencyCode, hideAmounts = LocalHideAmounts.current),
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                         color = financeColors.income,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${timelineSummary.inCount} ${if (timelineSummary.inCount == 1) "entry" else "entries"}",
+                                        text = strings.entriesCountText(timelineSummary.inCount),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -439,7 +442,7 @@ fun AccountDetailScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.TrendingDown,
-                                        contentDescription = "Money Out",
+                                        contentDescription = strings.moneyOut,
                                         tint = financeColors.expense,
                                         modifier = Modifier
                                             .padding(8.dp)
@@ -448,19 +451,19 @@ fun AccountDetailScreen(
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Total Out",
+                                        text = strings.totalOutLabel(),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = FinanceFormatters.formatMoney(timelineSummary.totalOut, currencyCode),
+                                        text = FinanceFormatters.formatMoney(timelineSummary.totalOut, currencyCode, hideAmounts = LocalHideAmounts.current),
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                         color = financeColors.expense,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${timelineSummary.outCount} ${if (timelineSummary.outCount == 1) "entry" else "entries"}",
+                                        text = strings.entriesCountText(timelineSummary.outCount),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -487,7 +490,7 @@ fun AccountDetailScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "All movements (${timelineSummary.allItems.size})",
+                            text = strings.allMovementsCountText(timelineSummary.allItems.size),
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -507,7 +510,7 @@ fun AccountDetailScreen(
                 val recentItems = remember(timelineSummary) { timelineSummary.allItems.take(20) }
                 Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.xs)) {
                     Text(
-                        text = "Recent Movements",
+                        text = strings.recentMovementsLabel(),
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onBackground
                     )

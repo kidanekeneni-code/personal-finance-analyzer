@@ -22,7 +22,13 @@ data class UserPreferences(
     val smsDetectionEnabled: Boolean = false,
     val hasCompletedOnboarding: Boolean = false,
     val hasPromptedSmsPermissions: Boolean = false,
-    val detectedBalances: List<DetectedAccountBalance> = emptyList()
+    val detectedBalances: List<DetectedAccountBalance> = emptyList(),
+    val userName: String = "",
+    val hasCompletedNamePrompt: Boolean = false,
+    val languageCode: String = "en",
+    val hasChosenLanguage: Boolean = false,
+    val hasCompletedHowToUseGuide: Boolean = false,
+    val hideAmounts: Boolean = false
 ) {
     companion object {
         const val DEFAULT_CURRENCY = "ETB"
@@ -58,6 +64,12 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
         val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
         val HAS_PROMPTED_SMS_PERMISSIONS = booleanPreferencesKey("has_prompted_sms_permissions")
         val DETECTED_BALANCES = stringPreferencesKey("detected_account_balances")
+        val USER_NAME = stringPreferencesKey("user_name")
+        val HAS_COMPLETED_NAME_PROMPT = booleanPreferencesKey("has_completed_name_prompt")
+        val LANGUAGE_CODE = stringPreferencesKey("language_code")
+        val HAS_CHOSEN_LANGUAGE = booleanPreferencesKey("has_chosen_language")
+        val HAS_COMPLETED_HOW_TO_USE = booleanPreferencesKey("has_completed_how_to_use")
+        val HIDE_AMOUNTS = booleanPreferencesKey("hide_amounts")
     }
 
     val userPreferences: Flow<UserPreferences> = dataStore.data.map { prefs ->
@@ -68,7 +80,13 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
             smsDetectionEnabled = prefs[Keys.SMS_DETECTION_ENABLED] ?: false,
             hasCompletedOnboarding = prefs[Keys.HAS_COMPLETED_ONBOARDING] ?: false,
             hasPromptedSmsPermissions = prefs[Keys.HAS_PROMPTED_SMS_PERMISSIONS] ?: false,
-            detectedBalances = deserializeBalances(rawBalances)
+            detectedBalances = deserializeBalances(rawBalances),
+            userName = prefs[Keys.USER_NAME] ?: "",
+            hasCompletedNamePrompt = prefs[Keys.HAS_COMPLETED_NAME_PROMPT] ?: false,
+            languageCode = prefs[Keys.LANGUAGE_CODE] ?: "en",
+            hasChosenLanguage = prefs[Keys.HAS_CHOSEN_LANGUAGE] ?: false,
+            hasCompletedHowToUseGuide = prefs[Keys.HAS_COMPLETED_HOW_TO_USE] ?: false,
+            hideAmounts = prefs[Keys.HIDE_AMOUNTS] ?: false
         )
     }
 
@@ -105,6 +123,46 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
     suspend fun setDetectedBalances(balances: List<DetectedAccountBalance>) {
         dataStore.edit { prefs ->
             prefs[Keys.DETECTED_BALANCES] = serializeBalances(balances)
+        }
+    }
+
+    suspend fun setUserName(name: String) {
+        val trimmed = name.trim()
+        dataStore.edit { prefs ->
+            prefs[Keys.USER_NAME] = trimmed
+            prefs[Keys.HAS_COMPLETED_NAME_PROMPT] = true
+        }
+    }
+
+    suspend fun skipNamePrompt() {
+        dataStore.edit { prefs ->
+            prefs[Keys.HAS_COMPLETED_NAME_PROMPT] = true
+        }
+    }
+
+    suspend fun clearUserName() {
+        dataStore.edit { prefs ->
+            prefs[Keys.USER_NAME] = ""
+            prefs[Keys.HAS_COMPLETED_NAME_PROMPT] = true
+        }
+    }
+
+    suspend fun setLanguageCode(code: String) {
+        dataStore.edit { prefs ->
+            prefs[Keys.LANGUAGE_CODE] = code
+            prefs[Keys.HAS_CHOSEN_LANGUAGE] = true
+        }
+    }
+
+    suspend fun setHowToUseGuideCompleted(completed: Boolean = true) {
+        dataStore.edit { prefs ->
+            prefs[Keys.HAS_COMPLETED_HOW_TO_USE] = completed
+        }
+    }
+
+    suspend fun setHideAmounts(hide: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[Keys.HIDE_AMOUNTS] = hide
         }
     }
 

@@ -54,6 +54,8 @@ import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.util.CategoryIcons
 import com.keneni.finance.ui.util.DailyRankBadge
 import com.keneni.finance.ui.util.FinanceFormatters
+import com.keneni.finance.ui.util.LocalHideAmounts
+import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.RankedDailyTransactionItem
 import com.keneni.finance.ui.util.StatisticsAnalyticsCalculator
 
@@ -406,7 +408,7 @@ fun DailyRankedTransactionRow(
         }
 
         Text(
-            text = FinanceFormatters.formatMoney(signedAmount, currencyCode, showSign = true),
+            text = FinanceFormatters.formatMoney(signedAmount, currencyCode, showSign = true, hideAmounts = LocalHideAmounts.current),
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
             color = amountColor,
             maxLines = 1
@@ -428,11 +430,16 @@ fun TrendingRankedReasonRow(
     modifier: Modifier = Modifier
 ) {
     val financeColors = LocalFinanceColors.current
+    val strings = LocalStrings.current
     val isIncome = rankedItem.isIncome
     val amountColor = if (isIncome) financeColors.income else financeColors.expense
     val signedTotal = if (isIncome) rankedItem.totalAmount else -rankedItem.totalAmount
     val badgeBg = if (isDarkTheme) Color(0xFF26262A) else Color(0xFFF1F5F9)
-    val shareWord = if (isIncome) "income" else "spending"
+    val shareText = if (isIncome) {
+        strings.incomeShareText(rankedItem.sharePercent.toString())
+    } else {
+        strings.spendingShareText(rankedItem.sharePercent.toString())
+    }
 
     Row(
         modifier = modifier
@@ -484,7 +491,7 @@ fun TrendingRankedReasonRow(
             }
 
             Text(
-                text = "${rankedItem.sharePercent}% of $shareWord",
+                text = shareText,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -493,7 +500,7 @@ fun TrendingRankedReasonRow(
         }
 
         Text(
-            text = FinanceFormatters.formatMoney(signedTotal, currencyCode, showSign = true),
+            text = FinanceFormatters.formatMoney(signedTotal, currencyCode, showSign = true, hideAmounts = LocalHideAmounts.current),
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
             color = amountColor,
             maxLines = 1

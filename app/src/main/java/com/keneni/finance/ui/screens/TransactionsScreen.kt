@@ -88,6 +88,8 @@ import com.keneni.finance.ui.util.ActivityFilterEngine
 import com.keneni.finance.ui.util.ActivityFilterState
 import com.keneni.finance.ui.util.ActivitySortOption
 import com.keneni.finance.ui.util.FinanceFormatters
+import com.keneni.finance.ui.util.LocalHideAmounts
+import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.viewmodel.TransactionsUiState
 import com.keneni.finance.ui.viewmodel.TransactionsViewModel
 import java.util.Locale
@@ -134,6 +136,7 @@ fun TransactionsScreen(
 ) {
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
+    val strings = LocalStrings.current
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var editingPendingItem by remember { mutableStateOf<Pair<PendingSmsEntity, String>?>(null) }
     var selectedDetailItem by remember { mutableStateOf<TransactionWithCategory?>(null) }
@@ -257,15 +260,15 @@ fun TransactionsScreen(
                     verticalArrangement = Arrangement.spacedBy(tokens.spacing.xxs)
                 ) {
                     Text(
-                        text = stringResource(R.string.nav_activity),
+                        text = strings.navActivity,
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
                         text = if (uiState.transactions.isEmpty()) {
-                            "Chronological history of approved transactions"
+                            strings.activityEmptySubtitle
                         } else {
-                            "${uiState.transactions.size} approved"
+                            strings.approvedCountText(uiState.transactions.size)
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -289,7 +292,7 @@ fun TransactionsScreen(
                         ) {
                             GlowingIndicatorDot(color = MaterialTheme.colorScheme.primary, size = 8.dp)
                             Text(
-                                text = "Pending Review",
+                                text = strings.pendingReview,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onBackground
                             )
@@ -301,7 +304,7 @@ fun TransactionsScreen(
                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                         ) {
                             Text(
-                                text = "${uiState.pendingSms.size} pending",
+                                text = strings.pendingCountBadgeText(uiState.pendingSms.size),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -333,7 +336,7 @@ fun TransactionsScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Approved History",
+                            text = strings.approvedHistory,
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -404,7 +407,7 @@ fun TransactionsScreen(
                             )
                             Spacer(modifier = Modifier.height(14.dp))
                             Text(
-                                text = "No approved activity yet. Add transactions from Home.",
+                                text = strings.activityEmptyCard,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -426,13 +429,13 @@ fun TransactionsScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "No transactions match",
+                                text = strings.noTransactionsMatch,
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 textAlign = TextAlign.Center
                             )
                             Text(
-                                text = "Try another category, search word, or amount filter.",
+                                text = strings.tryAnotherFilter,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -447,7 +450,7 @@ fun TransactionsScreen(
                                     modifier = Modifier.testTag("activity_no_match_clear_button")
                                 ) {
                                     Text(
-                                        text = "Clear filters",
+                                        text = strings.clearFilters,
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -499,6 +502,7 @@ private fun ActivityFindToolsBar(
     onClearFilters: () -> Unit
 ) {
     val financeColors = LocalFinanceColors.current
+    val strings = LocalStrings.current
     val chipSurfaceBg = if (financeColors.isDark) RichPathCardPrimary else Color(0xFFFFFFFF)
     val selectedChipBg = MaterialTheme.colorScheme.primary
     val selectedChipFg = MaterialTheme.colorScheme.onPrimary
@@ -517,7 +521,7 @@ private fun ActivityFindToolsBar(
             onValueChange = onSearchQueryChange,
             placeholder = {
                 Text(
-                    text = "Search reason, category, or bank...",
+                    text = strings.searchPlaceholder,
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -526,7 +530,7 @@ private fun ActivityFindToolsBar(
             leadingIcon = {
                 Icon(
                     imageVector = Icons.Rounded.Search,
-                    contentDescription = "Search",
+                    contentDescription = strings.searchCd,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
                 )
@@ -539,7 +543,7 @@ private fun ActivityFindToolsBar(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "Clear search",
+                            contentDescription = strings.clearSearchCd,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
@@ -568,7 +572,7 @@ private fun ActivityFindToolsBar(
             // Sort Menu Pill
             Box {
                 CompactToolPill(
-                    label = filterState.sortOption.label,
+                    label = strings.activitySortLabel(filterState.sortOption),
                     selected = filterState.sortOption != ActivitySortOption.NEWEST,
                     leadingIcon = Icons.Rounded.SwapVert,
                     onClick = { onToggleSortMenu(true) },
@@ -583,7 +587,7 @@ private fun ActivityFindToolsBar(
                         DropdownMenuItem(
                             text = {
                                 Text(
-                                    text = option.label,
+                                    text = strings.activitySortLabel(option),
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                     color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                 )
@@ -606,10 +610,7 @@ private fun ActivityFindToolsBar(
             }
 
             // Amount & In/Out Filter Panel Toggle Pill
-            val filterLabel = when {
-                advancedFilterCount > 0 -> "Filter ($advancedFilterCount)"
-                else -> "Filter"
-            }
+            val filterLabel = strings.filterCountLabel(advancedFilterCount)
             CompactToolPill(
                 label = filterLabel,
                 selected = showFiltersPanel || advancedFilterCount > 0,
@@ -629,7 +630,7 @@ private fun ActivityFindToolsBar(
                         .testTag("activity_clear_filters_button")
                 ) {
                     Text(
-                        text = "Clear filters",
+                        text = strings.clearFilters,
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -660,14 +661,14 @@ private fun ActivityFindToolsBar(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Type",
+                            text = strings.typeLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.width(46.dp)
                         )
                         ActivityDirectionFilter.entries.forEach { dir ->
                             CompactChip(
-                                label = dir.label,
+                                label = strings.activityDirectionLabel(dir),
                                 selected = filterState.direction == dir,
                                 onClick = { onDirectionSelect(dir) },
                                 modifier = Modifier.testTag("activity_dir_${dir.name.lowercase(Locale.US)}")
@@ -682,7 +683,7 @@ private fun ActivityFindToolsBar(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Amount",
+                            text = strings.amountLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.width(46.dp)
@@ -693,7 +694,7 @@ private fun ActivityFindToolsBar(
                         ) {
                             item {
                                 CompactChip(
-                                    label = "All",
+                                    label = strings.allLabel,
                                     selected = filterState.minAmount == null,
                                     onClick = { onPresetMinAmountSelect(null) },
                                     modifier = Modifier.testTag("activity_amount_all")
@@ -715,7 +716,7 @@ private fun ActivityFindToolsBar(
                     OutlinedTextField(
                         value = customMinAmountText,
                         onValueChange = onCustomMinAmountTextChange,
-                        label = { Text("Custom greater than ($currencyCode)") },
+                        label = { Text("${strings.customGreaterThan} ($currencyCode)") },
                         placeholder = { Text("e.g. 250") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -761,7 +762,7 @@ private fun ActivityFindToolsBar(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Text(
-                                text = "All",
+                                text = strings.allLabel,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = if (isAll) FontWeight.SemiBold else FontWeight.Medium
                                 ),
@@ -816,12 +817,14 @@ private fun ActivityFindToolsBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "$resultCount ${if (resultCount == 1) "result" else "results"}",
+                    text = strings.resultCountText(resultCount),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = "Total ${FinanceFormatters.formatMoney(resultTotal, currencyCode)}",
+                    text = strings.totalLabelWithMoney(
+                        FinanceFormatters.formatMoney(resultTotal, currencyCode, hideAmounts = LocalHideAmounts.current)
+                    ),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -932,6 +935,7 @@ fun PendingSmsCard(
     modifier: Modifier = Modifier
 ) {
     val financeColors = LocalFinanceColors.current
+    val strings = LocalStrings.current
     var reasonText by remember(item.id) { mutableStateOf(item.detectedReason) }
 
     FinanceCard(
@@ -987,7 +991,7 @@ fun PendingSmsCard(
                     ) {
                         GlowingIndicatorDot(color = MaterialTheme.colorScheme.primary, size = 5.dp)
                         Text(
-                            text = "Pending",
+                            text = strings.pendingBadge,
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -1002,7 +1006,12 @@ fun PendingSmsCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "+${FinanceFormatters.formatMoney(item.amount, currencyCode)}",
+                    text = FinanceFormatters.formatSignedMoney(
+                        amount = item.amount,
+                        currencyCode = currencyCode,
+                        isPositive = true,
+                        hideAmounts = LocalHideAmounts.current
+                    ),
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = financeColors.income,
                     modifier = Modifier.testTag("pending_amount_${item.id}")
@@ -1023,7 +1032,7 @@ fun PendingSmsCard(
 
             // Detected Reason status + inline editable Reason field
             Text(
-                text = if (reasonText.isNotBlank()) "Reason: ${reasonText.trim()}" else "Reason: Not found",
+                text = strings.reasonWithValueText(reasonText),
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontWeight = if (reasonText.isNotBlank()) FontWeight.Medium else FontWeight.Normal
                 ),
@@ -1043,8 +1052,8 @@ fun PendingSmsCard(
                     reasonText = updated
                     onReasonChange(updated)
                 },
-                label = { Text("Reason") },
-                placeholder = { Text("Type the reason (optional)") },
+                label = { Text(strings.reasonLabel) },
+                placeholder = { Text(strings.typeReasonPlaceholder) },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -1059,7 +1068,7 @@ fun PendingSmsCard(
             // Reference ID metadata if present (kept separate from reason)
             if (!item.referenceId.isNullOrBlank()) {
                 Text(
-                    text = "Ref: ${item.referenceId}",
+                    text = strings.refLabelText(item.referenceId),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("pending_ref_${item.id}")
@@ -1092,7 +1101,7 @@ fun PendingSmsCard(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Approve",
+                        text = strings.approveLabel,
                         style = MaterialTheme.typography.labelMedium
                     )
                 }
@@ -1114,7 +1123,7 @@ fun PendingSmsCard(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Edit",
+                        text = strings.editLabel,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -1136,7 +1145,7 @@ fun PendingSmsCard(
                     )
                     Spacer(modifier = Modifier.width(2.dp))
                     Text(
-                        text = "Reject",
+                        text = strings.rejectLabel,
                         style = MaterialTheme.typography.labelMedium
                     )
                 }

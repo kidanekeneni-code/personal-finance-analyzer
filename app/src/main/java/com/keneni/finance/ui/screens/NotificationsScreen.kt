@@ -48,6 +48,7 @@ import com.keneni.finance.data.local.entity.NotificationEntity
 import com.keneni.finance.ui.components.PaynoBackground
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.theme.LocalRichPathTokens
+import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.viewmodel.NotificationsViewModel
 import java.time.Instant
 import java.time.ZoneId
@@ -80,6 +81,7 @@ fun NotificationsScreen(
 ) {
     val tokens = LocalRichPathTokens.current
     val financeColors = LocalFinanceColors.current
+    val strings = LocalStrings.current
     val isDark = financeColors.isDark
     val dateTimeFormatter = rememberDateTimeFormatter()
 
@@ -121,14 +123,14 @@ fun NotificationsScreen(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                        contentDescription = "Back",
+                                        contentDescription = strings.backCd,
                                         tint = MaterialTheme.colorScheme.onBackground,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
                             Text(
-                                text = "Notifications",
+                                text = strings.notificationsTitle,
                                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onBackground
                             )
@@ -156,7 +158,7 @@ fun NotificationsScreen(
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "Mark all read",
+                                    text = strings.markAllRead,
                                     style = MaterialTheme.typography.labelMedium
                                 )
                             }
@@ -179,13 +181,13 @@ fun NotificationsScreen(
                             )
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
-                                text = "No notifications yet",
+                                text = strings.noNotificationsYet,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onBackground
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Bank SMS alerts and monthly insights will appear here.",
+                                text = strings.noNotificationsDesc,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center

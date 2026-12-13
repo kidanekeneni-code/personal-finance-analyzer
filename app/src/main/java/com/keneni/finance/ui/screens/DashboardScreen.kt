@@ -25,10 +25,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -85,15 +88,19 @@ import com.keneni.finance.ui.preview.SamplePreviewData
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
 import com.keneni.finance.ui.theme.RichPathSurface
+import com.keneni.finance.ui.util.AccountBalanceCalculator
 import com.keneni.finance.ui.util.DailyFilterType
 import com.keneni.finance.ui.util.DailyTransactionsRanker
 import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.util.HomeTransactionsMode
 import com.keneni.finance.ui.util.HomeTransactionsPeriod
 import com.keneni.finance.ui.util.HomeUnifiedPeriodSummary
+import com.keneni.finance.ui.util.LocalHideAmounts
+import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.RankedTrendingReasonItem
 import com.keneni.finance.ui.util.StartupPromptGate
 import com.keneni.finance.ui.util.StatisticsAnalyticsCalculator
+import com.keneni.finance.ui.util.UserProfileHelper
 import com.keneni.finance.ui.viewmodel.DashboardUiState
 import com.keneni.finance.ui.viewmodel.DashboardViewModel
 import java.time.LocalDate
@@ -179,6 +186,7 @@ fun DashboardRoute(
         onNavigateToActivity = onNavigateToActivity,
         onNavigateToNotifications = onNavigateToNotifications,
         onToggleTheme = onToggleTheme,
+        onToggleHideAmounts = viewModel::toggleHideAmounts,
         onSelectAccount = onSelectAccount,
         onSelectTotal = onSelectTotal,
         onOpenDailyTransactions = onOpenDailyTransactions,
@@ -199,11 +207,14 @@ fun DashboardScreen(
     onNavigateToActivity: () -> Unit = {},
     onNavigateToNotifications: () -> Unit = {},
     onToggleTheme: () -> Unit = {},
+    onToggleHideAmounts: () -> Unit = {},
     onSelectAccount: (SmsBankSender) -> Unit = {},
     onSelectTotal: () -> Unit = {},
     onOpenDailyTransactions: (LocalDate, HomeTransactionsPeriod, DailyFilterType) -> Unit = { _, _, _ -> },
     onOpenTrendingList: (HomeTransactionsPeriod, DailyFilterType) -> Unit = { _, _ -> }
 ) {
+    val strings = LocalStrings.current
+    val hideAmounts = LocalHideAmounts.current || uiState.hideAmounts
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var selectedDetailItem by remember { mutableStateOf<TransactionWithCategory?>(null) }
     var selectedTrendingReason by remember { mutableStateOf<RankedTrendingReasonItem?>(null) }
@@ -239,14 +250,18 @@ fun DashboardScreen(
         StartupPromptGate.shouldShowSmsPermissionDialog(
             isPreferencesLoaded = uiState.isPreferencesLoaded,
             hasSmsPermission = hasSmsPermission,
-            hasPromptedSmsPermissions = uiState.hasPromptedSmsPermissions
+            hasPromptedSmsPermissions = uiState.hasPromptedSmsPermissions,
+            hasChosenLanguage = uiState.hasChosenLanguage,
+            hasCompletedNamePrompt = uiState.hasCompletedNamePrompt,
+            hasCompletedHowToUseGuide = uiState.hasCompletedHowToUseGuide,
+            userName = uiState.userName
         )
     ) {
         AlertDialog(
             onDismissRequest = onDismissSmsPermissionPrompt,
             title = {
                 Text(
-                    text = "Read Bank Messages?",
+                    text = strings.smsDialogTitle,
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -254,12 +269,12 @@ fun DashboardScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Keneni Finance can detect your bank and Telebirr balances automatically from your phone's SMS messages.",
+                        text = strings.smsDialogIntro,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "• Reads CBE, Awash, Bank of Abyssinia, and Telebirr alerts locally\n• 100% offline — zero data uploaded, ever\n• Optional — manual transaction entry always works",
+                        text = strings.smsDialogBullets,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -277,7 +292,7 @@ fun DashboardScreen(
                     ),
                     modifier = Modifier.testTag("sms_dialog_allow_button")
                 ) {
-                    Text("Allow")
+                    Text(strings.allowLabel)
                 }
             },
             dismissButton = {
@@ -286,7 +301,7 @@ fun DashboardScreen(
                     modifier = Modifier.testTag("sms_dialog_not_now_button")
                 ) {
                     Text(
-                        "Not now",
+                        strings.notNowLabel,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -350,7 +365,7 @@ fun DashboardScreen(
     if (activeTrendingDetail != null) {
         CategoryDetailOverlay(
             detail = activeTrendingDetail,
-            periodLabel = "${unifiedSummary.periodTitle} • ${unifiedSummary.periodSubtitle}",
+            periodLabel = "${strings.localizePeriodTitle(unifiedSummary.periodTitle)} • ${unifiedSummary.periodSubtitle}",
             currencyCode = uiState.currencyCode,
             onNavigateBack = { selectedTrendingReason = null },
             onTransactionClick = { tx -> selectedDetailItem = tx }
@@ -369,7 +384,7 @@ fun DashboardScreen(
             contentPadding = PaddingValues(top = 16.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
-            // TOP ROW: Avatar + Greeting + Keneni + Notification Bell + Theme Toggle
+            // TOP ROW: Avatar + Dynamic Greeting + Notification Bell + Theme Toggle
             item(key = "home_header") {
                 Row(
                     modifier = Modifier
@@ -383,29 +398,52 @@ fun DashboardScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
-                            modifier = Modifier.size(48.dp),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("home_avatar_circle"),
                             shape = CircleShape,
                             color = if (isDarkTheme) Color(0xFF202024) else Color(0xFFE2E8F0)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = "K",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF1B2A4A)
-                                )
+                                val initial = UserProfileHelper.deriveAvatarInitial(uiState.userName)
+                                if (initial != null) {
+                                    Text(
+                                        text = initial,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF1B2A4A)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Person,
+                                        contentDescription = strings.profileAvatarCd,
+                                        tint = if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF1B2A4A),
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
                             }
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = "Welcome back",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "Keneni",
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
+                            val trimmedName = UserProfileHelper.cleanName(uiState.userName)
+                            if (trimmedName.isNotEmpty()) {
+                                Text(
+                                    text = strings.welcomeBack,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = trimmedName,
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.testTag("home_greeting_name")
+                                )
+                            } else {
+                                Text(
+                                    text = strings.welcomeBack,
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.testTag("home_greeting_name")
+                                )
+                            }
                         }
                     }
 
@@ -425,7 +463,7 @@ fun DashboardScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Notifications,
-                                    contentDescription = "Notifications",
+                                    contentDescription = strings.notificationsCd,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -464,7 +502,7 @@ fun DashboardScreen(
                         ) {
                             Icon(
                                 imageVector = if (isDarkTheme) Icons.Outlined.WbSunny else Icons.Outlined.DarkMode,
-                                contentDescription = "Toggle theme",
+                                contentDescription = strings.toggleThemeCd,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -504,35 +542,60 @@ fun DashboardScreen(
                             ) {
                                 GlowingIndicatorDot(color = MaterialTheme.colorScheme.primary, size = 6.dp)
                                 Text(
-                                    text = "Available Balance",
+                                    text = strings.availableBalance,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Surface(
-                                modifier = Modifier.size(36.dp),
-                                shape = CircleShape,
-                                color = if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF1B2A4A)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = "↗",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = if (isDarkTheme) Color(0xFF121214) else Color(0xFFFFFFFF)
+                                IconButton(
+                                    onClick = onToggleHideAmounts,
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isDarkTheme) Color(0xFF26262A) else Color(0xFFF1F5F9))
+                                        .testTag("home_hide_amounts_toggle")
+                                ) {
+                                    Icon(
+                                        imageVector = if (hideAmounts) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                        contentDescription = if (hideAmounts) strings.showAmountsCd else strings.hideAmountsCd,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
                                     )
+                                }
+                                Surface(
+                                    modifier = Modifier.size(36.dp),
+                                    shape = CircleShape,
+                                    color = if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF1B2A4A)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "↗",
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = if (isDarkTheme) Color(0xFF121214) else Color(0xFFFFFFFF)
+                                        )
+                                    }
                                 }
                             }
                         }
 
                         Text(
-                            text = FinanceFormatters.formatMoney(uiState.totalBalance, uiState.currencyCode),
+                            text = FinanceFormatters.formatMoney(
+                                amount = uiState.totalBalance,
+                                currencyCode = uiState.currencyCode,
+                                hideAmounts = hideAmounts
+                            ),
                             style = MaterialTheme.typography.headlineLarge.copy(
                                 fontSize = 38.sp,
                                 fontWeight = FontWeight.Light
                             ),
                             color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("hero_total_balance_text")
                         )
 
                         Row(
@@ -546,17 +609,28 @@ fun DashboardScreen(
                             ) {
                                 Text(
                                     text = when {
-                                        uiState.isBalanceFromSms -> "From SMS"
-                                        uiState.hasAnyTransactions -> "Manual"
-                                        else -> "Ready"
+                                        uiState.isBalanceFromSms -> strings.fromSms
+                                        uiState.hasAnyTransactions -> strings.manualLabel
+                                        else -> strings.readyLabel
                                     },
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF10B981),
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
+                            val displayBreakdown = if (hideAmounts) {
+                                AccountBalanceCalculator.formatBreakdownText(
+                                    latestBalances = uiState.detectedBalances,
+                                    unbackedAccounts = uiState.accountsWithoutTrueBalance,
+                                    hasManualEntries = uiState.hasAnyTransactions,
+                                    currencyCode = uiState.currencyCode,
+                                    hideAmounts = true
+                                )
+                            } else {
+                                uiState.balanceBreakdownText.ifBlank { strings.latestBankBalances }
+                            }
                             Text(
-                                text = uiState.balanceBreakdownText.ifBlank { "Latest bank balances" },
+                                text = displayBreakdown,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2,
@@ -586,13 +660,18 @@ fun DashboardScreen(
                                         modifier = Modifier.size(13.dp)
                                     )
                                     Text(
-                                        "Income",
+                                        strings.income,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 Text(
-                                    text = "+${FinanceFormatters.formatMoney(uiState.incomeThisMonth, uiState.currencyCode)}",
+                                    text = FinanceFormatters.formatSignedMoney(
+                                        amount = uiState.incomeThisMonth,
+                                        currencyCode = uiState.currencyCode,
+                                        isPositive = true,
+                                        hideAmounts = hideAmounts
+                                    ),
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = financeColors.income
                                 )
@@ -609,13 +688,18 @@ fun DashboardScreen(
                                         modifier = Modifier.size(13.dp)
                                     )
                                     Text(
-                                        "Expenses",
+                                        strings.expenses,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 Text(
-                                    text = "-${FinanceFormatters.formatMoney(uiState.expensesThisMonth, uiState.currencyCode)}",
+                                    text = FinanceFormatters.formatSignedMoney(
+                                        amount = uiState.expensesThisMonth,
+                                        currencyCode = uiState.currencyCode,
+                                        isPositive = false,
+                                        hideAmounts = hideAmounts
+                                    ),
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = financeColors.expense
                                 )
@@ -704,7 +788,7 @@ fun DashboardScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = stringResource(R.string.label_recent_transactions),
+                                text = strings.latestTransactions,
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onBackground
                             )
@@ -714,7 +798,7 @@ fun DashboardScreen(
                                 modifier = Modifier.testTag("home_latest_see_all_button")
                             ) {
                                 Text(
-                                    text = "See All",
+                                    text = strings.seeAll,
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -723,7 +807,7 @@ fun DashboardScreen(
 
                         if (latestTransactions.isEmpty()) {
                             Text(
-                                text = "No transactions yet. Tap + to add your first entry.",
+                                text = strings.noTransactionsYetHome,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -759,6 +843,7 @@ private fun MyAccountsCreditCardsSection(
     onSelectAccount: (SmsBankSender) -> Unit,
     onViewAll: () -> Unit
 ) {
+    val strings = LocalStrings.current
     val cardBg = if (isDarkTheme) Color(0xFF1B1B1E) else Color(0xFFFFFFFF)
     val cardBorder = if (isDarkTheme) Color(0xFF2C2C30) else Color(0xFFE2E8F0)
     val hasAccountCards = hasSmsPermission &&
@@ -776,7 +861,7 @@ private fun MyAccountsCreditCardsSection(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "My accounts",
+                text = strings.myAccounts,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onBackground
             )
@@ -787,7 +872,7 @@ private fun MyAccountsCreditCardsSection(
                     modifier = Modifier.testTag("my_accounts_view_all_button")
                 ) {
                     Text(
-                        text = "View all",
+                        text = strings.viewAll,
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -813,7 +898,7 @@ private fun MyAccountsCreditCardsSection(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Allow message reading to see CBE, Awash, BOA & Telebirr cards",
+                        text = strings.allowSmsCardsPrompt,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
@@ -829,7 +914,7 @@ private fun MyAccountsCreditCardsSection(
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                         modifier = Modifier.testTag("allow_sms_reading_button")
                     ) {
-                        Text("Allow", style = MaterialTheme.typography.labelMedium)
+                        Text(strings.allowLabel, style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
@@ -844,7 +929,7 @@ private fun MyAccountsCreditCardsSection(
                 border = BorderStroke(1.dp, cardBorder)
             ) {
                 Text(
-                    text = "No bank balance found in messages yet",
+                    text = strings.noBankBalanceInSmsYet,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)
@@ -899,6 +984,7 @@ private fun UnifiedDailyTrendingHomeCard(
     onClickViewAll: () -> Unit
 ) {
     val financeColors = LocalFinanceColors.current
+    val strings = LocalStrings.current
     val cardBg = if (isDarkTheme) Color(0xFF1B1B1E) else Color(0xFFFFFFFF)
     val cardBorder = if (isDarkTheme) Color(0xFF2C2C30) else Color(0xFFE2E8F0)
     val noticeBg = if (isDarkTheme) Color(0xFF26262A) else Color(0xFFF1F5F9)
@@ -930,7 +1016,7 @@ private fun UnifiedDailyTrendingHomeCard(
         ) {
             // TOP OVAL PILL TOGGLE: Daily transactions | Trending transactions
             PaynoOvalPillToggle(
-                options = HomeTransactionsMode.entries.map { it.label },
+                options = HomeTransactionsMode.entries.map { strings.homeModeLabel(it) },
                 selectedIndex = HomeTransactionsMode.entries.indexOf(selectedMode),
                 onSelect = onSelectMode,
                 isDarkTheme = isDarkTheme,
@@ -952,7 +1038,7 @@ private fun UnifiedDailyTrendingHomeCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${summary.periodTitle} • ${summary.periodSubtitle}",
+                        text = "${strings.localizePeriodTitle(summary.periodTitle)} • ${summary.periodSubtitle}",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -965,8 +1051,14 @@ private fun UnifiedDailyTrendingHomeCard(
                     ) {
                         if (activeTotal > 0.0) {
                             val signedTotal = if (isIncome) activeTotal else -activeTotal
+                            val hideAmounts = LocalHideAmounts.current
                             Text(
-                                text = FinanceFormatters.formatMoney(signedTotal, currencyCode, showSign = true),
+                                text = FinanceFormatters.formatMoney(
+                                    amount = signedTotal,
+                                    currencyCode = currencyCode,
+                                    showSign = true,
+                                    hideAmounts = hideAmounts
+                                ),
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = if (isIncome) financeColors.income else financeColors.expense,
                                 maxLines = 1
@@ -974,7 +1066,7 @@ private fun UnifiedDailyTrendingHomeCard(
                         }
                         Icon(
                             imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = "Open full view",
+                            contentDescription = strings.openFullViewCd,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
@@ -988,7 +1080,7 @@ private fun UnifiedDailyTrendingHomeCard(
                         modifier = Modifier.testTag("home_yesterday_fallback_notice")
                     ) {
                         Text(
-                            text = "No transactions today yet • Showing Yesterday",
+                            text = strings.yesterdayNotice,
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -999,7 +1091,7 @@ private fun UnifiedDailyTrendingHomeCard(
 
             // INSIDE OVAL PILL TOGGLE: Expenses | Incomes (default Expenses)
             PaynoOvalPillToggle(
-                options = listOf("Expenses", "Incomes"),
+                options = listOf(strings.expenses, strings.incomes),
                 selectedIndex = if (isIncome) 1 else 0,
                 onSelect = onSelectType,
                 isDarkTheme = isDarkTheme,
@@ -1011,26 +1103,13 @@ private fun UnifiedDailyTrendingHomeCard(
             // LEADERBOARD PODIUM (Top 3: #2 Left Silver, #1 Centre Gold + Crown, #3 Right Bronze)
             // + WIDE PILL ROWS (#4 and #5)
             if (topLeaderboardItems.isEmpty()) {
-                val emptyText = when {
-                    summary.isPeriodCompletelyEmpty && selectedPeriod == HomeTransactionsPeriod.DAILY ->
-                        "No transactions today yet"
-                    summary.isPeriodCompletelyEmpty && selectedPeriod == HomeTransactionsPeriod.WEEKLY ->
-                        "No transactions this week yet"
-                    summary.isPeriodCompletelyEmpty ->
-                        "No transactions this month yet"
-                    !isIncome && selectedPeriod == HomeTransactionsPeriod.DAILY && summary.isShowingYesterdayFallback ->
-                        "No expenses yesterday"
-                    isIncome && selectedPeriod == HomeTransactionsPeriod.DAILY && summary.isShowingYesterdayFallback ->
-                        "No incomes yesterday"
-                    !isIncome && selectedPeriod == HomeTransactionsPeriod.DAILY ->
-                        "No expenses today yet"
-                    isIncome && selectedPeriod == HomeTransactionsPeriod.DAILY ->
-                        "No incomes today yet"
-                    !isIncome ->
-                        "No expenses in ${summary.periodTitle.lowercase()} yet"
-                    else ->
-                        "No incomes in ${summary.periodTitle.lowercase()} yet"
-                }
+                val emptyText = strings.emptyReasonText(
+                    isIncome = isIncome,
+                    period = selectedPeriod,
+                    isYesterdayFallback = summary.isShowingYesterdayFallback,
+                    isPeriodCompletelyEmpty = summary.isPeriodCompletelyEmpty,
+                    periodTitle = summary.periodTitle
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1066,11 +1145,7 @@ private fun UnifiedDailyTrendingHomeCard(
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                     modifier = Modifier.testTag("home_unified_view_all_button")
                 ) {
-                    val viewAllText = if (totalCountForViewAll > DailyTransactionsRanker.HOME_TOP_LIMIT) {
-                        "View all ($totalCountForViewAll)"
-                    } else {
-                        "View all"
-                    }
+                    val viewAllText = strings.viewAllWithCount(totalCountForViewAll, DailyTransactionsRanker.HOME_TOP_LIMIT)
                     Text(
                         text = viewAllText,
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -1087,7 +1162,7 @@ private fun UnifiedDailyTrendingHomeCard(
 
             // BOTTOM OVAL PILL TOGGLE: Daily | Weekly | Monthly (controls BOTH modes)
             PaynoOvalPillToggle(
-                options = HomeTransactionsPeriod.entries.map { it.label },
+                options = HomeTransactionsPeriod.entries.map { strings.homePeriodLabel(it) },
                 selectedIndex = HomeTransactionsPeriod.entries.indexOf(selectedPeriod),
                 onSelect = onSelectPeriod,
                 isDarkTheme = isDarkTheme,

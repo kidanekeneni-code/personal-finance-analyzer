@@ -71,6 +71,8 @@ import com.keneni.finance.ui.theme.RichPathCardElevated
 import com.keneni.finance.ui.theme.RichPathCardPrimary
 import com.keneni.finance.ui.util.CategoryIcons
 import com.keneni.finance.ui.util.FinanceFormatters
+import com.keneni.finance.ui.util.LocalHideAmounts
+import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.TransactionValidator
 import java.time.Instant
 import java.time.LocalDate
@@ -88,6 +90,7 @@ fun TransactionEditorSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val financeColors = LocalFinanceColors.current
+    val strings = LocalStrings.current
     val isEditing = existingTransaction != null
 
     var selectedType by remember(existingTransaction) {
@@ -143,12 +146,12 @@ fun TransactionEditorSheet(
                         showDatePicker = false
                     }
                 ) {
-                    Text("Select")
+                    Text(strings.selectLabel)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDatePicker = false }) {
-                    Text("Cancel")
+                    Text(strings.cancelLabel)
                 }
             }
         ) {
@@ -159,8 +162,8 @@ fun TransactionEditorSheet(
     if (showDeleteConfirm && existingTransaction != null && onDelete != null) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Delete Transaction?") },
-            text = { Text("Remove this transaction from your device? This cannot be undone.") },
+            title = { Text(strings.deleteTransactionTitle) },
+            text = { Text(strings.deleteTransactionConfirm) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -170,12 +173,12 @@ fun TransactionEditorSheet(
                     colors = ButtonDefaults.textButtonColors(contentColor = financeColors.expense),
                     modifier = Modifier.testTag("tx_delete_confirm_button")
                 ) {
-                    Text("Delete")
+                    Text(strings.deleteLabel)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Cancel")
+                    Text(strings.cancelLabel)
                 }
             }
         )
@@ -198,7 +201,7 @@ fun TransactionEditorSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                text = if (isEditing) "Edit Transaction" else "Add Transaction",
+                text = if (isEditing) strings.editTransactionTitle else strings.addTransactionTitle,
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -209,7 +212,7 @@ fun TransactionEditorSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 TypeToggleButton(
-                    label = "Expense",
+                    label = strings.expense,
                     selected = selectedType == TransactionType.EXPENSE,
                     activeColor = financeColors.expense,
                     activeContainer = financeColors.expenseContainer,
@@ -224,7 +227,7 @@ fun TransactionEditorSheet(
                         .testTag("tx_type_expense")
                 )
                 TypeToggleButton(
-                    label = "Income",
+                    label = strings.income,
                     selected = selectedType == TransactionType.INCOME,
                     activeColor = financeColors.income,
                     activeContainer = financeColors.incomeContainer,
@@ -247,7 +250,7 @@ fun TransactionEditorSheet(
                     amountText = input
                     amountError = null
                 },
-                label = { Text("Amount ($currencyCode)") },
+                label = { Text("${strings.amountLabel} ($currencyCode)") },
                 placeholder = { Text("0.00") },
                 isError = amountError != null,
                 supportingText = amountError?.let { err -> { Text(err) } },
@@ -266,7 +269,7 @@ fun TransactionEditorSheet(
             // 3. Built-in Category Picker
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Category",
+                    text = strings.categoryLabel,
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -329,7 +332,7 @@ fun TransactionEditorSheet(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "Date",
+                                text = strings.dateLabel,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -364,20 +367,17 @@ fun TransactionEditorSheet(
                 value = noteText,
                 onValueChange = { noteText = it },
                 label = {
-                    Text(if (isSmsTransaction) "Reason" else "Reason / Note (optional)")
+                    Text(if (isSmsTransaction) strings.reasonLabel else strings.reasonNoteOptional)
                 },
                 placeholder = {
-                    Text(
-                        if (isSmsTransaction) "e.g. Coffee, Internet, Gym membership..."
-                        else "e.g. Coffee, Internet, Gym membership..."
-                    )
+                    Text("e.g. Coffee, Internet, Gym membership...")
                 },
                 supportingText = {
                     Text(
                         text = if (autoCategoryPreview != null) {
-                            "Category on save: $autoCategoryPreview"
+                            strings.categoryOnSaveText(autoCategoryPreview)
                         } else {
-                            "Typing a reason assigns or creates its category automatically"
+                            strings.autoCategoryDefaultHint
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (autoCategoryPreview != null) {
@@ -452,7 +452,7 @@ fun TransactionEditorSheet(
                     .testTag("tx_save_button")
             ) {
                 Text(
-                    text = "Save",
+                    text = strings.saveLabel,
                     style = MaterialTheme.typography.labelLarge
                 )
             }
@@ -474,7 +474,7 @@ fun TransactionEditorSheet(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Delete")
+                    Text(strings.deleteLabel)
                 }
             }
         }
@@ -525,6 +525,7 @@ fun TransactionDetailSheet(
     onDelete: ((Long) -> Unit)? = null
 ) {
     val financeColors = LocalFinanceColors.current
+    val strings = LocalStrings.current
     val resolvedCategory = remember(item) {
         ReasonCategoryClassifier.resolveForTransaction(item)
     }
@@ -555,10 +556,12 @@ fun TransactionDetailSheet(
     if (showDeleteConfirm && onDelete != null) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Delete transaction?", style = MaterialTheme.typography.titleLarge) },
+            title = { Text(strings.deleteTransactionTitle, style = MaterialTheme.typography.titleLarge) },
             text = {
                 Text(
-                    text = "Remove this ${FinanceFormatters.formatMoney(tx.amount, currencyCode)} entry from your records?",
+                    text = strings.deleteAmountConfirmText(
+                        FinanceFormatters.formatMoney(tx.amount, currencyCode, hideAmounts = LocalHideAmounts.current)
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -576,12 +579,12 @@ fun TransactionDetailSheet(
                     ),
                     modifier = Modifier.testTag("tx_detail_confirm_delete")
                 ) {
-                    Text("Delete")
+                    Text(strings.deleteLabel)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(strings.cancelLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
             containerColor = if (financeColors.isDark) RichPathCardElevated else MaterialTheme.colorScheme.surface,
@@ -623,8 +626,8 @@ fun TransactionDetailSheet(
                 Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     val headlineReason = when {
-                        resolvedCategory.personName != null && isIncome -> "Received from ${resolvedCategory.personName}"
-                        resolvedCategory.personName != null && !isIncome -> "Transferred to ${resolvedCategory.personName}"
+                        resolvedCategory.personName != null && isIncome -> strings.receivedFromText(resolvedCategory.personName)
+                        resolvedCategory.personName != null && !isIncome -> strings.transferredToText(resolvedCategory.personName)
                         tx.note.isNotBlank() -> tx.note
                         else -> resolvedCategory.name
                     }
@@ -635,7 +638,7 @@ fun TransactionDetailSheet(
                         maxLines = 2
                     )
                     Text(
-                        text = "${resolvedCategory.name} • ${if (isIncome) "Income" else "Expense"}",
+                        text = "${resolvedCategory.name} • ${if (isIncome) strings.income else strings.expense}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -651,10 +654,11 @@ fun TransactionDetailSheet(
                     .padding(vertical = 16.dp, horizontal = 20.dp)
             ) {
                 Text(
-                    text = FinanceFormatters.formatMoney(
-                        if (isIncome) tx.amount else -tx.amount,
-                        currencyCode,
-                        showSign = true
+                    text = FinanceFormatters.formatSignedMoney(
+                        amount = tx.amount,
+                        currencyCode = currencyCode,
+                        isPositive = isIncome,
+                        hideAmounts = LocalHideAmounts.current
                     ),
                     style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
                     color = amountColor
@@ -665,32 +669,32 @@ fun TransactionDetailSheet(
             Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
                 DetailRow(
                     icon = Icons.Rounded.CalendarToday,
-                    label = "Date & time",
+                    label = strings.dateAndTimeLabel,
                     value = dateTimeStr
                 )
                 HorizontalDivider(color = financeColors.cardBorder)
                 val fullReasonText = when {
-                    resolvedCategory.personName != null && isIncome -> "Received from ${resolvedCategory.personName}"
-                    resolvedCategory.personName != null && !isIncome -> "Transferred to ${resolvedCategory.personName}"
+                    resolvedCategory.personName != null && isIncome -> strings.receivedFromText(resolvedCategory.personName)
+                    resolvedCategory.personName != null && !isIncome -> strings.transferredToText(resolvedCategory.personName)
                     tx.note.isNotBlank() -> tx.note
-                    isSms -> "Not found"
+                    isSms -> strings.reasonNotFound
                     else -> "—"
                 }
                 DetailRow(
                     icon = Icons.Rounded.Notes,
-                    label = if (isSms) "Reason (tap Edit)" else "Reason / Note",
+                    label = if (isSms) strings.reasonTapEditLabel else strings.reasonNoteLabel,
                     value = fullReasonText
                 )
                 HorizontalDivider(color = financeColors.cardBorder)
                 DetailRow(
                     icon = Icons.Rounded.Tag,
-                    label = "Category",
+                    label = strings.categoryLabel,
                     value = resolvedCategory.name
                 )
                 HorizontalDivider(color = financeColors.cardBorder)
                 DetailRow(
                     icon = Icons.Rounded.Tag,
-                    label = "Account & Source",
+                    label = strings.accountAndSourceLabel,
                     value = if (tx.paymentMethod.isNotBlank()) "${tx.paymentMethod} (${tx.source.label})" else tx.source.label
                 )
                 val counterparty = tx.counterpartyAccountMasked?.takeIf { it.isNotBlank() }
@@ -698,7 +702,7 @@ fun TransactionDetailSheet(
                     HorizontalDivider(color = financeColors.cardBorder)
                     DetailRow(
                         icon = Icons.Rounded.Tag,
-                        label = "Account",
+                        label = strings.accountLabel,
                         value = counterparty
                     )
                 }
@@ -706,15 +710,15 @@ fun TransactionDetailSheet(
                     HorizontalDivider(color = financeColors.cardBorder)
                     DetailRow(
                         icon = Icons.Rounded.Tag,
-                        label = "Balance after",
-                        value = FinanceFormatters.formatMoney(balanceAfter, currencyCode)
+                        label = strings.balanceAfterLabel,
+                        value = FinanceFormatters.formatMoney(balanceAfter, currencyCode, hideAmounts = LocalHideAmounts.current)
                     )
                 }
                 if (!maskedReference.isNullOrBlank()) {
                     HorizontalDivider(color = financeColors.cardBorder)
                     DetailRow(
                         icon = Icons.Rounded.Tag,
-                        label = "Reference",
+                        label = strings.referenceLabel,
                         value = maskedReference
                     )
                 }
@@ -735,7 +739,7 @@ fun TransactionDetailSheet(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "Context & insights",
+                            text = strings.contextAndInsightsLabel,
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -747,7 +751,7 @@ fun TransactionDetailSheet(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = "Share of ${detailContext.categoryName} (month)",
+                                        text = strings.shareOfCategoryMonthText(detailContext.categoryName),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -775,7 +779,7 @@ fun TransactionDetailSheet(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = if (isIncome) "Share of month income" else "Share of month spending",
+                                    text = if (isIncome) strings.shareOfMonthIncome else strings.shareOfMonthSpending,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -792,13 +796,13 @@ fun TransactionDetailSheet(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "\"${detailContext.reasonLabel}\" repeated",
+                                text = strings.repeatedCountText(detailContext.reasonLabel),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
-                                text = "${detailContext.sameReasonCount}× • ${FinanceFormatters.formatMoney(detailContext.sameReasonTotal, currencyCode)}",
+                                text = "${detailContext.sameReasonCount}× • ${FinanceFormatters.formatMoney(detailContext.sameReasonTotal, currencyCode, hideAmounts = LocalHideAmounts.current)}",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -830,7 +834,7 @@ fun TransactionDetailSheet(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Delete",
+                            text = strings.deleteLabel,
                             style = MaterialTheme.typography.labelLarge,
                             color = financeColors.expense
                         )
@@ -855,7 +859,7 @@ fun TransactionDetailSheet(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Edit",
+                        text = strings.editLabel,
                         style = MaterialTheme.typography.labelLarge
                     )
                 }

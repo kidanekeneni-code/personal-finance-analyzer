@@ -60,6 +60,8 @@ import com.keneni.finance.ui.util.DailyReviewSummary
 import com.keneni.finance.ui.util.ExpenseExtremesSummary
 import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.util.IncomeSourceSlice
+import com.keneni.finance.ui.util.LocalHideAmounts
+import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.SpendingReasonSlice
 import com.keneni.finance.ui.util.StatisticsAnalyticsCalculator
 import com.keneni.finance.ui.util.WeeklyReviewSummary
@@ -80,6 +82,7 @@ fun SpendingReasonsSubSection(
 ) {
     if (reasons.isEmpty()) return
     val financeColors = LocalFinanceColors.current
+    val strings = LocalStrings.current
 
     Spacer(modifier = Modifier.height(16.dp))
     HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.6f))
@@ -91,12 +94,12 @@ fun SpendingReasonsSubSection(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = "Top spending reasons",
+            text = strings.topSpendingReasons,
             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onSurface
         )
         Text(
-            text = "Tap for details",
+            text = strings.tapForDetails,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -148,7 +151,7 @@ fun SpendingReasonsSubSection(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "${FinanceFormatters.formatMoney(slice.amount, currencyCode)} (${String.format(Locale.US, "%.1f%%", slice.percentage)})",
+                            text = "${FinanceFormatters.formatMoney(slice.amount, currencyCode, hideAmounts = LocalHideAmounts.current)} (${String.format(Locale.US, "%.1f%%", slice.percentage)})",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -185,6 +188,7 @@ fun IncomeSourcesCard(
     onSelectSource: (IncomeSourceSlice) -> Unit
 ) {
     val financeColors = LocalFinanceColors.current
+    val strings = LocalStrings.current
     val donutSlices = slices.map { slice ->
         CategorySlice(
             categoryId = slice.id,
@@ -203,13 +207,13 @@ fun IncomeSourcesCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Where money is coming from",
+                text = strings.whereMoneyComingFrom,
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = "Income",
+                text = strings.income,
                 style = MaterialTheme.typography.labelMedium,
                 color = financeColors.income
             )
@@ -218,7 +222,7 @@ fun IncomeSourcesCard(
         Spacer(modifier = Modifier.height(12.dp))
 
         PaynoOvalPillToggle(
-            options = listOf("Daily", "Weekly", "Monthly"),
+            options = listOf(strings.periodDaily, strings.periodWeekly, strings.periodMonthly),
             selectedIndex = selectedPeriodIndex,
             onSelect = onPeriodSelected,
             isDarkTheme = financeColors.isDark,
@@ -245,7 +249,7 @@ fun IncomeSourcesCard(
                 slices = donutSlices,
                 totalAmount = totalIncome,
                 currencyCode = currencyCode,
-                centerLabel = "Income",
+                centerLabel = strings.income,
                 onSliceClick = { clicked ->
                     slices.firstOrNull { it.id == clicked.categoryId }?.let(onSelectSource)
                 }
@@ -262,7 +266,7 @@ fun IncomeSourcesCard(
             )
         } else {
             Text(
-                text = "Tap a source to inspect incoming transactions",
+                text = strings.tapSourceDetails,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -315,7 +319,7 @@ fun IncomeSourcesCard(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "${FinanceFormatters.formatMoney(slice.amount, currencyCode)} (${String.format(Locale.US, "%.1f%%", slice.percentage)})",
+                                    text = "${FinanceFormatters.formatMoney(slice.amount, currencyCode, hideAmounts = LocalHideAmounts.current)} (${String.format(Locale.US, "%.1f%%", slice.percentage)})",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = LocalFinanceColors.current.income
                                 )
@@ -351,10 +355,11 @@ fun ExpenseExtremesCard(
     onReasonTotalClick: (SpendingReasonSlice) -> Unit
 ) {
     val financeColors = LocalFinanceColors.current
+    val strings = LocalStrings.current
 
     FinanceCard(modifier = Modifier.testTag("stats_expense_extremes_card")) {
         Text(
-            text = "Spending highlights",
+            text = strings.spendingHighlights,
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface
         )
@@ -362,7 +367,7 @@ fun ExpenseExtremesCard(
 
         if (!extremes.hasData) {
             Text(
-                text = "No expenses recorded in this period yet.",
+                text = strings.noExpensesRecordedPeriod,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -372,7 +377,7 @@ fun ExpenseExtremesCard(
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             extremes.biggestSingleExpense?.let { biggest ->
                 ExtremeTransactionRow(
-                    badgeLabel = "Biggest single expense",
+                    badgeLabel = strings.biggestSingleExpense,
                     item = biggest,
                     currencyCode = currencyCode,
                     amountColor = financeColors.expense,
@@ -407,7 +412,7 @@ fun ExpenseExtremesCard(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Biggest reason total",
+                                text = strings.biggestReasonTotal,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -419,19 +424,19 @@ fun ExpenseExtremesCard(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = String.format(Locale.US, "%.1f%% of spending", reasonTotal.percentage),
+                                text = strings.spendingShareText(String.format(Locale.US, "%.1f", reasonTotal.percentage)),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Text(
-                            text = FinanceFormatters.formatMoney(reasonTotal.amount, currencyCode),
+                            text = FinanceFormatters.formatMoney(reasonTotal.amount, currencyCode, hideAmounts = LocalHideAmounts.current),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = financeColors.expense
                         )
                         Icon(
                             imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = "View details",
+                            contentDescription = strings.tapForDetails,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
@@ -442,7 +447,7 @@ fun ExpenseExtremesCard(
             extremes.smallestSingleExpense?.let { smallest ->
                 HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.5f))
                 ExtremeTransactionRow(
-                    badgeLabel = "Smallest expense",
+                    badgeLabel = strings.smallestExpense,
                     item = smallest,
                     currencyCode = currencyCode,
                     amountColor = financeColors.expense,
@@ -512,7 +517,12 @@ private fun ExtremeTransactionRow(
             )
         }
         Text(
-            text = FinanceFormatters.formatMoney(-tx.amount, currencyCode, showSign = true),
+            text = FinanceFormatters.formatSignedMoney(
+                amount = tx.amount,
+                currencyCode = currencyCode,
+                isPositive = false,
+                hideAmounts = LocalHideAmounts.current
+            ),
             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
             color = amountColor
         )
@@ -538,8 +548,9 @@ fun DailyReviewCard(
     onTransactionClick: (TransactionWithCategory) -> Unit
 ) {
     val financeColors = LocalFinanceColors.current
+    val strings = LocalStrings.current
     val dateLabel = if (review.isToday) {
-        "Today (${review.selectedDate.format(DateTimeFormatter.ofPattern("MMM d", Locale.US))})"
+        "${strings.todayLabel} (${review.selectedDate.format(DateTimeFormatter.ofPattern("MMM d", Locale.US))})"
     } else {
         review.selectedDate.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US))
     }
@@ -551,7 +562,7 @@ fun DailyReviewCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Daily review",
+                text = strings.dailyReview,
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -593,7 +604,16 @@ fun DailyReviewCard(
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-            text = review.summarySentence,
+            text = strings.dailyReviewSummaryText(
+                selectedDate = review.selectedDate,
+                isToday = review.isToday,
+                daySpent = review.daySpent,
+                dayReceived = review.dayReceived,
+                currencyCode = currencyCode,
+                biggestReason = review.biggestReason,
+                percentChange = review.percentChangeVsPreviousDay,
+                hideAmounts = LocalHideAmounts.current
+            ),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface
         )
@@ -611,7 +631,7 @@ fun DailyReviewCard(
             txCount = review.dayTransactionCount,
             biggestReason = review.biggestReason,
             percentChange = review.percentChangeVsPreviousDay,
-            comparisonLabel = if (review.isToday) "vs yesterday" else "vs prev day",
+            comparisonLabel = if (review.isToday) strings.vsYesterday else strings.vsPrevDay,
             currencyCode = currencyCode
         )
 
@@ -653,6 +673,7 @@ fun WeeklyReviewCard(
     onTransactionClick: (TransactionWithCategory) -> Unit
 ) {
     val financeColors = LocalFinanceColors.current
+    val strings = LocalStrings.current
     val rangeFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.US)
     val rangeStr = "${review.weekStart.format(rangeFormatter)} – ${review.weekEnd.format(rangeFormatter)}"
 
@@ -663,7 +684,7 @@ fun WeeklyReviewCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Weekly review",
+                text = strings.weeklyReview,
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -677,7 +698,14 @@ fun WeeklyReviewCard(
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = review.summarySentence,
+            text = strings.weeklyReviewSummaryText(
+                thisWeekSpent = review.thisWeekSpent,
+                thisWeekReceived = review.thisWeekReceived,
+                currencyCode = currencyCode,
+                biggestReason = review.biggestReasonThisWeek,
+                percentChange = review.percentChangeVsLastWeek,
+                hideAmounts = LocalHideAmounts.current
+            ),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface
         )
@@ -695,7 +723,7 @@ fun WeeklyReviewCard(
             txCount = review.thisWeekTransactionCount,
             biggestReason = review.biggestReasonThisWeek,
             percentChange = review.percentChangeVsLastWeek,
-            comparisonLabel = "vs last week",
+            comparisonLabel = strings.vsLastWeek,
             currencyCode = currencyCode
         )
 
@@ -738,25 +766,27 @@ private fun ReviewMetricsStrip(
     currencyCode: String
 ) {
     val financeColors = LocalFinanceColors.current
+    val strings = LocalStrings.current
+    val hideAmounts = LocalHideAmounts.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         CompactMetricBox(
-            label = "Spent",
-            value = FinanceFormatters.formatCompactMoney(spent, currencyCode),
+            label = strings.spentLabel,
+            value = FinanceFormatters.formatCompactMoney(spent, currencyCode, hideAmounts = hideAmounts),
             valueColor = financeColors.expense,
             modifier = Modifier.weight(1f)
         )
         CompactMetricBox(
-            label = "Received",
-            value = FinanceFormatters.formatCompactMoney(received, currencyCode),
+            label = strings.receivedLabel,
+            value = FinanceFormatters.formatCompactMoney(received, currencyCode, hideAmounts = hideAmounts),
             valueColor = financeColors.income,
             modifier = Modifier.weight(1f)
         )
         CompactMetricBox(
-            label = "Net",
-            value = FinanceFormatters.formatCompactMoney(net, currencyCode),
+            label = strings.netLabel,
+            value = FinanceFormatters.formatCompactMoney(net, currencyCode, hideAmounts = hideAmounts),
             valueColor = if (net >= 0.0) financeColors.income else financeColors.expense,
             modifier = Modifier.weight(1f)
         )
@@ -774,7 +804,7 @@ private fun ReviewMetricsStrip(
             color = if (financeColors.isDark) RichPathCardElevated else MaterialTheme.colorScheme.surfaceVariant
         ) {
             Text(
-                text = "$txCount ${if (txCount == 1) "tx" else "txs"}",
+                text = strings.txCountText(txCount),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -786,7 +816,7 @@ private fun ReviewMetricsStrip(
                 color = if (financeColors.isDark) RichPathCardElevated else MaterialTheme.colorScheme.surfaceVariant
             ) {
                 Text(
-                    text = "Top: $biggestReason",
+                    text = strings.topPrefixText(biggestReason),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -982,7 +1012,7 @@ fun IncomeSourceTransactionsSheet(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "$periodLabel • ${FinanceFormatters.formatMoney(slice.amount, currencyCode)} (${String.format(Locale.US, "%.1f%%", slice.percentage)})",
+                        text = "$periodLabel • ${FinanceFormatters.formatMoney(slice.amount, currencyCode, hideAmounts = LocalHideAmounts.current)} (${String.format(Locale.US, "%.1f%%", slice.percentage)})",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

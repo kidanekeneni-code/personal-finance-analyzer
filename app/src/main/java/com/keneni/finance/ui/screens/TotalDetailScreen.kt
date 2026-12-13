@@ -59,8 +59,11 @@ import com.keneni.finance.ui.components.toDisplayTransaction
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.theme.RichPathCardPrimary
+import com.keneni.finance.ui.util.AccountBalanceCalculator
 import com.keneni.finance.ui.util.AccountMovementsTimeline
 import com.keneni.finance.ui.util.FinanceFormatters
+import com.keneni.finance.ui.util.LocalHideAmounts
+import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.MovementFilterMode
 import com.keneni.finance.ui.util.TimelineMovementItem
 
@@ -83,6 +86,8 @@ fun TotalDetailScreen(
 ) {
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
+    val strings = LocalStrings.current
+    val hideAmounts = LocalHideAmounts.current
     val totalDetected = detectedBalances.sumOf { it.balance }
 
     var activeFilterMode by remember { mutableStateOf<MovementFilterMode?>(null) }
@@ -149,7 +154,7 @@ fun TotalDetailScreen(
     activeFilterMode?.let { mode ->
         MovementsTimelineOverlay(
             mode = mode,
-            scopeTitle = "All Accounts",
+            scopeTitle = strings.allAccounts,
             summary = timelineSummary,
             currencyCode = currencyCode,
             onBack = { activeFilterMode = null },
@@ -188,12 +193,12 @@ fun TotalDetailScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = strings.backCd,
                             tint = MaterialTheme.colorScheme.onBackground
                         )
                     }
                     Text(
-                        text = "Total Wealth Breakdown",
+                        text = strings.totalWealthBreakdownLabel(),
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onBackground
                     )
@@ -208,24 +213,35 @@ fun TotalDetailScreen(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = "Net Available Balance",
+                            text = strings.netAvailableBalanceLabel(),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = FinanceFormatters.formatMoney(totalBalance, currencyCode),
+                            text = FinanceFormatters.formatMoney(totalBalance, currencyCode, hideAmounts = hideAmounts),
                             style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.primary
                         )
                         HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.5f))
-                        Text(
-                            text = balanceBreakdownText.ifBlank {
+                        val displayBreakdown = if (hideAmounts && detectedBalances.isNotEmpty()) {
+                            AccountBalanceCalculator.formatBreakdownText(
+                                latestBalances = detectedBalances,
+                                unbackedAccounts = emptyList(),
+                                hasManualEntries = allTransactions.isNotEmpty(),
+                                currencyCode = currencyCode,
+                                hideAmounts = true
+                            )
+                        } else {
+                            balanceBreakdownText.ifBlank {
                                 if (detectedBalances.isNotEmpty()) {
                                     "Latest true balances across ${detectedBalances.size} SMS accounts."
                                 } else {
                                     "Net balance from manual entries."
                                 }
-                            },
+                            }
+                        }
+                        Text(
+                            text = displayBreakdown,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.testTag("total_detail_balance_breakdown")
@@ -260,7 +276,7 @@ fun TotalDetailScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.TrendingUp,
-                                        contentDescription = "Money In",
+                                        contentDescription = strings.moneyIn,
                                         tint = financeColors.income,
                                         modifier = Modifier
                                             .padding(8.dp)
@@ -269,19 +285,19 @@ fun TotalDetailScreen(
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Total In",
+                                        text = strings.totalInLabel(),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = FinanceFormatters.formatMoney(displayTotalIn, currencyCode),
+                                        text = FinanceFormatters.formatMoney(displayTotalIn, currencyCode, hideAmounts = hideAmounts),
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                         color = financeColors.income,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${timelineSummary.inCount} ${if (timelineSummary.inCount == 1) "entry" else "entries"}",
+                                        text = strings.entriesCountText(timelineSummary.inCount),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -307,7 +323,7 @@ fun TotalDetailScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.TrendingDown,
-                                        contentDescription = "Money Out",
+                                        contentDescription = strings.moneyOut,
                                         tint = financeColors.expense,
                                         modifier = Modifier
                                             .padding(8.dp)
@@ -316,19 +332,19 @@ fun TotalDetailScreen(
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Total Out",
+                                        text = strings.totalOutLabel(),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = FinanceFormatters.formatMoney(displayTotalOut, currencyCode),
+                                        text = FinanceFormatters.formatMoney(displayTotalOut, currencyCode, hideAmounts = hideAmounts),
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                         color = financeColors.expense,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${timelineSummary.outCount} ${if (timelineSummary.outCount == 1) "entry" else "entries"}",
+                                        text = strings.entriesCountText(timelineSummary.outCount),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -354,7 +370,7 @@ fun TotalDetailScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "All movements (${timelineSummary.allItems.size})",
+                            text = strings.allMovementsCountText(timelineSummary.allItems.size),
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -373,14 +389,14 @@ fun TotalDetailScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.xs)) {
                     Text(
-                        text = "Connected Bank Accounts (${detectedBalances.size})",
+                        text = strings.connectedBankAccountsText(detectedBalances.size),
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     if (detectedBalances.isEmpty()) {
                         FinanceCard {
                             Text(
-                                text = "No bank accounts detected from SMS messages yet.",
+                                text = strings.noBankBalanceInSmsYet,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -416,7 +432,7 @@ fun TotalDetailScreen(
                                                     color = MaterialTheme.colorScheme.onSurface
                                                 )
                                                 Text(
-                                                    text = "Tap to inspect details & history",
+                                                    text = strings.tapToInspectDetailsLabel(),
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
@@ -424,7 +440,7 @@ fun TotalDetailScreen(
                                         }
                                         Column(horizontalAlignment = Alignment.End) {
                                             Text(
-                                                text = FinanceFormatters.formatMoney(account.balance, currencyCode),
+                                                text = FinanceFormatters.formatMoney(account.balance, currencyCode, hideAmounts = hideAmounts),
                                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                                 color = MaterialTheme.colorScheme.primary
                                             )

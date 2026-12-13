@@ -71,6 +71,7 @@ import com.keneni.finance.ui.theme.RichPathOrangeSecondary
 import com.keneni.finance.ui.theme.RichPathSurface
 import com.keneni.finance.ui.util.CategoryIcons
 import com.keneni.finance.ui.util.FinanceFormatters
+import com.keneni.finance.ui.util.LocalHideAmounts
 import com.keneni.finance.ui.util.StatisticsAnalyticsCalculator
 import java.time.YearMonth
 
@@ -375,8 +376,9 @@ fun GlowingHeroBalanceCard(
                             color = financeColors.heroTextSecondary
                         )
                     }
+                    val hideAmounts = LocalHideAmounts.current
                     Text(
-                        text = FinanceFormatters.formatMoney(totalBalance, currencyCode),
+                        text = FinanceFormatters.formatMoney(totalBalance, currencyCode, hideAmounts = hideAmounts),
                         style = MaterialTheme.typography.displaySmall,
                         color = financeColors.heroTextPrimary,
                         maxLines = 1,
@@ -388,16 +390,17 @@ fun GlowingHeroBalanceCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    val hideAmounts = LocalHideAmounts.current
                     HeroMetricMicroCard(
                         label = stringResource(R.string.label_income_this_month),
-                        amount = FinanceFormatters.formatMoney(monthlyIncome, currencyCode),
+                        amount = FinanceFormatters.formatMoney(monthlyIncome, currencyCode, hideAmounts = hideAmounts),
                         accentColor = financeColors.income,
                         icon = Icons.Rounded.ArrowDownward,
                         modifier = Modifier.weight(1f)
                     )
                     HeroMetricMicroCard(
                         label = stringResource(R.string.label_expenses_this_month),
-                        amount = FinanceFormatters.formatMoney(monthlyExpense, currencyCode),
+                        amount = FinanceFormatters.formatMoney(monthlyExpense, currencyCode, hideAmounts = hideAmounts),
                         accentColor = financeColors.expense,
                         icon = Icons.Rounded.ArrowUpward,
                         modifier = Modifier.weight(1f)
@@ -470,6 +473,7 @@ fun PendingSmsNoticeBanner(
 ) {
     if (pendingCount <= 0) return
     val financeColors = LocalFinanceColors.current
+    val strings = com.keneni.finance.ui.util.LocalStrings.current
     FinanceCard(
         modifier = modifier.testTag("dashboard_pending_sms_banner"),
         onClick = onClick,
@@ -502,13 +506,13 @@ fun PendingSmsNoticeBanner(
                 ) {
                     GlowingIndicatorDot(color = MaterialTheme.colorScheme.primary, size = 6.dp)
                     Text(
-                        text = "$pendingCount pending SMS transactions",
+                        text = strings.pendingSmsCountText(pendingCount),
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
                 Text(
-                    text = "Tap to review and categorize",
+                    text = strings.pendingSmsTapReview,
                     style = MaterialTheme.typography.bodySmall,
                     color = financeColors.heroTextSecondary
                 )
@@ -680,6 +684,7 @@ fun TransactionRowItem(
     modifier: Modifier = Modifier
 ) {
     val financeColors = LocalFinanceColors.current
+    val strings = com.keneni.finance.ui.util.LocalStrings.current
     val tx = item.transaction
     val resolvedCategory = ReasonCategoryClassifier.resolveForTransaction(item)
     val isIncome = tx.type == TransactionType.INCOME
@@ -725,9 +730,9 @@ fun TransactionRowItem(
             val trimmedNote = tx.note.trim()
             val subtitleText = when {
                 trimmedNote.isNotBlank() && !trimmedNote.equals(resolvedCategory.name, ignoreCase = true) -> trimmedNote
-                isSms && trimmedNote.isBlank() -> if (tx.paymentMethod.isNotBlank()) "${tx.paymentMethod} • Reason: Not found" else "Reason: Not found"
+                isSms && trimmedNote.isBlank() -> if (tx.paymentMethod.isNotBlank()) "${tx.paymentMethod} • ${strings.reasonNotFound}" else strings.reasonNotFound
                 isSms && tx.paymentMethod.isNotBlank() -> tx.paymentMethod
-                else -> if (isIncome) "Income" else "Expense"
+                else -> if (isIncome) strings.income else strings.expense
             }
             val isMissingSmsReason = isSms && trimmedNote.isBlank()
             val subtitleColor = if (isMissingSmsReason) {
@@ -785,13 +790,18 @@ fun TransactionRowItem(
                 if (financeColors.isDark) {
                     Icon(
                         imageVector = if (isIncome) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward,
-                        contentDescription = if (isIncome) "Money in" else "Money out",
+                        contentDescription = if (isIncome) strings.moneyIn else strings.moneyOut,
                         tint = amountColor,
                         modifier = Modifier.size(13.dp)
                     )
                 }
                 Text(
-                    text = FinanceFormatters.formatMoney(signedAmount, currencyCode, showSign = true),
+                    text = FinanceFormatters.formatMoney(
+                        amount = signedAmount,
+                        currencyCode = currencyCode,
+                        showSign = true,
+                        hideAmounts = LocalHideAmounts.current
+                    ),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = amountColor,
                     maxLines = 1

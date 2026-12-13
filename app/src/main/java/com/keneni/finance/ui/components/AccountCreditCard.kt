@@ -39,6 +39,8 @@ import com.keneni.finance.sms.DetectedAccountBalance
 import com.keneni.finance.sms.SmsBankSender
 import com.keneni.finance.sms.accountDisplayName
 import com.keneni.finance.ui.util.FinanceFormatters
+import com.keneni.finance.ui.util.LocalHideAmounts
+import com.keneni.finance.ui.util.LocalStrings
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -103,6 +105,7 @@ fun AccountCreditCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalStrings.current
     val providerAccent = remember(account.sender) { providerSmallAccentColor(account.sender) }
     val maskedNumber = remember(account.snippet) {
         AccountCardFormatter.formatMaskedAccountNumber(account.snippet)
@@ -110,8 +113,8 @@ fun AccountCreditCard(
     val cardDate = remember(account.dateEpochMillis) {
         AccountCardFormatter.formatCardDateMmYy(account.dateEpochMillis)
     }
-    val reasonText = remember(account.reason) {
-        if (account.reason.isNotBlank()) account.reason else "Reason: Not found"
+    val reasonText = remember(account.reason, strings.reasonNotFound) {
+        if (account.reason.isNotBlank()) account.reason else strings.reasonNotFound
     }
 
     val primaryText = if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF1B2A4A)
@@ -177,13 +180,13 @@ fun AccountCreditCard(
         // Middle: "Total Balance" small + big ETB balance + small reason line
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "Total Balance",
+                text = strings.totalBalance,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                 color = secondaryText,
                 maxLines = 1
             )
             Text(
-                text = FinanceFormatters.formatMoney(account.balance, currencyCode),
+                text = FinanceFormatters.formatMoney(account.balance, currencyCode, hideAmounts = LocalHideAmounts.current),
                 style = MaterialTheme.typography.headlineSmall.copy(
                     fontWeight = FontWeight.Bold,
                     fontSize = 23.sp
@@ -242,6 +245,7 @@ fun AccountMissingBalanceCreditCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalStrings.current
     val providerAccent = remember(sender) { providerSmallAccentColor(sender) }
     val primaryText = if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF1B2A4A)
     val secondaryText = if (isDarkTheme) Color(0xFFA1A1AA) else Color(0xFF64748B)
@@ -289,19 +293,19 @@ fun AccountMissingBalanceCreditCard(
 
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
-                text = "Total Balance",
+                text = strings.totalBalance,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                 color = secondaryText
             )
             Text(
-                text = "Balance not found in SMS",
+                text = strings.balanceNotFoundInSms,
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 color = primaryText,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "Excluded from total",
+                text = strings.excludedFromTotal,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                 color = secondaryText
             )

@@ -23,25 +23,37 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -78,6 +90,8 @@ import com.keneni.finance.ui.components.FinanceCard
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
+import com.keneni.finance.ui.util.LocalStrings
+import com.keneni.finance.ui.util.UserProfileHelper
 import com.keneni.finance.ui.viewmodel.AppSettingsViewModel
 import com.keneni.finance.ui.viewmodel.SettingsUiState
 import kotlinx.coroutines.Dispatchers
@@ -88,9 +102,11 @@ import java.time.LocalDate
 @Composable
 fun SettingsRoute(
     viewModel: AppSettingsViewModel,
-    onNavigateBack: (() -> Unit)? = null
+    onNavigateBack: (() -> Unit)? = null,
+    onOpenHowToUseGuide: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val strings = LocalStrings.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -127,7 +143,7 @@ fun SettingsRoute(
             viewModel.setSmsDetectionEnabled(true)
         } else {
             viewModel.setSmsDetectionEnabled(false)
-            smsStatusNotice = "SMS permission denied or unavailable. Manual entry always works."
+            smsStatusNotice = strings.settingsSmsDeniedNotice
         }
     }
 
@@ -145,7 +161,7 @@ fun SettingsRoute(
                     }
                 }
                 snackbarHostState.showSnackbar(
-                    if (result.isSuccess) "Transactions exported to CSV."
+                    if (result.isSuccess) strings.settingsExportCsvSuccess
                     else "Export failed: ${result.exceptionOrNull()?.localizedMessage ?: "Unknown error"}"
                 )
             }
@@ -166,7 +182,7 @@ fun SettingsRoute(
                     }
                 }
                 snackbarHostState.showSnackbar(
-                    if (result.isSuccess) "Local backup saved as JSON."
+                    if (result.isSuccess) strings.settingsJsonBackupSuccess
                     else "Backup failed: ${result.exceptionOrNull()?.localizedMessage ?: "Unknown error"}"
                 )
             }
@@ -211,11 +227,10 @@ fun SettingsRoute(
     pendingRestoreData?.let { validated ->
         AlertDialog(
             onDismissRequest = { pendingRestoreData = null },
-            title = { Text("Restore from backup?") },
+            title = { Text(strings.settingsRestoreDialogTitle) },
             text = {
                 Text(
-                    "This replaces all current transactions, categories, and settings with " +
-                        "${validated.transactions.size} transactions and ${validated.categories.size} categories from this backup. This cannot be undone."
+                    strings.settingsRestoreBodyText(validated.transactions.size, validated.categories.size)
                 )
             },
             confirmButton = {
@@ -226,7 +241,7 @@ fun SettingsRoute(
                             val result = viewModel.applyValidatedRestore(validated)
                             snackbarHostState.showSnackbar(
                                 result.fold(
-                                    onSuccess = { count -> "Backup restored ($count transactions)." },
+                                    onSuccess = { count -> strings.settingsBackupRestoredText(count) },
                                     onFailure = { "Restore failed. Current data was kept." }
                                 )
                             )
@@ -237,12 +252,12 @@ fun SettingsRoute(
                     ),
                     modifier = Modifier.testTag("settings_restore_confirm_button")
                 ) {
-                    Text("Replace & Restore")
+                    Text(strings.settingsRestoreConfirm)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingRestoreData = null }) {
-                    Text("Cancel")
+                    Text(strings.cancelLabel)
                 }
             }
         )
@@ -251,7 +266,7 @@ fun SettingsRoute(
     val effectiveSmsChecked = uiState.smsDetectionEnabled && hasSmsPermission
     val effectiveNotice = when {
         uiState.smsDetectionEnabled && !hasSmsPermission ->
-            "SMS permission revoked or unavailable. Manual entry always works."
+            strings.settingsSmsRevokedNotice
         else -> smsStatusNotice
     }
 
@@ -262,6 +277,9 @@ fun SettingsRoute(
         snackbarHostState = snackbarHostState,
         onNavigateBack = onNavigateBack,
         onToggleTheme = viewModel::setDarkTheme,
+        onToggleHideAmounts = viewModel::setHideAmounts,
+        onSelectLanguage = viewModel::setLanguageCode,
+        onOpenHowToUseGuide = onOpenHowToUseGuide,
         onToggleSmsDetection = { desiredEnabled ->
             if (!desiredEnabled) {
                 smsStatusNotice = null
@@ -286,7 +304,8 @@ fun SettingsRoute(
             jsonRestoreLauncher.launch(
                 arrayOf("application/json", "text/plain", "application/octet-stream")
             )
-        }
+        },
+        onUpdateUserName = viewModel::setUserName
     )
 }
 
@@ -298,13 +317,173 @@ fun SettingsScreen(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onNavigateBack: (() -> Unit)? = null,
     onToggleTheme: (Boolean) -> Unit = {},
+    onToggleHideAmounts: (Boolean) -> Unit = {},
+    onSelectLanguage: (String) -> Unit = {},
+    onOpenHowToUseGuide: () -> Unit = {},
     onToggleSmsDetection: (Boolean) -> Unit,
     onExportCsv: () -> Unit = {},
     onBackupJson: () -> Unit = {},
-    onRestoreJson: () -> Unit = {}
+    onRestoreJson: () -> Unit = {},
+    onUpdateUserName: (String) -> Unit = {}
 ) {
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
+    val strings = LocalStrings.current
+    var showEditNameDialog by remember { mutableStateOf(false) }
+    var showLanguageDialog by remember { mutableStateOf(false) }
+    var editNameInput by remember(uiState.userName) { mutableStateOf(uiState.userName) }
+
+    if (showLanguageDialog) {
+        AlertDialog(
+            onDismissRequest = { showLanguageDialog = false },
+            title = {
+                Text(
+                    text = strings.settingsChooseLanguage,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    supportedLanguages.forEach { lang ->
+                        val isSelected = uiState.languageCode.equals(lang.code, ignoreCase = true)
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    onSelectLanguage(lang.code)
+                                    showLanguageDialog = false
+                                }
+                                .testTag("lang_picker_${lang.code}"),
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                            } else {
+                                Color.Transparent
+                            },
+                            border = BorderStroke(
+                                width = if (isSelected) 1.5.dp else 1.dp,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else financeColors.cardBorder
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = lang.nativeLabel,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = lang.englishLabel,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLanguageDialog = false }) {
+                    Text(strings.cancelLabel)
+                }
+            },
+            containerColor = if (uiState.isDarkTheme) Color(0xFF1B1B1E) else MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(20.dp)
+        )
+    }
+
+    if (showEditNameDialog) {
+        AlertDialog(
+            onDismissRequest = { showEditNameDialog = false },
+            title = {
+                Text(
+                    text = strings.settingsProfileNameEditTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = strings.settingsProfileNameEditDesc,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = editNameInput,
+                        onValueChange = { editNameInput = it },
+                        placeholder = { Text(strings.namePlaceholder) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = if (uiState.isDarkTheme) Color(0xFF2C2C30) else Color(0xFFCBD5E1)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_edit_name_text_field")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdateUserName(editNameInput.trim())
+                        showEditNameDialog = false
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    modifier = Modifier.testTag("settings_save_name_button")
+                ) {
+                    Text(strings.saveLabel)
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (uiState.userName.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                editNameInput = ""
+                                onUpdateUserName("")
+                                showEditNameDialog = false
+                            },
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error
+                            ),
+                            modifier = Modifier.testTag("settings_clear_name_button")
+                        ) {
+                            Text(strings.clearLabel)
+                        }
+                    }
+                    TextButton(
+                        onClick = { showEditNameDialog = false }
+                    ) {
+                        Text(strings.cancelLabel)
+                    }
+                }
+            }
+        )
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -345,16 +524,161 @@ fun SettingsScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = stringResource(R.string.cd_navigate_back),
+                                    contentDescription = strings.backCd,
                                     tint = MaterialTheme.colorScheme.onBackground
                                 )
                             }
                         }
                         Text(
-                            text = stringResource(R.string.nav_settings),
+                            text = strings.navSettings,
                             style = MaterialTheme.typography.headlineMedium,
                             color = MaterialTheme.colorScheme.onBackground
                         )
+                    }
+                }
+
+                // Profile Name row
+                item(key = "settings_profile_name") {
+                    FinanceCard(contentPadding = 16.dp) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    editNameInput = uiState.userName
+                                    showEditNameDialog = true
+                                }
+                                .padding(vertical = 4.dp)
+                                .testTag("settings_profile_name_row"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                modifier = Modifier.size(38.dp),
+                                shape = CircleShape,
+                                color = if (uiState.isDarkTheme) Color(0xFF202024) else Color(0xFFE2E8F0)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    val initial = UserProfileHelper.deriveAvatarInitial(uiState.userName)
+                                    if (initial != null) {
+                                        Text(
+                                            text = initial,
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = if (uiState.isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF1B2A4A)
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Person,
+                                            contentDescription = null,
+                                            tint = if (uiState.isDarkTheme) Color(0xFF94A3B8) else Color(0xFF64748B),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.settingsProfileName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                val trimmed = uiState.userName.trim()
+                                Text(
+                                    text = if (trimmed.isNotEmpty()) trimmed else strings.settingsProfileNotSet,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (trimmed.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("settings_profile_name_value")
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = strings.editProfileNameCd,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Language Selector card
+                item(key = "settings_language") {
+                    FinanceCard(contentPadding = 16.dp) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { showLanguageDialog = true }
+                                .padding(vertical = 4.dp)
+                                .testTag("settings_language_row"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Language,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.settingsLanguage,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = strings.nativeLanguageName(uiState.languageCode),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.testTag("settings_language_value")
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = strings.settingsChooseLanguage,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                // How to Use Guide card
+                item(key = "settings_how_to_use") {
+                    FinanceCard(contentPadding = 16.dp) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(onClick = onOpenHowToUseGuide)
+                                .padding(vertical = 4.dp)
+                                .testTag("settings_how_to_use_row"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.settingsHowToUse,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = strings.settingsHowToUseDesc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -379,13 +703,13 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Dark theme",
+                                    text = strings.settingsDarkTheme,
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = if (uiState.isDarkTheme) "Dark mode enabled" else "Light mode enabled (Payno clean light)",
+                                    text = if (uiState.isDarkTheme) strings.settingsDarkEnabled else strings.settingsLightEnabled,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -395,6 +719,48 @@ fun SettingsScreen(
                                 checked = uiState.isDarkTheme,
                                 onCheckedChange = onToggleTheme,
                                 modifier = Modifier.testTag("settings_dark_theme_switch")
+                            )
+                        }
+                    }
+                }
+
+                // Hide Amounts Toggle Switch card
+                item(key = "settings_hide_amounts_switch") {
+                    FinanceCard(contentPadding = 16.dp) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onToggleHideAmounts(!uiState.hideAmounts) }
+                                .padding(vertical = 4.dp)
+                                .testTag("settings_hide_amounts_row"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (uiState.hideAmounts) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                contentDescription = if (uiState.hideAmounts) strings.showAmountsCd else strings.hideAmountsCd,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.settingsHideAmounts,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = if (uiState.hideAmounts) strings.settingsHideAmountsDescOn else strings.settingsHideAmountsDescOff,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Switch(
+                                checked = uiState.hideAmounts,
+                                onCheckedChange = onToggleHideAmounts,
+                                modifier = Modifier.testTag("settings_hide_amounts_switch")
                             )
                         }
                     }
@@ -421,7 +787,7 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "SMS detection",
+                                    text = strings.settingsSmsDetection,
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -429,10 +795,8 @@ fun SettingsScreen(
                                 Text(
                                     text = when {
                                         smsStatusNotice != null -> smsStatusNotice
-                                        effectiveSmsEnabled ->
-                                            "Active on this device (Telebirr, CBE, Awash, BOA incoming alerts saved as pending)."
-                                        else ->
-                                            "Off by default. Turning off stops detection immediately and keeps saved data."
+                                        effectiveSmsEnabled -> strings.settingsSmsActiveDesc
+                                        else -> strings.settingsSmsOffDesc
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (smsStatusNotice != null) {
@@ -456,13 +820,13 @@ fun SettingsScreen(
                 item(key = "settings_backup_export") {
                     FinanceCard(contentPadding = 16.dp) {
                         Text(
-                            text = "Export & backup",
+                            text = strings.settingsExportBackup,
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Offline file export and local restore via your device file picker.",
+                            text = strings.settingsExportBackupDesc,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -470,21 +834,21 @@ fun SettingsScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             SettingsActionButton(
                                 icon = Icons.Rounded.Download,
-                                label = "Export CSV",
+                                label = strings.settingsExportCsv,
                                 borderColor = financeColors.cardBorder,
                                 onClick = onExportCsv,
                                 modifier = Modifier.testTag("settings_export_csv_button")
                             )
                             SettingsActionButton(
                                 icon = Icons.Rounded.Backup,
-                                label = "Backup (JSON)",
+                                label = strings.settingsBackupJson,
                                 borderColor = financeColors.cardBorder,
                                 onClick = onBackupJson,
                                 modifier = Modifier.testTag("settings_backup_json_button")
                             )
                             SettingsActionButton(
                                 icon = Icons.Rounded.Restore,
-                                label = "Restore (JSON)",
+                                label = strings.settingsRestoreJson,
                                 borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
                                 onClick = onRestoreJson,
                                 modifier = Modifier.testTag("settings_restore_json_button")
@@ -497,8 +861,8 @@ fun SettingsScreen(
                 item(key = "settings_permission_info") {
                     InfoSectionCard(
                         icon = Icons.Rounded.Info,
-                        title = "About SMS permission",
-                        body = "SMS permissions are optional and used only locally on your phone to show detected balances and transaction reasons from allowlisted senders (Telebirr, CBE, Awash, BOA) and to queue incoming credit alerts for your approval. This direct APK build does not claim Google Play SMS approval. Manual transaction entry always works without SMS permission."
+                        title = strings.settingsAboutSmsTitle,
+                        body = strings.settingsAboutSmsBody
                     )
                 }
 
@@ -506,8 +870,8 @@ fun SettingsScreen(
                 item(key = "settings_privacy_info") {
                     InfoSectionCard(
                         icon = Icons.Rounded.Lock,
-                        title = "Privacy & offline storage",
-                        body = "All transactions, categories, balances, reasons, and pending alerts stay strictly on your device in local storage. This app has no internet permission and works 100% offline with no cloud upload, no AI/cloud scanning, no analytics, and no bank login."
+                        title = strings.settingsPrivacyTitle,
+                        body = strings.settingsPrivacyBody
                     )
                 }
 
@@ -545,7 +909,7 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                                    text = "${strings.settingsVersionPrefix} ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.testTag("settings_app_version")

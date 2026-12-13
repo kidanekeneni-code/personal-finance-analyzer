@@ -50,6 +50,8 @@ import com.keneni.finance.ui.util.CategoryIcons
 import com.keneni.finance.ui.util.DailyRankBadge
 import com.keneni.finance.ui.util.DailyTransactionsRanker
 import com.keneni.finance.ui.util.FinanceFormatters
+import com.keneni.finance.ui.util.LocalHideAmounts
+import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.RankedTrendingReasonItem
 
 private val GoldRingColor = Color(0xFFE5A414)
@@ -213,12 +215,13 @@ private fun LeaderboardPodiumSlot(
         DailyRankBadge.NUMBER -> "Rank ${item.rank}"
     }
 
+    val hideAmounts = LocalHideAmounts.current
     Surface(
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
             .semantics {
-                contentDescription = "$medalLabel, ${item.reasonCategoryName}, ${item.transactionCount} times, ${FinanceFormatters.formatMoney(signedAmount, currencyCode, showSign = true)}"
+                contentDescription = "$medalLabel, ${item.reasonCategoryName}, ${item.transactionCount} times, ${FinanceFormatters.formatMoney(signedAmount, currencyCode, showSign = true, hideAmounts = hideAmounts)}"
             },
         shape = RoundedCornerShape(18.dp),
         color = slotTint,
@@ -314,7 +317,7 @@ private fun LeaderboardPodiumSlot(
             )
 
             Text(
-                text = FinanceFormatters.formatMoney(signedAmount, currencyCode, showSign = true),
+                text = FinanceFormatters.formatMoney(signedAmount, currencyCode, showSign = true, hideAmounts = hideAmounts),
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = FontWeight.Bold,
                     fontSize = if (isFirst) 12.sp else 11.sp
@@ -342,6 +345,7 @@ fun LeaderboardPillRow(
     modifier: Modifier = Modifier
 ) {
     val financeColors = LocalFinanceColors.current
+    val strings = LocalStrings.current
     val isIncome = item.isIncome
     val amountColor = if (isIncome) financeColors.income else financeColors.expense
     val signedAmount = if (isIncome) item.totalAmount else -item.totalAmount
@@ -430,9 +434,13 @@ fun LeaderboardPillRow(
                     }
                 }
                 if (showSharePercent) {
-                    val shareWord = if (isIncome) "income" else "spending"
+                    val shareText = if (isIncome) {
+                        strings.incomeShareText(item.sharePercent.toString())
+                    } else {
+                        strings.spendingShareText(item.sharePercent.toString())
+                    }
                     Text(
-                        text = "${item.sharePercent}% of $shareWord",
+                        text = shareText,
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -447,7 +455,7 @@ fun LeaderboardPillRow(
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = FinanceFormatters.formatMoney(signedAmount, currencyCode, showSign = true),
+                    text = FinanceFormatters.formatMoney(signedAmount, currencyCode, showSign = true, hideAmounts = LocalHideAmounts.current),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = amountColor,
                     maxLines = 1

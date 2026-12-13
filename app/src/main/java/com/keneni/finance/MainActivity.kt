@@ -7,6 +7,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -15,13 +16,19 @@ import com.keneni.finance.ui.components.PaynoBackground
 import com.keneni.finance.ui.navigation.FinanceAppShell
 import com.keneni.finance.ui.screens.OnboardingScreen
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
+import com.keneni.finance.ui.util.LocalHideAmounts
+import com.keneni.finance.ui.util.LocalStrings
+import com.keneni.finance.ui.util.LocalizationProvider
 import com.keneni.finance.ui.util.StartupPromptGate
 import com.keneni.finance.ui.viewmodel.AppSettingsViewModel
 import com.keneni.finance.ui.viewmodel.FinanceViewModelFactory
 
 private enum class AppRootRoute {
     LOADING,
+    WELCOME_LANGUAGE,
     ONBOARDING,
+    WELCOME_NAME,
+    HOW_TO_USE_GUIDE,
     MAIN
 }
 
@@ -54,34 +61,76 @@ class MainActivity : ComponentActivity() {
             }
 
             PersonalFinanceTheme(darkTheme = settingsState.isDarkTheme) {
-                val rootRoute = when {
-                    !settingsState.isPreferencesLoaded -> AppRootRoute.LOADING
-                    StartupPromptGate.shouldShowOnboarding(
-                        isPreferencesLoaded = settingsState.isPreferencesLoaded,
-                        hasCompletedOnboarding = settingsState.hasCompletedOnboarding
-                    ) -> AppRootRoute.ONBOARDING
-                    else -> AppRootRoute.MAIN
-                }
+                CompositionLocalProvider(
+                    LocalStrings provides LocalizationProvider.get(settingsState.languageCode),
+                    LocalHideAmounts provides settingsState.hideAmounts
+                ) {
+                    val rootRoute = when {
+                        !settingsState.isPreferencesLoaded -> AppRootRoute.LOADING
+                        StartupPromptGate.shouldShowLanguagePrompt(
+                            isPreferencesLoaded = settingsState.isPreferencesLoaded,
+                            hasChosenLanguage = settingsState.hasChosenLanguage
+                        ) -> AppRootRoute.WELCOME_LANGUAGE
+                        StartupPromptGate.shouldShowOnboarding(
+                            isPreferencesLoaded = settingsState.isPreferencesLoaded,
+                            hasCompletedOnboarding = settingsState.hasCompletedOnboarding
+                        ) -> AppRootRoute.ONBOARDING
+                        StartupPromptGate.shouldShowNamePrompt(
+                            isPreferencesLoaded = settingsState.isPreferencesLoaded,
+                            hasChosenLanguage = settingsState.hasChosenLanguage,
+                            hasCompletedNamePrompt = settingsState.hasCompletedNamePrompt,
+                            userName = settingsState.userName
+                        ) -> AppRootRoute.WELCOME_NAME
+                        StartupPromptGate.shouldShowHowToUseGuide(
+                            isPreferencesLoaded = settingsState.isPreferencesLoaded,
+                            hasChosenLanguage = settingsState.hasChosenLanguage,
+                            hasCompletedNamePrompt = settingsState.hasCompletedNamePrompt,
+                            hasCompletedHowToUseGuide = settingsState.hasCompletedHowToUseGuide,
+                            userName = settingsState.userName
+                        ) -> AppRootRoute.HOW_TO_USE_GUIDE
+                        else -> AppRootRoute.MAIN
+                    }
 
-                Crossfade(
-                    targetState = rootRoute,
-                    label = "root_route_crossfade"
-                ) { route ->
-                    when (route) {
-                        AppRootRoute.LOADING -> {
-                            // Neutral themed backdrop while DataStore loads — never flash onboarding or dialogs.
-                            PaynoBackground {}
-                        }
-                        AppRootRoute.ONBOARDING -> {
-                            OnboardingScreen(
-                                onContinue = settingsViewModel::completeOnboarding
-                            )
-                        }
-                        AppRootRoute.MAIN -> {
-                            FinanceAppShell(
-                                viewModelFactory = viewModelFactory,
-                                settingsViewModel = settingsViewModel
-                            )
+                    Crossfade(
+                        targetState = rootRoute,
+                        label = "root_route_crossfade"
+                    ) { route ->
+                        when (route) {
+                            AppRootRoute.LOADING -> {
+                                PaynoBackground {}
+                            }
+                            AppRootRoute.WELCOME_LANGUAGE -> {
+                                com.keneni.finance.ui.screens.WelcomeLanguageScreen(
+                                    onSelectLanguage = settingsViewModel::setLanguageCode,
+                                    isDarkTheme = settingsState.isDarkTheme
+                                )
+                            }
+                            AppRootRoute.ONBOARDING -> {
+                                OnboardingScreen(
+                                    onContinue = settingsViewModel::completeOnboarding
+                                )
+                            }
+                            AppRootRoute.WELCOME_NAME -> {
+                                com.keneni.finance.ui.screens.WelcomeNameScreen(
+                                    onSaveName = settingsViewModel::setUserName,
+                                    onSkip = settingsViewModel::skipNamePrompt,
+                                    isDarkTheme = settingsState.isDarkTheme
+                                )
+                            }
+                            AppRootRoute.HOW_TO_USE_GUIDE -> {
+                                com.keneni.finance.ui.screens.HowToUseGuideScreen(
+                                    languageCode = settingsState.languageCode,
+                                    onFinish = { settingsViewModel.setHowToUseGuideCompleted(true) },
+                                    onSkip = { settingsViewModel.setHowToUseGuideCompleted(true) },
+                                    isDarkTheme = settingsState.isDarkTheme
+                                )
+                            }
+                            AppRootRoute.MAIN -> {
+                                FinanceAppShell(
+                                    viewModelFactory = viewModelFactory,
+                                    settingsViewModel = settingsViewModel
+                                )
+                            }
                         }
                     }
                 }

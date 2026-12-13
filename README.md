@@ -1,4 +1,4 @@
-# Personal Finance Analyzer (v1.0.9)
+# Personal Finance Analyzer (v1.1.0)
 
 > **Understand your money. Control your spending.**  
 > A lightweight, offline-first personal finance tracker built specifically for Ethiopian Birr (ETB) with Jetpack Compose, Material 3, and the Payno App clean light/dark design system.
@@ -10,10 +10,49 @@
 Personal Finance Analyzer is designed to deliver crystal-clear visibility into your personal cashflow without complexity, account logins, subscriptions, or cloud tracking. All financial records and settings reside exclusively on your physical device.
 
 - **Application ID**: `com.keneni.finance`
-- **Version**: `1.0.9` (versionCode `10`)
+- **Version**: `1.1.0` (versionCode `11`)
 - **Target OS**: Android 8.0+ (API level 26+)
 - **Primary Currency**: Ethiopian Birr (ETB)
 - **Demo Asset**: [`docs/demo/intro-video.mp4`](docs/demo/intro-video.mp4) *(Demo animation preview; trim to 4–5s if converting to GIF)*
+
+---
+
+## What's New in v1.1.0
+
+1. **Multi-Language Support (`English`, `አማርኛ`, `Afaan Oromoo` — Wellega Dialect)**:
+   - On first launch, the app opens with a clean **Choose your language** screen featuring **English**, **አማርኛ (Amharic)**, and **Afaan Oromoo** (respectful Wellega/Wallagga dialect) as large tappable cards in their native scripts.
+   - All app navigation, onboarding, welcome screens, dashboard labels, leaderboard toggles, Activity tools, Statistics headings/reviews, Notifications, Modals, Details, and Settings adapt smoothly to the chosen language while keeping all user-entered names, reasons, and raw SMS data completely untouched.
+   - Stored 100% locally in DataStore and changeable anytime from **Settings → Language**.
+2. **User Name Prompt on First Enter**:
+   - Directly after language selection and intro, on new installs and existing installs without a saved name, the app presents a clean Welcome Name screen before any SMS permission requests:
+     - **Live reactive avatar circle**: displays the uppercase initial letter in real time as the user types, or a neutral person icon when empty.
+     - **Heading**: localized `"Welcome! What is your name?"` with helpful subtitle.
+     - **Name text field**: single-line with leading person icon and quick clear button.
+     - **Continue button**: enabled only when a non-blank trimmed name is entered.
+     - **Skip option**: allows skipping immediately if preferred.
+   - Saved 100% locally in DataStore (offline only, zero network, no accounts). Never asked again once completed or skipped.
+3. **Polite & Simple 5-Step How-to-Use Guide**:
+   - Shown once right after the name step (before SMS permission prompts) and reopenable anytime via **Settings → How to use**.
+   - Walks through 5 clear, respectful steps in the chosen language: SMS bank alerts, Home balance & matte account cards, Daily & Trending leaderboard ranking, Activity & Statistics, and 100% private offline manual entry (`+`).
+4. **Clean Skip & Honest Fallbacks**:
+   - Tapping Skip permanently records completion in DataStore so the name prompt is never shown on later launches.
+   - When no name is saved, Home displays an honest localized `"Welcome back"` headline with strictly **zero fake names** (no `"Friend"`, no invented placeholder) and a neutral person icon in the avatar circle.
+5. **Dynamic Home Greeting & Avatar Initial**:
+   - With an entered name, Home greets the user with a localized `"Welcome back"` and their name on its own bold line matching the Payno design.
+   - The top header avatar circle dynamically shows the uppercase first letter of the user's name (safely handling leading spaces and lowercase inputs).
+6. **Settings Profile Name, Language & Guide Rows**:
+   - **Profile name** row in Settings shows the current saved name (or localized `"Not set"`) and opens an edit dialog to update or clear it.
+   - **Language** row allows switching between `English`, `አማርኛ`, and `Afaan Oromoo` immediately.
+   - **How to use** row lets users revisit the 5-step guide anytime.
+7. **Clean Permission Order & Zero UI Name Hardcoding**:
+   - Removed all hardcoded personal user names from the UI.
+   - First-enter flow cleanly sequences **Language → Intro → Name → How-to-Use Guide → SMS Permission → Main**, preventing any permission dialog flashes before or behind the welcome screens.
+8. **Hide Amounts Privacy Toggle (`•••• ETB`)**:
+   - Added an eye / eye-off toggle icon (`Icons.Outlined.Visibility` / `VisibilityOff`) directly in the Home **Available Balance** card and a persisted **Hide amounts** switch in **Settings** (`DataStore`-backed).
+   - When enabled, every displayed monetary amount across Home (Available Balance, breakdown, account cards, Daily/Trending podium & rows, Latest transactions), Activity, Statistics (chart totals, details, reviews), Budgets, Account Detail, Total Wealth Breakdown, Movements Timeline, and Transaction Detail cleanly masks to `•••• ETB` with zero real digits or `+`/`-` leaks while keeping chart proportions and percentages intact.
+9. **Statistics Account Scope & Daily Expense vs Income**:
+   - Added an **Account scope** selector at the top of **Statistics** (`All accounts` plus only accounts present in user data such as `Telebirr`, `CBE`, `Awash`, `Abyssinia`) so every chart, total, highlight, Daily/Weekly review, and category detail filters cleanly by the chosen scope.
+   - Added a **Daily | Weekly | Monthly** oval pill toggle to the **Money In vs Money Out** bar chart: `Daily` shows today's Money In vs Money Out (4-hour buckets when timed messages exist or a clean today comparison), `Weekly` shows Mon–Sun bars, and `Monthly` retains Month / 3 months / Year — all combining cleanly with the selected account scope and respecting `hideAmounts` (`•••• ETB`).
 
 ---
 

@@ -58,6 +58,8 @@ import com.keneni.finance.ui.util.DailySortMode
 import com.keneni.finance.ui.util.DailyTransactionsRanker
 import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.util.HomeTransactionsPeriod
+import com.keneni.finance.ui.util.LocalHideAmounts
+import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.RankedTrendingReasonItem
 import com.keneni.finance.ui.util.StatisticsAnalyticsCalculator
 import java.time.LocalDate
@@ -76,6 +78,7 @@ fun DailyTransactionsScreen(
     onDeleteTransaction: (Long) -> Unit = {}
 ) {
     val financeColors = LocalFinanceColors.current
+    val strings = LocalStrings.current
     val today = remember { LocalDate.now() }
     val clampedInitial = remember(initialDate, today) {
         if (initialDate.isAfter(today)) today else initialDate
@@ -178,7 +181,7 @@ fun DailyTransactionsScreen(
     if (activeCategoryDetail != null) {
         CategoryDetailOverlay(
             detail = activeCategoryDetail,
-            periodLabel = "${summary.dateLabel} • ${summary.subtitleDate}",
+            periodLabel = "${strings.localizePeriodTitle(summary.dateLabel)} • ${summary.subtitleDate}",
             currencyCode = currencyCode,
             onNavigateBack = { selectedCategoryItem = null },
             onTransactionClick = { tx -> selectedDetailItem = tx }
@@ -224,12 +227,12 @@ fun DailyTransactionsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back",
+                                contentDescription = strings.backCd,
                                 tint = MaterialTheme.colorScheme.onBackground
                             )
                         }
                         Text(
-                            text = "Daily transactions",
+                            text = strings.dailyTransactions,
                             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onBackground
                         )
@@ -239,7 +242,7 @@ fun DailyTransactionsScreen(
                 // 2. Period Oval Pill Toggle (Daily | Weekly | Monthly)
                 item(key = "daily_period_toggle") {
                     PaynoOvalPillToggle(
-                        options = HomeTransactionsPeriod.entries.map { it.label },
+                        options = HomeTransactionsPeriod.entries.map { strings.homePeriodLabel(it) },
                         selectedIndex = HomeTransactionsPeriod.entries.indexOf(selectedPeriod),
                         onSelect = { idx ->
                             selectedPeriodName = HomeTransactionsPeriod.entries[idx].name
@@ -303,7 +306,7 @@ fun DailyTransactionsScreen(
                                 verticalArrangement = Arrangement.spacedBy(1.dp)
                             ) {
                                 Text(
-                                    text = summary.dateLabel,
+                                    text = strings.localizePeriodTitle(summary.dateLabel),
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onBackground,
                                     modifier = Modifier.testTag("daily_date_label")
@@ -372,16 +375,27 @@ fun DailyTransactionsScreen(
                                 .padding(horizontal = 14.dp, vertical = 14.dp),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
+                            val hideAmounts = LocalHideAmounts.current
                             DailyTotalStatColumn(
-                                label = "Money in",
-                                amountText = "+${FinanceFormatters.formatMoney(summary.totalMoneyIn, currencyCode)}",
+                                label = strings.moneyIn,
+                                amountText = FinanceFormatters.formatSignedMoney(
+                                    amount = summary.totalMoneyIn,
+                                    currencyCode = currencyCode,
+                                    isPositive = true,
+                                    hideAmounts = hideAmounts
+                                ),
                                 valueColor = financeColors.income,
                                 alignment = Alignment.Start,
                                 modifier = Modifier.weight(1f)
                             )
                             DailyTotalStatColumn(
-                                label = "Money out",
-                                amountText = "-${FinanceFormatters.formatMoney(summary.totalMoneyOut, currencyCode)}",
+                                label = strings.moneyOut,
+                                amountText = FinanceFormatters.formatSignedMoney(
+                                    amount = summary.totalMoneyOut,
+                                    currencyCode = currencyCode,
+                                    isPositive = false,
+                                    hideAmounts = hideAmounts
+                                ),
                                 valueColor = financeColors.expense,
                                 alignment = Alignment.CenterHorizontally,
                                 modifier = Modifier.weight(1f)
@@ -392,11 +406,12 @@ fun DailyTransactionsScreen(
                                 else -> MaterialTheme.colorScheme.onSurface
                             }
                             DailyTotalStatColumn(
-                                label = "Net",
+                                label = strings.netLabel,
                                 amountText = FinanceFormatters.formatMoney(
                                     summary.netAmount,
                                     currencyCode,
-                                    showSign = summary.netAmount != 0.0
+                                    showSign = summary.netAmount != 0.0,
+                                    hideAmounts = hideAmounts
                                 ),
                                 valueColor = netColor,
                                 alignment = Alignment.End,
@@ -410,7 +425,7 @@ fun DailyTransactionsScreen(
                 item(key = "daily_toggles") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         PaynoOvalPillToggle(
-                            options = DailyFilterType.entries.map { it.label },
+                            options = DailyFilterType.entries.map { strings.dailyFilterLabel(it) },
                             selectedIndex = DailyFilterType.entries.indexOf(filterType),
                             onSelect = { idx ->
                                 selectedFilterName = DailyFilterType.entries[idx].name
@@ -427,10 +442,9 @@ fun DailyTransactionsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             val countText = if (sortMode == DailySortMode.RANKED) {
-                                val cats = summary.rankedCategories.size
-                                "$cats ${if (cats == 1) "category" else "categories"} • ${summary.items.size} ${if (summary.items.size == 1) "entry" else "entries"}"
+                                strings.rankedCategorySummaryText(summary.rankedCategories.size, summary.items.size)
                             } else {
-                                "${summary.items.size} ${if (summary.items.size == 1) "transaction" else "transactions"}"
+                                strings.entriesCountText(summary.items.size)
                             }
                             Text(
                                 text = countText,
@@ -442,7 +456,7 @@ fun DailyTransactionsScreen(
                             )
                             Box(modifier = Modifier.widthIn(min = 168.dp, max = 200.dp)) {
                                 PaynoOvalPillToggle(
-                                    options = DailySortMode.entries.map { it.label },
+                                    options = DailySortMode.entries.map { strings.dailySortLabel(it) },
                                     selectedIndex = DailySortMode.entries.indexOf(sortMode),
                                     onSelect = { idx ->
                                         selectedSortName = DailySortMode.entries[idx].name
@@ -481,20 +495,14 @@ fun DailyTransactionsScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 val emptyHeadline = when {
-                                    !summary.hasAnyOnDay && selectedPeriod == HomeTransactionsPeriod.DAILY && summary.selectedDate == today ->
-                                        "No transactions today yet"
-                                    !summary.hasAnyOnDay && selectedPeriod == HomeTransactionsPeriod.DAILY ->
-                                        "No transactions on this day"
-                                    !summary.hasAnyOnDay && selectedPeriod == HomeTransactionsPeriod.WEEKLY ->
-                                        "No transactions in this week"
-                                    !summary.hasAnyOnDay ->
-                                        "No transactions in this month"
+                                    !summary.hasAnyOnDay && selectedPeriod == HomeTransactionsPeriod.DAILY -> strings.emptyToday
+                                    !summary.hasAnyOnDay && selectedPeriod == HomeTransactionsPeriod.WEEKLY -> strings.emptyWeek
+                                    !summary.hasAnyOnDay -> strings.emptyMonth
                                     filterType == DailyFilterType.EXPENSES ->
-                                        "No expenses in ${summary.dateLabel.lowercase()}"
+                                        strings.emptyReasonText(false, selectedPeriod, false, false, summary.dateLabel)
                                     filterType == DailyFilterType.INCOMES ->
-                                        "No incomes in ${summary.dateLabel.lowercase()}"
-                                    else ->
-                                        "No transactions in ${summary.dateLabel.lowercase()}"
+                                        strings.emptyReasonText(true, selectedPeriod, false, false, summary.dateLabel)
+                                    else -> strings.emptyToday
                                 }
                                 Text(
                                     text = emptyHeadline,

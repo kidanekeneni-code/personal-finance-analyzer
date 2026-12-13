@@ -99,10 +99,12 @@ object AccountBalanceCalculator {
             else -> allApprovedNet
         }
 
-        val breakdown = buildBreakdownText(
+        val breakdown = formatBreakdownText(
             latestBalances = orderedLatest,
             unbackedAccounts = unbackedAccounts,
-            hasManualEntries = manualTxs.isNotEmpty()
+            hasManualEntries = manualTxs.isNotEmpty(),
+            currencyCode = "ETB",
+            hideAmounts = false
         )
 
         return ResolvedBalanceSummary(
@@ -122,14 +124,21 @@ object AccountBalanceCalculator {
         return DecimalFormat(pattern, symbols).format(safe)
     }
 
-    private fun buildBreakdownText(
+    fun formatBreakdownText(
         latestBalances: List<DetectedAccountBalance>,
         unbackedAccounts: List<SmsBankSender>,
-        hasManualEntries: Boolean
+        hasManualEntries: Boolean,
+        currencyCode: String = "ETB",
+        hideAmounts: Boolean = false
     ): String {
         if (latestBalances.isNotEmpty()) {
             val parts = latestBalances.joinToString(" + ") { acc ->
-                "${acc.sender.accountDisplayName()} ${formatCompactNumber(acc.balance)}"
+                val valueStr = if (hideAmounts) {
+                    FinanceFormatters.maskedMoney(currencyCode)
+                } else {
+                    formatCompactNumber(acc.balance)
+                }
+                "${acc.sender.accountDisplayName()} $valueStr"
             }
             return if (unbackedAccounts.isNotEmpty()) {
                 val missingNames = unbackedAccounts.joinToString(", ") { it.accountDisplayName() }

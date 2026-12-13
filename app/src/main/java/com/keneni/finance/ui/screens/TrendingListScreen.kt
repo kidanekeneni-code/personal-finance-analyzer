@@ -51,6 +51,8 @@ import com.keneni.finance.ui.util.DailyFilterType
 import com.keneni.finance.ui.util.DailyTransactionsRanker
 import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.util.HomeTransactionsPeriod
+import com.keneni.finance.ui.util.LocalHideAmounts
+import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.RankedTrendingReasonItem
 import com.keneni.finance.ui.util.StatisticsAnalyticsCalculator
 import java.time.LocalDate
@@ -75,6 +77,7 @@ fun TrendingListScreen(
     onDeleteTransaction: (Long) -> Unit = {}
 ) {
     val financeColors = LocalFinanceColors.current
+    val strings = LocalStrings.current
     val today = remember { LocalDate.now() }
 
     var selectedPeriodName by rememberSaveable(initialPeriod.name) {
@@ -164,7 +167,7 @@ fun TrendingListScreen(
     }
 
     if (activeReasonDetail != null) {
-        val periodHeader = "${summary.periodTitle} • ${summary.periodSubtitle}"
+        val periodHeader = "${strings.localizePeriodTitle(summary.periodTitle)} • ${summary.periodSubtitle}"
         CategoryDetailOverlay(
             detail = activeReasonDetail,
             periodLabel = periodHeader,
@@ -213,18 +216,18 @@ fun TrendingListScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back",
+                                contentDescription = strings.backCd,
                                 tint = MaterialTheme.colorScheme.onBackground
                             )
                         }
                         Column {
                             Text(
-                                text = "Trending transactions",
+                                text = strings.trendingTransactions,
                                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onBackground
                             )
                             Text(
-                                text = "${summary.periodTitle} • ${summary.periodSubtitle}",
+                                text = "${strings.localizePeriodTitle(summary.periodTitle)} • ${summary.periodSubtitle}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.testTag("trending_period_subtitle")
@@ -237,7 +240,7 @@ fun TrendingListScreen(
                 item(key = "trending_toggles") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         PaynoOvalPillToggle(
-                            options = HomeTransactionsPeriod.entries.map { it.label },
+                            options = HomeTransactionsPeriod.entries.map { strings.homePeriodLabel(it) },
                             selectedIndex = HomeTransactionsPeriod.entries.indexOf(selectedPeriod),
                             onSelect = { idx ->
                                 selectedPeriodName = HomeTransactionsPeriod.entries[idx].name
@@ -249,7 +252,7 @@ fun TrendingListScreen(
                         )
 
                         PaynoOvalPillToggle(
-                            options = listOf("Expenses", "Incomes"),
+                            options = listOf(strings.expenses, strings.incomes),
                             selectedIndex = if (selectedType == TransactionType.INCOME) 1 else 0,
                             onSelect = { idx ->
                                 selectedTypeName = if (idx == 1) TransactionType.INCOME.name else TransactionType.EXPENSE.name
@@ -282,7 +285,7 @@ fun TrendingListScreen(
                         ) {
                             if (summary.isShowingYesterdayFallback) {
                                 Text(
-                                    text = "No transactions today yet • Showing Yesterday",
+                                    text = strings.yesterdayNotice,
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -294,15 +297,24 @@ fun TrendingListScreen(
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
-                                        text = if (isIncome) "Total income (${summary.periodTitle.lowercase()})" else "Total spent (${summary.periodTitle.lowercase()})",
+                                        text = strings.totalForPeriodLabel(isIncome, summary.periodTitle),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
                                         text = if (activeTotal > 0.0) {
-                                            FinanceFormatters.formatMoney(signedTotal, currencyCode, showSign = true)
+                                            FinanceFormatters.formatMoney(
+                                                signedTotal,
+                                                currencyCode,
+                                                showSign = true,
+                                                hideAmounts = LocalHideAmounts.current
+                                            )
                                         } else {
-                                            FinanceFormatters.formatMoney(0.0, currencyCode)
+                                            FinanceFormatters.formatMoney(
+                                                0.0,
+                                                currencyCode,
+                                                hideAmounts = LocalHideAmounts.current
+                                            )
                                         },
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontWeight = FontWeight.Bold,
@@ -316,12 +328,12 @@ fun TrendingListScreen(
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
-                                        text = "${rankedItems.size} ${if (rankedItems.size == 1) "reason" else "reasons"}",
+                                        text = strings.reasonsCountText(rankedItems.size),
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                         color = MaterialTheme.colorScheme.onBackground
                                     )
                                     Text(
-                                        text = "$totalTxCount ${if (totalTxCount == 1) "entry" else "entries"}",
+                                        text = strings.entriesCountText(totalTxCount),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -349,18 +361,13 @@ fun TrendingListScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                val emptyHeadline = when {
-                                    summary.isPeriodCompletelyEmpty && selectedPeriod == HomeTransactionsPeriod.DAILY ->
-                                        "No transactions today yet"
-                                    summary.isPeriodCompletelyEmpty && selectedPeriod == HomeTransactionsPeriod.WEEKLY ->
-                                        "No transactions this week yet"
-                                    summary.isPeriodCompletelyEmpty ->
-                                        "No transactions this month yet"
-                                    selectedType == TransactionType.EXPENSE ->
-                                        "No expenses in ${summary.periodTitle.lowercase()}"
-                                    else ->
-                                        "No incomes in ${summary.periodTitle.lowercase()}"
-                                }
+                                val emptyHeadline = strings.emptyReasonText(
+                                    isIncome = selectedType == TransactionType.INCOME,
+                                    period = selectedPeriod,
+                                    isYesterdayFallback = summary.isShowingYesterdayFallback,
+                                    isPeriodCompletelyEmpty = summary.isPeriodCompletelyEmpty,
+                                    periodTitle = summary.periodTitle
+                                )
                                 Text(
                                     text = emptyHeadline,
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),

@@ -1,11 +1,8 @@
 package com.keneni.finance.ui.util
 
 /**
- * Pure gating rules for startup onboarding and one-time permission prompts.
- *
- * Guarantees that neither onboarding nor permission dialogs ever flash while
- * DataStore preferences are still loading, and that already-granted or
- * previously-prompted permissions are never auto-shown again on relaunch.
+ * Pure gating rules for startup onboarding and one-time prompts.
+ * Order: Language -> Name -> Guide -> SMS permission dialog.
  */
 object StartupPromptGate {
 
@@ -14,11 +11,40 @@ object StartupPromptGate {
         hasCompletedOnboarding: Boolean
     ): Boolean = isPreferencesLoaded && !hasCompletedOnboarding
 
+    fun shouldShowLanguagePrompt(
+        isPreferencesLoaded: Boolean,
+        hasChosenLanguage: Boolean
+    ): Boolean = isPreferencesLoaded && !hasChosenLanguage
+
+    fun shouldShowNamePrompt(
+        isPreferencesLoaded: Boolean,
+        hasChosenLanguage: Boolean = true,
+        hasCompletedNamePrompt: Boolean,
+        userName: String
+    ): Boolean = isPreferencesLoaded && hasChosenLanguage && !hasCompletedNamePrompt && userName.isBlank()
+
+    fun shouldShowHowToUseGuide(
+        isPreferencesLoaded: Boolean,
+        hasChosenLanguage: Boolean = true,
+        hasCompletedNamePrompt: Boolean,
+        hasCompletedHowToUseGuide: Boolean,
+        userName: String
+    ): Boolean = isPreferencesLoaded && hasChosenLanguage && (hasCompletedNamePrompt || userName.isNotBlank()) && !hasCompletedHowToUseGuide
+
     fun shouldShowSmsPermissionDialog(
         isPreferencesLoaded: Boolean,
         hasSmsPermission: Boolean,
-        hasPromptedSmsPermissions: Boolean
-    ): Boolean = isPreferencesLoaded && !hasSmsPermission && !hasPromptedSmsPermissions
+        hasPromptedSmsPermissions: Boolean,
+        hasChosenLanguage: Boolean = true,
+        hasCompletedNamePrompt: Boolean = true,
+        hasCompletedHowToUseGuide: Boolean = true,
+        userName: String = ""
+    ): Boolean = isPreferencesLoaded &&
+        hasChosenLanguage &&
+        (hasCompletedNamePrompt || userName.isNotBlank()) &&
+        hasCompletedHowToUseGuide &&
+        !hasSmsPermission &&
+        !hasPromptedSmsPermissions
 
     fun shouldShowNotificationPermissionDialog(
         isPreferencesLoaded: Boolean,

@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -52,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.keneni.finance.R
 import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionWithCategory
+import com.keneni.finance.ui.components.CashflowBucketBarChart
 import com.keneni.finance.ui.components.CategoryDetailOverlay
 import com.keneni.finance.ui.components.CategoryDonutChart
 import com.keneni.finance.ui.components.CategoryIconBadge
@@ -76,7 +79,10 @@ import com.keneni.finance.ui.theme.RichPathCardElevated
 import com.keneni.finance.ui.theme.RichPathCardPrimary
 import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.util.IncomeSourceSlice
+import com.keneni.finance.ui.util.LocalHideAmounts
+import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.SpendingReasonSlice
+import com.keneni.finance.ui.util.StatisticsAccountScope
 import com.keneni.finance.ui.util.StatisticsAnalyticsCalculator
 import com.keneni.finance.ui.util.StatisticsChartPeriod
 import com.keneni.finance.ui.viewmodel.AnalyticsUiState
@@ -96,6 +102,7 @@ fun AnalyticsRoute(
     AnalyticsScreen(
         uiState = uiState,
         onPeriodSelected = viewModel::setPeriod,
+        onAccountScopeSelected = viewModel::setAccountScope,
         onPreviousReviewDay = viewModel::previousReviewDay,
         onNextReviewDay = viewModel::nextReviewDay,
         onSaveTransaction = viewModel::saveTransaction,
@@ -111,6 +118,7 @@ fun AnalyticsRoute(
 fun AnalyticsScreen(
     uiState: AnalyticsUiState,
     onPeriodSelected: (StatisticsPeriod) -> Unit,
+    onAccountScopeSelected: (StatisticsAccountScope) -> Unit = {},
     onPreviousReviewDay: () -> Unit = {},
     onNextReviewDay: () -> Unit = {},
     onSaveTransaction: (TransactionEntity) -> Unit = {},
@@ -121,21 +129,45 @@ fun AnalyticsScreen(
 ) {
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
+    val strings = LocalStrings.current
 
-    var selectedBarIndex by remember(uiState.selectedPeriod) { mutableStateOf<Int?>(null) }
-    var selectedCategoryId by remember(uiState.selectedPeriod) { mutableStateOf<Long?>(null) }
-    var selectedReasonLabel by remember(uiState.selectedPeriod) { mutableStateOf<String?>(null) }
-    var selectedIncomeSourceId by remember(uiState.selectedPeriod) { mutableStateOf<Long?>(null) }
+    var cashflowChartPeriodIndex by remember { mutableStateOf(2) } // 0: Daily, 1: Weekly, 2: Monthly
+    var selectedBarIndex by remember(uiState.selectedPeriod, uiState.selectedAccountScope, cashflowChartPeriodIndex) {
+        mutableStateOf<Int?>(null)
+    }
+    var selectedCategoryId by remember(uiState.selectedPeriod, uiState.selectedAccountScope) {
+        mutableStateOf<Long?>(null)
+    }
+    var selectedReasonLabel by remember(uiState.selectedPeriod, uiState.selectedAccountScope) {
+        mutableStateOf<String?>(null)
+    }
+    var selectedIncomeSourceId by remember(uiState.selectedPeriod, uiState.selectedAccountScope) {
+        mutableStateOf<Long?>(null)
+    }
     var selectedDetailItem by remember { mutableStateOf<TransactionWithCategory?>(null) }
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
 
     var expenseChartPeriodIndex by remember { mutableStateOf(2) } // 0: Daily, 1: Weekly, 2: Monthly (default Monthly)
     var incomeChartPeriodIndex by remember { mutableStateOf(2) }  // 0: Daily, 1: Weekly, 2: Monthly (default Monthly)
 
+    val scopedTransactions = remember(uiState.scopedApprovedTransactions, uiState.allApprovedTransactions, uiState.selectedAccountScope) {
+        if (uiState.scopedApprovedTransactions.isNotEmpty() || uiState.selectedAccountScope != StatisticsAccountScope.AllAccounts) {
+            uiState.scopedApprovedTransactions
+        } else {
+            uiState.allApprovedTransactions
+        }
+    }
+    val selectedScopeLabel = uiState.selectedAccountScope.displayLabel(strings.allAccounts)
+
     val today = remember(uiState.dailyReview.selectedDate) { uiState.dailyReview.selectedDate }
     val currentWeekStart = remember(today) { today.with(java.time.DayOfWeek.MONDAY) }
     val currentWeekEnd = remember(today) { today.with(java.time.DayOfWeek.SUNDAY) }
 
+    val cashflowPeriod = when (cashflowChartPeriodIndex) {
+        0 -> StatisticsChartPeriod.DAILY
+        1 -> StatisticsChartPeriod.WEEKLY
+        else -> StatisticsChartPeriod.MONTHLY
+    }
     val expensePeriod = when (expenseChartPeriodIndex) {
         0 -> StatisticsChartPeriod.DAILY
         1 -> StatisticsChartPeriod.WEEKLY
@@ -147,9 +179,17 @@ fun AnalyticsScreen(
         else -> StatisticsChartPeriod.MONTHLY
     }
 
-    val currentExpenseTransactions = remember(uiState.allApprovedTransactions, expensePeriod, today, uiState.effectiveReferenceMonth) {
+    val scopedCashflowSummary = remember(scopedTransactions, cashflowPeriod, today) {
+        StatisticsAnalyticsCalculator.computeCashflowForChartPeriod(
+            scopedApprovedTransactions = scopedTransactions,
+            period = cashflowPeriod,
+            referenceDate = today
+        )
+    }
+
+    val currentExpenseTransactions = remember(scopedTransactions, expensePeriod, today, uiState.effectiveReferenceMonth) {
         StatisticsAnalyticsCalculator.filterTransactionsForChartPeriod(
-            transactions = uiState.allApprovedTransactions,
+            transactions = scopedTransactions,
             type = com.keneni.finance.data.local.entity.TransactionType.EXPENSE,
             period = expensePeriod,
             referenceDate = today,
@@ -193,20 +233,20 @@ fun AnalyticsScreen(
     }
 
     val expensePeriodSubtitle = when (expensePeriod) {
-        StatisticsChartPeriod.DAILY -> "Today, ${FinanceFormatters.formatShortDate(today)}"
+        StatisticsChartPeriod.DAILY -> "${strings.todayLabel}, ${FinanceFormatters.formatShortDate(today)}"
         StatisticsChartPeriod.WEEKLY -> "${FinanceFormatters.formatShortDate(currentWeekStart)} – ${FinanceFormatters.formatShortDate(currentWeekEnd)}"
         StatisticsChartPeriod.MONTHLY -> FinanceFormatters.formatYearMonth(uiState.effectiveReferenceMonth)
     }
 
     val expenseEmptyStateMessage = when (expensePeriod) {
-        StatisticsChartPeriod.DAILY -> "No expenses today."
-        StatisticsChartPeriod.WEEKLY -> "No expenses this week."
-        StatisticsChartPeriod.MONTHLY -> "No approved expenses in this month."
+        StatisticsChartPeriod.DAILY -> strings.noExpensesToday
+        StatisticsChartPeriod.WEEKLY -> strings.noExpensesThisWeek
+        StatisticsChartPeriod.MONTHLY -> strings.noExpensesThisMonth
     }
 
-    val currentIncomeTransactions = remember(uiState.allApprovedTransactions, incomePeriod, today, uiState.effectiveReferenceMonth) {
+    val currentIncomeTransactions = remember(scopedTransactions, incomePeriod, today, uiState.effectiveReferenceMonth) {
         StatisticsAnalyticsCalculator.filterTransactionsForChartPeriod(
-            transactions = uiState.allApprovedTransactions,
+            transactions = scopedTransactions,
             type = com.keneni.finance.data.local.entity.TransactionType.INCOME,
             period = incomePeriod,
             referenceDate = today,
@@ -223,15 +263,15 @@ fun AnalyticsScreen(
     }
 
     val incomePeriodSubtitle = when (incomePeriod) {
-        StatisticsChartPeriod.DAILY -> "Today, ${FinanceFormatters.formatShortDate(today)}"
+        StatisticsChartPeriod.DAILY -> "${strings.todayLabel}, ${FinanceFormatters.formatShortDate(today)}"
         StatisticsChartPeriod.WEEKLY -> "${FinanceFormatters.formatShortDate(currentWeekStart)} – ${FinanceFormatters.formatShortDate(currentWeekEnd)}"
         StatisticsChartPeriod.MONTHLY -> FinanceFormatters.formatYearMonth(uiState.effectiveReferenceMonth)
     }
 
     val incomeEmptyStateMessage = when (incomePeriod) {
-        StatisticsChartPeriod.DAILY -> "No income today."
-        StatisticsChartPeriod.WEEKLY -> "No income this week."
-        StatisticsChartPeriod.MONTHLY -> "No approved income in this month."
+        StatisticsChartPeriod.DAILY -> strings.noIncomeToday
+        StatisticsChartPeriod.WEEKLY -> strings.noIncomeThisWeek
+        StatisticsChartPeriod.MONTHLY -> strings.noIncomeThisMonth
     }
 
     LaunchedEffect(initialSelectedCategoryId, initialSelectedReasonLabel) {
@@ -329,7 +369,7 @@ fun AnalyticsScreen(
         TransactionDetailSheet(
             item = item,
             currencyCode = uiState.currencyCode,
-            allTransactions = uiState.allApprovedTransactions,
+            allTransactions = scopedTransactions,
             onDismiss = { selectedDetailItem = null },
             onEdit = {
                 editingTransaction = item.transaction
@@ -345,7 +385,7 @@ fun AnalyticsScreen(
             periodLabel = if (uiState.isShowingFallbackMonth) {
                 FinanceFormatters.formatYearMonth(uiState.effectiveReferenceMonth)
             } else {
-                uiState.selectedPeriod.label
+                strings.statsPeriodLabel(uiState.selectedPeriod)
             },
             currencyCode = uiState.currencyCode,
             onDismiss = { selectedIncomeSourceId = null },
@@ -360,7 +400,7 @@ fun AnalyticsScreen(
             periodLabel = if (uiState.isShowingFallbackMonth) {
                 FinanceFormatters.formatYearMonth(uiState.effectiveReferenceMonth)
             } else {
-                uiState.selectedPeriod.label
+                strings.statsPeriodLabel(uiState.selectedPeriod)
             },
             currencyCode = uiState.currencyCode,
             onNavigateBack = {
@@ -372,10 +412,13 @@ fun AnalyticsScreen(
         return
     }
 
-    val hasAnyCashflow = uiState.periodIncome > 0.0 || uiState.periodExpense > 0.0
-    val selectedBarPoint = selectedBarIndex
-        ?.takeIf { it in uiState.barPoints.indices }
+    val hasAnyMonthlyCashflow = uiState.periodIncome > 0.0 || uiState.periodExpense > 0.0
+    val selectedMonthlyBarPoint = selectedBarIndex
+        ?.takeIf { cashflowPeriod == StatisticsChartPeriod.MONTHLY && it in uiState.barPoints.indices }
         ?.let { uiState.barPoints[it] }
+    val selectedBucketBar = selectedBarIndex
+        ?.takeIf { cashflowPeriod != StatisticsChartPeriod.MONTHLY && it in scopedCashflowSummary.bars.indices }
+        ?.let { scopedCashflowSummary.bars[it] }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -398,19 +441,30 @@ fun AnalyticsScreen(
             item(key = "stats_header") {
                 Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.xxs)) {
                     Text(
-                        text = stringResource(R.string.nav_statistics),
+                        text = strings.navStatistics,
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "Approved income and expenses",
+                        text = strings.statsSubtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            // Exactly 1 period selector with 3 options: Month / 3 months / Year
+            // Account scope selector at TOP of Statistics (All accounts | Telebirr | CBE | Awash | Abyssinia)
+            item(key = "stats_account_scope") {
+                AccountScopeSelectorSection(
+                    scopes = uiState.availableAccountScopes,
+                    selectedScope = uiState.selectedAccountScope,
+                    selectedScopeLabel = selectedScopeLabel,
+                    allAccountsLabel = strings.allAccounts,
+                    onScopeSelected = onAccountScopeSelected
+                )
+            }
+
+            // Period selector with 3 options: Month / 3 months / Year
             item(key = "stats_period_selector") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     PeriodSegmentedSelector(
@@ -426,7 +480,9 @@ fun AnalyticsScreen(
                                 .testTag("stats_fallback_month_banner")
                         ) {
                             Text(
-                                text = "Showing ${FinanceFormatters.formatYearMonth(uiState.effectiveReferenceMonth)} (latest month with data)",
+                                text = strings.showingFallbackMonthText(
+                                    FinanceFormatters.formatYearMonth(uiState.effectiveReferenceMonth)
+                                ),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -441,7 +497,7 @@ fun AnalyticsScreen(
                                 .testTag("stats_older_data_hint")
                         ) {
                             Text(
-                                text = "No entries in this period. Try a wider period like Year to see earlier messages.",
+                                text = strings.statsOlderDataHint,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -451,8 +507,18 @@ fun AnalyticsScreen(
                 }
             }
 
-            // Chart 1: Income vs Expenses Bar Chart
+            // Chart 1: Income vs Expenses Bar Chart (Daily | Weekly | Monthly)
             item(key = "stats_bar_chart") {
+                val cashflowSubtitle = when (cashflowPeriod) {
+                    StatisticsChartPeriod.DAILY -> "${strings.todayLabel}, ${FinanceFormatters.formatShortDate(today)} • $selectedScopeLabel"
+                    StatisticsChartPeriod.WEEKLY -> "${FinanceFormatters.formatShortDate(currentWeekStart)} – ${FinanceFormatters.formatShortDate(currentWeekEnd)} • $selectedScopeLabel"
+                    StatisticsChartPeriod.MONTHLY -> "${strings.statsPeriodLabel(uiState.selectedPeriod)} • $selectedScopeLabel"
+                }
+                val isCashflowEmpty = when (cashflowPeriod) {
+                    StatisticsChartPeriod.MONTHLY -> !hasAnyMonthlyCashflow && selectedMonthlyBarPoint == null
+                    else -> !scopedCashflowSummary.hasData && selectedBucketBar == null
+                }
+
                 FinanceCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -460,30 +526,74 @@ fun AnalyticsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Income vs Expenses",
+                            text = strings.incomeVsExpenses,
                             style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
                         )
                         ChartLegendRow()
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                    MonthlyCashflowBarChart(
-                        points = uiState.barPoints,
-                        selectedIndex = selectedBarIndex,
-                        onBarGroupClick = { index ->
-                            selectedBarIndex = if (selectedBarIndex == index) null else index
-                        }
+                    PaynoOvalPillToggle(
+                        options = listOf(strings.periodDaily, strings.periodWeekly, strings.periodMonthly),
+                        selectedIndex = cashflowChartPeriodIndex,
+                        onSelect = { cashflowChartPeriodIndex = it },
+                        isDarkTheme = financeColors.isDark,
+                        height = 36.dp,
+                        optionTagPrefix = "stats_cashflow_period"
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = cashflowSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    if (!hasAnyCashflow && selectedBarPoint == null) {
+                    if (cashflowPeriod == StatisticsChartPeriod.MONTHLY) {
+                        MonthlyCashflowBarChart(
+                            points = uiState.barPoints,
+                            selectedIndex = selectedBarIndex,
+                            onBarGroupClick = { index ->
+                                selectedBarIndex = if (selectedBarIndex == index) null else index
+                            }
+                        )
+                    } else {
+                        CashflowBucketBarChart(
+                            bars = scopedCashflowSummary.bars,
+                            selectedIndex = selectedBarIndex,
+                            onBarGroupClick = { index ->
+                                selectedBarIndex = if (selectedBarIndex == index) null else index
+                            }
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    if (isCashflowEmpty) {
+                        val periodLabelForEmpty = when (cashflowPeriod) {
+                            StatisticsChartPeriod.DAILY -> strings.periodDaily
+                            StatisticsChartPeriod.WEEKLY -> strings.periodWeekly
+                            StatisticsChartPeriod.MONTHLY -> strings.statsPeriodLabel(uiState.selectedPeriod)
+                        }
+                        val emptyText = if (uiState.selectedAccountScope != StatisticsAccountScope.AllAccounts) {
+                            strings.statsNoCashflowForScopeText(selectedScopeLabel, periodLabelForEmpty)
+                        } else {
+                            when (cashflowPeriod) {
+                                StatisticsChartPeriod.DAILY -> strings.statsNoCashflowToday
+                                StatisticsChartPeriod.WEEKLY -> strings.statsNoCashflowThisWeek
+                                StatisticsChartPeriod.MONTHLY -> strings.statsNoCashflow
+                            }
+                        }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 12.dp),
+                                .padding(vertical = 12.dp)
+                                .testTag("stats_cashflow_empty_state"),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
@@ -496,23 +606,37 @@ fun AnalyticsScreen(
                             )
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = "No approved income or expenses in this period.",
+                                text = emptyText,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
                             )
                         }
-                    } else {
+                    } else if (cashflowPeriod == StatisticsChartPeriod.MONTHLY) {
                         BarFiguresDetailArea(
-                            label = if (selectedBarPoint != null) {
-                                FinanceFormatters.formatYearMonth(selectedBarPoint.yearMonth)
+                            label = if (selectedMonthlyBarPoint != null) {
+                                FinanceFormatters.formatYearMonth(selectedMonthlyBarPoint.yearMonth)
                             } else {
-                                "${uiState.selectedPeriod.label} total"
+                                strings.periodTotalLabel(uiState.selectedPeriod)
                             },
-                            income = selectedBarPoint?.income ?: uiState.periodIncome,
-                            expense = selectedBarPoint?.expense ?: uiState.periodExpense,
+                            income = selectedMonthlyBarPoint?.income ?: uiState.periodIncome,
+                            expense = selectedMonthlyBarPoint?.expense ?: uiState.periodExpense,
                             currencyCode = uiState.currencyCode,
-                            isBarSelected = selectedBarPoint != null,
+                            isBarSelected = selectedMonthlyBarPoint != null,
+                            onClearSelection = { selectedBarIndex = null }
+                        )
+                    } else {
+                        val defaultRangeLabel = if (cashflowPeriod == StatisticsChartPeriod.DAILY) {
+                            "${strings.todayLabel}, ${FinanceFormatters.formatShortDate(today)}"
+                        } else {
+                            "${FinanceFormatters.formatShortDate(currentWeekStart)} – ${FinanceFormatters.formatShortDate(currentWeekEnd)}"
+                        }
+                        BarFiguresDetailArea(
+                            label = selectedBucketBar?.detailLabel ?: defaultRangeLabel,
+                            income = selectedBucketBar?.income ?: scopedCashflowSummary.totalIncome,
+                            expense = selectedBucketBar?.expense ?: scopedCashflowSummary.totalExpense,
+                            currencyCode = uiState.currencyCode,
+                            isBarSelected = selectedBucketBar != null,
                             onClearSelection = { selectedBarIndex = null }
                         )
                     }
@@ -528,12 +652,12 @@ fun AnalyticsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Spending by Category",
+                            text = strings.spendingByCategory,
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Expenses",
+                            text = strings.expenses,
                             style = MaterialTheme.typography.labelMedium,
                             color = financeColors.expense
                         )
@@ -542,7 +666,7 @@ fun AnalyticsScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     PaynoOvalPillToggle(
-                        options = listOf("Daily", "Weekly", "Monthly"),
+                        options = listOf(strings.periodDaily, strings.periodWeekly, strings.periodMonthly),
                         selectedIndex = expenseChartPeriodIndex,
                         onSelect = { expenseChartPeriodIndex = it },
                         isDarkTheme = financeColors.isDark,
@@ -570,7 +694,7 @@ fun AnalyticsScreen(
                             slices = currentExpenseCategorySlices,
                             totalAmount = currentExpenseTotal,
                             currencyCode = uiState.currencyCode,
-                            centerLabel = "Expenses",
+                            centerLabel = strings.expenses,
                             selectedCategoryId = highlightedSliceId,
                             onSliceClick = { slice ->
                                 selectedCategoryId = null
@@ -589,7 +713,7 @@ fun AnalyticsScreen(
                         )
                     } else {
                         Text(
-                            text = "Tap a category to see details & transactions",
+                            text = strings.tapCategoryDetails,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -659,11 +783,108 @@ fun AnalyticsScreen(
 }
 
 @Composable
+private fun AccountScopeSelectorSection(
+    scopes: List<StatisticsAccountScope>,
+    selectedScope: StatisticsAccountScope,
+    selectedScopeLabel: String,
+    allAccountsLabel: String,
+    onScopeSelected: (StatisticsAccountScope) -> Unit
+) {
+    val financeColors = LocalFinanceColors.current
+    val strings = LocalStrings.current
+    val isDark = financeColors.isDark
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = strings.statsAccountScope,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = strings.statsScopeShowingText(selectedScopeLabel),
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.testTag("stats_account_scope_label")
+            )
+        }
+
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("stats_account_scope_row"),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(
+                items = scopes,
+                key = { scope ->
+                    when (scope) {
+                        StatisticsAccountScope.AllAccounts -> "all"
+                        is StatisticsAccountScope.Provider -> scope.sender.name
+                    }
+                }
+            ) { scope ->
+                val isSelected = scope == selectedScope
+                val label = scope.displayLabel(allAccountsLabel)
+                val chipTag = when (scope) {
+                    StatisticsAccountScope.AllAccounts -> "stats_scope_all"
+                    is StatisticsAccountScope.Provider -> "stats_scope_${scope.sender.name.lowercase(Locale.US)}"
+                }
+                val bgColor = when {
+                    isSelected && isDark -> Color(0xFFFFFFFF)
+                    isSelected -> MaterialTheme.colorScheme.primary
+                    isDark -> RichPathCardPrimary
+                    else -> MaterialTheme.colorScheme.surface
+                }
+                val fgColor = when {
+                    isSelected && isDark -> Color(0xFF141416)
+                    isSelected -> Color(0xFFFFFFFF)
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                val borderColor = when {
+                    isSelected -> bgColor
+                    else -> financeColors.cardBorder
+                }
+
+                Surface(
+                    onClick = { onScopeSelected(scope) },
+                    shape = RoundedCornerShape(50.dp),
+                    color = bgColor,
+                    border = BorderStroke(1.dp, borderColor),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag(chipTag)
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = fgColor,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun PeriodSegmentedSelector(
     selectedPeriod: StatisticsPeriod,
     onPeriodSelected: (StatisticsPeriod) -> Unit
 ) {
     val financeColors = LocalFinanceColors.current
+    val strings = LocalStrings.current
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = if (financeColors.isDark) RichPathCardPrimary else MaterialTheme.colorScheme.surfaceVariant,
@@ -703,7 +924,7 @@ private fun PeriodSegmentedSelector(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = period.label,
+                            text = strings.statsPeriodLabel(period),
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                             ),
@@ -731,6 +952,7 @@ private fun BarFiguresDetailArea(
     onClearSelection: () -> Unit
 ) {
     val financeColors = LocalFinanceColors.current
+    val strings = LocalStrings.current
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = if (financeColors.isDark) RichPathCardElevated else MaterialTheme.colorScheme.surfaceVariant,
@@ -764,7 +986,7 @@ private fun BarFiguresDetailArea(
                     color = if (isBarSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = if (isBarSelected) "Tap to clear" else "Tap a bar for figures",
+                    text = if (isBarSelected) strings.tapToClear else strings.tapBarForFigures,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -775,12 +997,12 @@ private fun BarFiguresDetailArea(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Income",
+                        text = strings.income,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = FinanceFormatters.formatMoney(income, currencyCode),
+                        text = FinanceFormatters.formatMoney(income, currencyCode, hideAmounts = LocalHideAmounts.current),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = financeColors.income,
                         maxLines = 1,
@@ -792,12 +1014,12 @@ private fun BarFiguresDetailArea(
                     horizontalAlignment = Alignment.End
                 ) {
                     Text(
-                        text = "Expenses",
+                        text = strings.expenses,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = FinanceFormatters.formatMoney(expense, currencyCode),
+                        text = FinanceFormatters.formatMoney(expense, currencyCode, hideAmounts = LocalHideAmounts.current),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = financeColors.expense,
                         maxLines = 1,
@@ -851,7 +1073,7 @@ private fun CategoryLegendRow(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "${FinanceFormatters.formatMoney(slice.amount, currencyCode)} (${String.format(Locale.US, "%.1f%%", slice.percentage)})",
+                    text = "${FinanceFormatters.formatMoney(slice.amount, currencyCode, hideAmounts = LocalHideAmounts.current)} (${String.format(Locale.US, "%.1f%%", slice.percentage)})",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface
                 )

@@ -49,6 +49,8 @@ import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.theme.RichPathCardPrimary
 import com.keneni.finance.ui.util.AccountTimelineSummary
 import com.keneni.finance.ui.util.FinanceFormatters
+import com.keneni.finance.ui.util.LocalHideAmounts
+import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.MovementFilterMode
 import com.keneni.finance.ui.util.TimelineMovementItem
 import java.time.Instant
@@ -69,6 +71,8 @@ fun MovementsTimelineOverlay(
 
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
+    val strings = LocalStrings.current
+    val hideAmounts = LocalHideAmounts.current
     val items = summary.filtered(mode)
     val count = summary.filteredCount(mode)
 
@@ -103,13 +107,18 @@ fun MovementsTimelineOverlay(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = strings.backCd,
                             tint = MaterialTheme.colorScheme.onBackground
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
+                        val localizedModeTitle = when (mode) {
+                            MovementFilterMode.MONEY_IN -> strings.moneyIn
+                            MovementFilterMode.MONEY_OUT -> strings.moneyOut
+                            MovementFilterMode.ALL_MOVEMENTS -> strings.allMovementsCountText(count)
+                        }
                         Text(
-                            text = mode.title,
+                            text = localizedModeTitle,
                             style = MaterialTheme.typography.headlineMedium,
                             color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
@@ -138,17 +147,17 @@ fun MovementsTimelineOverlay(
                         MovementFilterMode.MONEY_IN -> {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    text = "Total Money In",
+                                    text = strings.totalInLabel(),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = "+${FinanceFormatters.formatMoney(summary.totalIn, currencyCode)}",
+                                    text = FinanceFormatters.formatSignedMoney(summary.totalIn, currencyCode, isPositive = true, hideAmounts = hideAmounts),
                                     style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
                                     color = financeColors.income
                                 )
                                 Text(
-                                    text = "$count incoming ${if (count == 1) "transaction" else "transactions"} • newest first",
+                                    text = strings.entriesCountText(count),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -158,17 +167,17 @@ fun MovementsTimelineOverlay(
                         MovementFilterMode.MONEY_OUT -> {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    text = "Total Money Out",
+                                    text = strings.totalOutLabel(),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = "-${FinanceFormatters.formatMoney(summary.totalOut, currencyCode)}",
+                                    text = FinanceFormatters.formatSignedMoney(summary.totalOut, currencyCode, isPositive = false, hideAmounts = hideAmounts),
                                     style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
                                     color = financeColors.expense
                                 )
                                 Text(
-                                    text = "$count outgoing ${if (count == 1) "transaction" else "transactions"} • newest first",
+                                    text = strings.entriesCountText(count),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -184,12 +193,12 @@ fun MovementsTimelineOverlay(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "All Movements Timeline",
+                                        text = strings.allMovementsCountText(count),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = "$count ${if (count == 1) "movement" else "movements"}",
+                                        text = strings.entriesCountText(count),
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -200,12 +209,12 @@ fun MovementsTimelineOverlay(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "Money In (${summary.inCount})",
+                                            text = "${strings.moneyIn} (${summary.inCount})",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(
-                                            text = "+${FinanceFormatters.formatMoney(summary.totalIn, currencyCode)}",
+                                            text = FinanceFormatters.formatSignedMoney(summary.totalIn, currencyCode, isPositive = true, hideAmounts = hideAmounts),
                                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                             color = financeColors.income,
                                             maxLines = 1,
@@ -217,12 +226,12 @@ fun MovementsTimelineOverlay(
                                         horizontalAlignment = Alignment.End
                                     ) {
                                         Text(
-                                            text = "Money Out (${summary.outCount})",
+                                            text = "${strings.moneyOut} (${summary.outCount})",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(
-                                            text = "-${FinanceFormatters.formatMoney(summary.totalOut, currencyCode)}",
+                                            text = FinanceFormatters.formatSignedMoney(summary.totalOut, currencyCode, isPositive = false, hideAmounts = hideAmounts),
                                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                             color = financeColors.expense,
                                             maxLines = 1,
@@ -237,13 +246,12 @@ fun MovementsTimelineOverlay(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Net flow",
+                                        text = strings.netLabel,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                    val netSign = if (net >= 0) "+" else "-"
                                     Text(
-                                        text = "$netSign${FinanceFormatters.formatMoney(kotlin.math.abs(net), currencyCode)}",
+                                        text = FinanceFormatters.formatSignedMoney(kotlin.math.abs(net), currencyCode, isPositive = net >= 0, hideAmounts = hideAmounts),
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                         color = if (net >= 0) financeColors.income else financeColors.expense
                                     )
@@ -392,16 +400,22 @@ fun TimelineMovementRow(
 
         Spacer(modifier = Modifier.width(10.dp))
 
+        val hideAmounts = LocalHideAmounts.current
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                text = "$signStr${FinanceFormatters.formatMoney(movement.amount, currencyCode)}",
+                text = FinanceFormatters.formatSignedMoney(
+                    amount = movement.amount,
+                    currencyCode = currencyCode,
+                    isPositive = movement.isIncoming,
+                    hideAmounts = hideAmounts
+                ),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 color = amountColor,
                 maxLines = 1
             )
             movement.runningBalanceAfter?.let { bal ->
                 Text(
-                    text = "Bal ${FinanceFormatters.formatMoney(bal, currencyCode)}",
+                    text = "Bal ${FinanceFormatters.formatMoney(bal, currencyCode, hideAmounts = hideAmounts)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1

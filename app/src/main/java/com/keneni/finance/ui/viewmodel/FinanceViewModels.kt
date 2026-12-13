@@ -14,6 +14,7 @@ import com.keneni.finance.data.preferences.UserPreferences
 import com.keneni.finance.data.preferences.UserPreferencesRepository
 import com.keneni.finance.data.repository.FinanceRepository
 import com.keneni.finance.data.local.ReasonCategoryClassifier
+import com.keneni.finance.sms.DetectedAccountBalance
 import com.keneni.finance.sms.SmsBankSender
 import com.keneni.finance.ui.components.CategorySlice
 import com.keneni.finance.ui.components.MonthlyChartPoint
@@ -28,6 +29,7 @@ import com.keneni.finance.ui.util.ExpenseExtremesSummary
 import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.util.IncomeSourceSlice
 import com.keneni.finance.ui.util.SpendingReasonSlice
+import com.keneni.finance.ui.util.StatisticsAccountScope
 import com.keneni.finance.ui.util.StatisticsAnalyticsCalculator
 import com.keneni.finance.ui.util.TrendingExpenditureAggregator
 import com.keneni.finance.ui.util.TrendingExpenditureSummary
@@ -51,7 +53,13 @@ data class SettingsUiState(
     val currencyCode: String = UserPreferences.DEFAULT_CURRENCY,
     val isDarkTheme: Boolean = true,
     val hasCompletedOnboarding: Boolean = false,
-    val isPreferencesLoaded: Boolean = false
+    val isPreferencesLoaded: Boolean = false,
+    val userName: String = "",
+    val hasCompletedNamePrompt: Boolean = false,
+    val languageCode: String = "en",
+    val hasChosenLanguage: Boolean = false,
+    val hasCompletedHowToUseGuide: Boolean = false,
+    val hideAmounts: Boolean = false
 )
 
 class AppSettingsViewModel(
@@ -65,7 +73,13 @@ class AppSettingsViewModel(
                 currencyCode = prefs.currencyCode,
                 isDarkTheme = prefs.isDarkTheme,
                 hasCompletedOnboarding = prefs.hasCompletedOnboarding,
-                isPreferencesLoaded = true
+                isPreferencesLoaded = true,
+                userName = prefs.userName,
+                hasCompletedNamePrompt = prefs.hasCompletedNamePrompt,
+                languageCode = prefs.languageCode,
+                hasChosenLanguage = prefs.hasChosenLanguage,
+                hasCompletedHowToUseGuide = prefs.hasCompletedHowToUseGuide,
+                hideAmounts = prefs.hideAmounts
             )
         }.stateIn(
         scope = viewModelScope,
@@ -76,6 +90,49 @@ class AppSettingsViewModel(
     fun completeOnboarding() {
         viewModelScope.launch {
             preferencesRepository.setOnboardingCompleted(true)
+        }
+    }
+
+    fun setUserName(name: String) {
+        viewModelScope.launch {
+            preferencesRepository.setUserName(name)
+        }
+    }
+
+    fun skipNamePrompt() {
+        viewModelScope.launch {
+            preferencesRepository.skipNamePrompt()
+        }
+    }
+
+    fun clearUserName() {
+        viewModelScope.launch {
+            preferencesRepository.clearUserName()
+        }
+    }
+
+    fun setLanguageCode(code: String) {
+        viewModelScope.launch {
+            preferencesRepository.setLanguageCode(code)
+        }
+    }
+
+    fun setHowToUseGuideCompleted(completed: Boolean = true) {
+        viewModelScope.launch {
+            preferencesRepository.setHowToUseGuideCompleted(completed)
+        }
+    }
+
+    fun setHideAmounts(hide: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setHideAmounts(hide)
+        }
+    }
+
+    fun toggleHideAmounts() {
+        viewModelScope.launch {
+            val current = preferencesRepository.userPreferences.first().hideAmounts
+            preferencesRepository.setHideAmounts(!current)
         }
     }
 
@@ -156,6 +213,12 @@ data class DashboardUiState(
     val hasPromptedSmsPermissions: Boolean = false,
     val detectedBalances: List<com.keneni.finance.sms.DetectedAccountBalance> = emptyList(),
     val isPreferencesLoaded: Boolean = false,
+    val userName: String = "",
+    val hasCompletedNamePrompt: Boolean = false,
+    val languageCode: String = "en",
+    val hasChosenLanguage: Boolean = false,
+    val hasCompletedHowToUseGuide: Boolean = false,
+    val hideAmounts: Boolean = false,
     val trendingExpenditure: TrendingExpenditureSummary = TrendingExpenditureSummary(),
     val homeDailySummary: com.keneni.finance.ui.util.HomeDailySummary = com.keneni.finance.ui.util.HomeDailySummary(),
     val allApprovedTransactions: List<TransactionWithCategory> = emptyList()
@@ -193,13 +256,26 @@ class DashboardViewModel(
             hasPromptedSmsPermissions = prefs.hasPromptedSmsPermissions,
             detectedBalances = prefs.detectedBalances,
             smsMovements = smsMovements,
-            historyLatestBalances = history?.latestBalances.orEmpty()
+            historyLatestBalances = history?.latestBalances.orEmpty(),
+            userName = prefs.userName,
+            hasCompletedNamePrompt = prefs.hasCompletedNamePrompt,
+            languageCode = prefs.languageCode,
+            hasChosenLanguage = prefs.hasChosenLanguage,
+            hasCompletedHowToUseGuide = prefs.hasCompletedHowToUseGuide,
+            hideAmounts = prefs.hideAmounts
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = DashboardUiState(isPreferencesLoaded = false)
     )
+
+    fun toggleHideAmounts() {
+        viewModelScope.launch {
+            val current = preferencesRepository.userPreferences.first().hideAmounts
+            preferencesRepository.setHideAmounts(!current)
+        }
+    }
 
     fun dismissSmsPermissionPrompt() {
         viewModelScope.launch {
@@ -297,7 +373,13 @@ class DashboardViewModel(
             hasPromptedSmsPermissions: Boolean = false,
             detectedBalances: List<com.keneni.finance.sms.DetectedAccountBalance> = emptyList(),
             smsMovements: List<com.keneni.finance.sms.AccountMovement> = emptyList(),
-            historyLatestBalances: List<com.keneni.finance.sms.DetectedAccountBalance> = emptyList()
+            historyLatestBalances: List<com.keneni.finance.sms.DetectedAccountBalance> = emptyList(),
+            userName: String = "",
+            hasCompletedNamePrompt: Boolean = false,
+            languageCode: String = "en",
+            hasChosenLanguage: Boolean = false,
+            hasCompletedHowToUseGuide: Boolean = false,
+            hideAmounts: Boolean = false
         ): DashboardUiState {
             val allTxs = rawAllTxs.filter { it.transaction.isApproved }
 
@@ -381,6 +463,12 @@ class DashboardViewModel(
                 hasPromptedSmsPermissions = hasPromptedSmsPermissions,
                 detectedBalances = resolvedBalance.latestPerAccount,
                 isPreferencesLoaded = true,
+                userName = userName,
+                hasCompletedNamePrompt = hasCompletedNamePrompt,
+                languageCode = languageCode,
+                hasChosenLanguage = hasChosenLanguage,
+                hasCompletedHowToUseGuide = hasCompletedHowToUseGuide,
+                hideAmounts = hideAmounts,
                 trendingExpenditure = trendingExpenditure,
                 homeDailySummary = homeDailySummary,
                 allApprovedTransactions = allTxs
@@ -524,6 +612,8 @@ enum class StatisticsPeriod(val label: String) {
 
 data class AnalyticsUiState(
     val selectedPeriod: StatisticsPeriod = StatisticsPeriod.MONTH,
+    val selectedAccountScope: StatisticsAccountScope = StatisticsAccountScope.AllAccounts,
+    val availableAccountScopes: List<StatisticsAccountScope> = listOf(StatisticsAccountScope.AllAccounts),
     val referenceMonth: YearMonth = YearMonth.now(),
     val effectiveReferenceMonth: YearMonth = YearMonth.now(),
     val isShowingFallbackMonth: Boolean = false,
@@ -540,6 +630,7 @@ data class AnalyticsUiState(
     val weeklyReview: WeeklyReviewSummary = WeeklyReviewSummary(),
     val dailyReview: DailyReviewSummary = DailyReviewSummary(),
     val periodExpenseTransactions: List<TransactionWithCategory> = emptyList(),
+    val scopedApprovedTransactions: List<TransactionWithCategory> = emptyList(),
     val allApprovedTransactions: List<TransactionWithCategory> = emptyList(),
     val categories: List<CategoryEntity> = emptyList()
 )
@@ -549,15 +640,19 @@ class AnalyticsViewModel(
     private val preferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
     private val selectedPeriodFlow = MutableStateFlow(StatisticsPeriod.MONTH)
+    private val selectedAccountScopeFlow = MutableStateFlow<StatisticsAccountScope>(StatisticsAccountScope.AllAccounts)
     private val selectedReviewDateFlow = MutableStateFlow(LocalDate.now())
 
     val uiState: StateFlow<AnalyticsUiState> = combine(
-        selectedPeriodFlow,
-        selectedReviewDateFlow,
+        combine(selectedPeriodFlow, selectedAccountScopeFlow, selectedReviewDateFlow) { period, scope, reviewDate ->
+            Triple(period, scope, reviewDate)
+        },
         preferencesRepository.userPreferences,
         repository.allTransactions,
         repository.allCategories
-    ) { period, reviewDate, prefs, rawAllTxs, allCats ->
+    ) { (period, scope, reviewDate), prefs, rawAllTxs, allCats ->
+        val available = StatisticsAnalyticsCalculator.availableAccountScopes(rawAllTxs, prefs.detectedBalances)
+        val effectiveScope = if (scope in available) scope else StatisticsAccountScope.AllAccounts
         computeStatistics(
             period = period,
             referenceMonth = YearMonth.now(),
@@ -565,7 +660,9 @@ class AnalyticsViewModel(
             rawAllTransactions = rawAllTxs,
             categories = allCats,
             referenceDate = LocalDate.now(),
-            selectedDailyReviewDate = reviewDate
+            selectedDailyReviewDate = reviewDate,
+            accountScope = effectiveScope,
+            detectedBalances = prefs.detectedBalances
         )
     }.stateIn(
         scope = viewModelScope,
@@ -575,6 +672,10 @@ class AnalyticsViewModel(
 
     fun setPeriod(period: StatisticsPeriod) {
         selectedPeriodFlow.value = period
+    }
+
+    fun setAccountScope(scope: StatisticsAccountScope) {
+        selectedAccountScopeFlow.value = scope
     }
 
     fun previousReviewDay() {
@@ -623,9 +724,14 @@ class AnalyticsViewModel(
             rawAllTransactions: List<TransactionWithCategory>,
             categories: List<CategoryEntity> = emptyList(),
             referenceDate: LocalDate = LocalDate.now(),
-            selectedDailyReviewDate: LocalDate = referenceDate
+            selectedDailyReviewDate: LocalDate = referenceDate,
+            accountScope: StatisticsAccountScope = StatisticsAccountScope.AllAccounts,
+            detectedBalances: List<DetectedAccountBalance> = emptyList()
         ): AnalyticsUiState {
-            val approvedTxs = rawAllTransactions.filter { it.transaction.isApproved }
+            val allApproved = rawAllTransactions.filter { it.transaction.isApproved }
+            val availableScopes = StatisticsAnalyticsCalculator.availableAccountScopes(allApproved, detectedBalances)
+            val approvedTxs = StatisticsAnalyticsCalculator.filterTransactionsByAccountScope(allApproved, accountScope)
+
             var effectiveMonth = referenceMonth
             var months = monthsForPeriod(period, effectiveMonth)
             var monthSet = months.toSet()
@@ -721,6 +827,8 @@ class AnalyticsViewModel(
 
             return AnalyticsUiState(
                 selectedPeriod = period,
+                selectedAccountScope = accountScope,
+                availableAccountScopes = availableScopes,
                 referenceMonth = referenceMonth,
                 effectiveReferenceMonth = effectiveMonth,
                 isShowingFallbackMonth = isFallbackMonth,
@@ -737,6 +845,7 @@ class AnalyticsViewModel(
                 weeklyReview = weeklyReview,
                 dailyReview = dailyReview,
                 periodExpenseTransactions = periodExpenses,
+                scopedApprovedTransactions = approvedTxs,
                 allApprovedTransactions = approvedTxs,
                 categories = categories
             )

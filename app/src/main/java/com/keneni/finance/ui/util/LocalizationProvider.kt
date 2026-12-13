@@ -1,0 +1,1397 @@
+package com.keneni.finance.ui.util
+
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.keneni.finance.ui.viewmodel.StatisticsPeriod
+
+val LocalStrings = staticCompositionLocalOf { LocalizationProvider.get("en") }
+
+/**
+ * Centralized localization strings for English (en), Amharic (am),
+ * and Afaan Oromoo — Wellega / Wallagga dialect (om).
+ * Polite, respectful phrasing throughout; never modifies/translates user-entered data.
+ */
+object LocalizationProvider {
+
+    data class Strings(
+        // Navigation & Common
+        val navHome: String,
+        val navActivity: String,
+        val navStatistics: String,
+        val navSettings: String,
+        val addTransactionCd: String,
+        val backCd: String,
+        val cancelLabel: String,
+        val saveLabel: String,
+        val deleteLabel: String,
+        val editLabel: String,
+        val selectLabel: String,
+        val clearLabel: String,
+        val allLabel: String,
+        val continueLabel: String,
+        val skipLabel: String,
+        val nextLabel: String,
+        val finishLabel: String,
+
+        // Onboarding & Welcome Language / Name / Guide
+        val onboardingBadge: String,
+        val onboardingTitle: String,
+        val onboardingBody: String,
+        val welcomeLangTitle: String,
+        val welcomeLangSubtitle: String,
+        val settingsChooseLanguage: String,
+        val langEnglishNative: String,
+        val langAmharicNative: String,
+        val langOromoNative: String,
+        val welcomeNameTitle: String,
+        val welcomeNameSubtitle: String,
+        val namePlaceholder: String,
+        val clearNameCd: String,
+        val profileAvatarCd: String,
+        val guideTitle: String,
+        val guideSubtitle: String,
+        val guideStep1Title: String,
+        val guideStep1Body: String,
+        val guideStep2Title: String,
+        val guideStep2Body: String,
+        val guideStep3Title: String,
+        val guideStep3Body: String,
+        val guideStep4Title: String,
+        val guideStep4Body: String,
+        val guideStep5Title: String,
+        val guideStep5Body: String,
+
+        // Home / Dashboard
+        val welcomeBack: String,
+        val notificationsCd: String,
+        val toggleThemeCd: String,
+        val availableBalance: String,
+        val fromSms: String,
+        val manualLabel: String,
+        val readyLabel: String,
+        val latestBankBalances: String,
+        val income: String,
+        val incomes: String,
+        val expense: String,
+        val expenses: String,
+        val myAccounts: String,
+        val viewAll: String,
+        val seeAll: String,
+        val totalBalance: String,
+        val balanceNotFoundInSms: String,
+        val excludedFromTotal: String,
+        val reasonNotFound: String,
+        val allowSmsCardsPrompt: String,
+        val allowLabel: String,
+        val notNowLabel: String,
+        val noBankBalanceInSmsYet: String,
+        val smsDialogTitle: String,
+        val smsDialogIntro: String,
+        val smsDialogBullets: String,
+        val dailyTransactions: String,
+        val trendingTransactions: String,
+        val latestTransactions: String,
+        val noTransactionsYetHome: String,
+        val openFullViewCd: String,
+        val yesterdayNotice: String,
+        val emptyToday: String,
+        val emptyWeek: String,
+        val emptyMonth: String,
+        val emptyExpensesYesterday: String,
+        val emptyIncomesYesterday: String,
+        val emptyExpensesToday: String,
+        val emptyIncomesToday: String,
+        val emptyExpensesPeriodPrefix: String,
+        val emptyIncomesPeriodPrefix: String,
+        val pendingSmsTapReview: String,
+
+        // Period / Filter / Sort Labels
+        val periodDaily: String,
+        val periodWeekly: String,
+        val periodMonthly: String,
+        val periodMonth: String,
+        val periodThreeMonths: String,
+        val periodYear: String,
+        val todayLabel: String,
+        val yesterdayLabel: String,
+        val thisWeekLabel: String,
+        val thisMonthLabel: String,
+        val moneyIn: String,
+        val moneyOut: String,
+        val netLabel: String,
+        val rankedLabel: String,
+        val newestLabel: String,
+        val oldestLabel: String,
+        val highestAmountLabel: String,
+        val lowestAmountLabel: String,
+        val filterInLabel: String,
+        val filterOutLabel: String,
+
+        // Activity
+        val activityEmptySubtitle: String,
+        val pendingReview: String,
+        val approvedHistory: String,
+        val searchPlaceholder: String,
+        val searchCd: String,
+        val clearSearchCd: String,
+        val filterLabel: String,
+        val clearFilters: String,
+        val typeLabel: String,
+        val amountLabel: String,
+        val customGreaterThan: String,
+        val activityEmptyCard: String,
+        val noTransactionsMatch: String,
+        val tryAnotherFilter: String,
+        val approveLabel: String,
+        val rejectLabel: String,
+        val pendingBadge: String,
+        val reasonLabel: String,
+        val typeReasonPlaceholder: String,
+
+        // Statistics
+        val statsSubtitle: String,
+        val statsOlderDataHint: String,
+        val incomeVsExpenses: String,
+        val statsNoCashflow: String,
+        val tapToClear: String,
+        val tapBarForFigures: String,
+        val spendingByCategory: String,
+        val tapCategoryDetails: String,
+        val whereMoneyComingFrom: String,
+        val tapSourceDetails: String,
+        val topSpendingReasons: String,
+        val tapForDetails: String,
+        val spendingHighlights: String,
+        val noExpensesRecordedPeriod: String,
+        val biggestSingleExpense: String,
+        val biggestReasonTotal: String,
+        val smallestExpense: String,
+        val dailyReview: String,
+        val weeklyReview: String,
+        val spentLabel: String,
+        val receivedLabel: String,
+        val vsYesterday: String,
+        val vsPrevDay: String,
+        val vsLastWeek: String,
+        val noExpensesToday: String,
+        val noExpensesThisWeek: String,
+        val noExpensesThisMonth: String,
+        val noIncomeToday: String,
+        val noIncomeThisWeek: String,
+        val noIncomeThisMonth: String,
+
+        // Settings
+        val settingsProfileName: String,
+        val settingsProfileNameEditTitle: String,
+        val settingsProfileNameEditDesc: String,
+        val settingsProfileNotSet: String,
+        val editProfileNameCd: String,
+        val settingsDarkTheme: String,
+        val settingsDarkEnabled: String,
+        val settingsLightEnabled: String,
+        val settingsLanguage: String,
+        val settingsLanguageDesc: String,
+        val settingsHowToUse: String,
+        val settingsHowToUseDesc: String,
+        val settingsSmsDetection: String,
+        val settingsSmsActiveDesc: String,
+        val settingsSmsOffDesc: String,
+        val settingsSmsDeniedNotice: String,
+        val settingsSmsRevokedNotice: String,
+        val settingsExportBackup: String,
+        val settingsExportBackupDesc: String,
+        val settingsExportCsv: String,
+        val settingsBackupJson: String,
+        val settingsRestoreJson: String,
+        val settingsRestoreDialogTitle: String,
+        val settingsRestoreConfirm: String,
+        val settingsAboutSmsTitle: String,
+        val settingsAboutSmsBody: String,
+        val settingsPrivacyTitle: String,
+        val settingsPrivacyBody: String,
+        val settingsVersionPrefix: String,
+        val settingsHideAmounts: String,
+        val hideAmountsCd: String,
+        val showAmountsCd: String,
+        val settingsHideAmountsDescOn: String,
+        val settingsHideAmountsDescOff: String,
+        val settingsExportCsvSuccess: String,
+        val settingsJsonBackupSuccess: String,
+        val statsExpenseVsIncome: String,
+        val statsAccountScope: String,
+        val allAccounts: String,
+        val statsNoCashflowToday: String,
+        val statsNoCashflowThisWeek: String,
+
+        // Notifications
+        val notificationsTitle: String,
+        val markAllRead: String,
+        val noNotificationsYet: String,
+        val noNotificationsDesc: String,
+
+        // Modals & Detail
+        val addTransactionTitle: String,
+        val editTransactionTitle: String,
+        val categoryLabel: String,
+        val dateLabel: String,
+        val reasonNoteOptional: String,
+        val autoCategoryDefaultHint: String,
+        val deleteTransactionTitle: String,
+        val deleteTransactionConfirm: String,
+        val dateAndTimeLabel: String,
+        val reasonTapEditLabel: String,
+        val reasonNoteLabel: String,
+        val accountAndSourceLabel: String,
+        val accountLabel: String,
+        val balanceAfterLabel: String,
+        val referenceLabel: String,
+        val contextAndInsightsLabel: String,
+        val shareOfMonthIncome: String,
+        val shareOfMonthSpending: String,
+        val totalSpentLabel: String,
+        val countLabel: String,
+        val averageLabel: String,
+        val mostExpensiveLabel: String,
+        val leastExpensiveLabel: String
+    ) {
+        fun pendingSmsCountText(count: Int): String = when {
+            this === am -> "$count በመጠባበቅ ላይ ያሉ የSMS ግብይቶች"
+            this === om -> "Ergaa SMS $count eegamaa jiru"
+            else -> "$count pending SMS transactions"
+        }
+
+        fun approvedCountText(count: Int): String = when {
+            this === am -> "$count የጸደቁ"
+            this === om -> "$count mirkanaa'an"
+            else -> "$count approved"
+        }
+
+        fun pendingCountBadgeText(count: Int): String = when {
+            this === am -> "$count በመጠባበቅ ላይ"
+            this === om -> "$count eegamaa jira"
+            else -> "$count pending"
+        }
+
+        fun resultCountText(count: Int): String = when {
+            this === am -> "$count ውጤት"
+            this === om -> "Bu'aa $count"
+            else -> "$count ${if (count == 1) "result" else "results"}"
+        }
+
+        fun viewAllWithCount(count: Int, topLimit: Int): String =
+            if (count > topLimit) "$viewAll ($count)" else viewAll
+
+        fun periodTotalLabel(period: StatisticsPeriod): String = when {
+            this === am -> "የ${statsPeriodLabel(period)} ድምር"
+            this === om -> "Ida'ama ${statsPeriodLabel(period)}"
+            else -> "${statsPeriodLabel(period)} total"
+        }
+
+        fun showingFallbackMonthText(monthText: String): String = when {
+            this === am -> "$monthText በማሳየት ላይ (መረጃ ያለበት የቅርብ ወር)"
+            this === om -> "$monthText agarsiisaa jira (ji'a dhihoo odeeffannoo qabu)"
+            else -> "Showing $monthText (latest month with data)"
+        }
+
+        fun statsScopeShowingText(scopeLabel: String): String = when {
+            this === am -> "የተመረጠ: $scopeLabel"
+            this === om -> "Kan filatame: $scopeLabel"
+            else -> "Showing: $scopeLabel"
+        }
+
+        fun statsNoCashflowForScopeText(scopeLabel: String, periodLabel: String): String = when {
+            this === am -> "በ$periodLabel ውስጥ ለ$scopeLabel የጸደቀ ገቢ ወይም ወጪ የለም።"
+            this === om -> "$periodLabel keessatti $scopeLabel tiif galii ykn baasiin mirkanaa'e hin jiru."
+            else -> "No approved income or expenses for $scopeLabel ($periodLabel)."
+        }
+
+        fun periodLabel(period: StatisticsPeriod): String = statsPeriodLabel(period)
+
+        fun statsPeriodLabel(period: StatisticsPeriod): String = when (period) {
+            StatisticsPeriod.MONTH -> periodMonth
+            StatisticsPeriod.THREE_MONTHS -> periodThreeMonths
+            StatisticsPeriod.YEAR -> periodYear
+        }
+
+        fun navLabel(tabRoute: String): String = when (tabRoute) {
+            "home" -> navHome
+            "activity" -> navActivity
+            "statistics" -> navStatistics
+            else -> navHome
+        }
+
+        fun homeModeLabel(mode: HomeTransactionsMode): String = when (mode) {
+            HomeTransactionsMode.DAILY -> dailyTransactions
+            HomeTransactionsMode.TRENDING -> trendingTransactions
+        }
+
+        fun homePeriodLabel(period: HomeTransactionsPeriod): String = when (period) {
+            HomeTransactionsPeriod.DAILY -> periodDaily
+            HomeTransactionsPeriod.WEEKLY -> periodWeekly
+            HomeTransactionsPeriod.MONTHLY -> periodMonthly
+        }
+
+        fun dailyFilterLabel(filter: DailyFilterType): String = when (filter) {
+            DailyFilterType.ALL -> allLabel
+            DailyFilterType.EXPENSES -> expenses
+            DailyFilterType.INCOMES -> incomes
+        }
+
+        fun dailySortLabel(sort: DailySortMode): String = when (sort) {
+            DailySortMode.RANKED -> rankedLabel
+            DailySortMode.NEWEST -> newestLabel
+        }
+
+        fun activitySortLabel(sort: ActivitySortOption): String = when (sort) {
+            ActivitySortOption.NEWEST -> newestLabel
+            ActivitySortOption.OLDEST -> oldestLabel
+            ActivitySortOption.HIGHEST_AMOUNT -> highestAmountLabel
+            ActivitySortOption.LOWEST_AMOUNT -> lowestAmountLabel
+        }
+
+        fun activityDirectionLabel(dir: ActivityDirectionFilter): String = when (dir) {
+            ActivityDirectionFilter.ALL -> allLabel
+            ActivityDirectionFilter.IN -> filterInLabel
+            ActivityDirectionFilter.OUT -> filterOutLabel
+        }
+
+        fun localizePeriodTitle(rawTitle: String): String = when (rawTitle.lowercase()) {
+            "today" -> todayLabel
+            "yesterday" -> yesterdayLabel
+            "this week" -> thisWeekLabel
+            "this month" -> thisMonthLabel
+            else -> rawTitle
+        }
+
+        fun emptyReasonText(isIncome: Boolean, period: HomeTransactionsPeriod, isYesterdayFallback: Boolean, isPeriodCompletelyEmpty: Boolean, periodTitle: String): String {
+            return when {
+                isPeriodCompletelyEmpty && period == HomeTransactionsPeriod.DAILY -> emptyToday
+                isPeriodCompletelyEmpty && period == HomeTransactionsPeriod.WEEKLY -> emptyWeek
+                isPeriodCompletelyEmpty -> emptyMonth
+                !isIncome && period == HomeTransactionsPeriod.DAILY && isYesterdayFallback -> emptyExpensesYesterday
+                isIncome && period == HomeTransactionsPeriod.DAILY && isYesterdayFallback -> emptyIncomesYesterday
+                !isIncome && period == HomeTransactionsPeriod.DAILY -> emptyExpensesToday
+                isIncome && period == HomeTransactionsPeriod.DAILY -> emptyIncomesToday
+                !isIncome -> "$emptyExpensesPeriodPrefix ${localizePeriodTitle(periodTitle).lowercase()}"
+                else -> "$emptyIncomesPeriodPrefix ${localizePeriodTitle(periodTitle).lowercase()}"
+            }
+        }
+
+        fun nativeLanguageName(code: String): String = when (code.lowercase()) {
+            "am" -> langAmharicNative
+            "om" -> langOromoNative
+            else -> langEnglishNative
+        }
+
+        fun spendingShareText(percentText: String): String = when {
+            this === am -> "ከወጪ $percentText%"
+            this === om -> "Baasii keessaa $percentText%"
+            else -> "$percentText% of spending"
+        }
+
+        fun incomeShareText(percentText: String): String = when {
+            this === am -> "ከገቢ $percentText%"
+            this === om -> "Galii keessaa $percentText%"
+            else -> "$percentText% of income"
+        }
+
+        fun totalLabelWithMoney(moneyText: String): String = when {
+            this === am -> "ድምር $moneyText"
+            this === om -> "Ida'ama $moneyText"
+            else -> "Total $moneyText"
+        }
+
+        fun filterCountLabel(count: Int): String = if (count > 0) "$filterLabel ($count)" else filterLabel
+
+        fun refLabelText(ref: String): String = when {
+            this === am -> "ማጣቀሻ: $ref"
+            this === om -> "Wabii: $ref"
+            else -> "Ref: $ref"
+        }
+
+        fun reasonWithValueText(reason: String): String =
+            if (reason.isNotBlank()) "$reasonLabel: ${reason.trim()}" else reasonNotFound
+
+        fun categoryOnSaveText(catName: String): String = when {
+            this === am -> "ሲቀመጥ የሚሆነው ምድብ፦ $catName"
+            this === om -> "Yommuu olkaa'amu gosa: $catName"
+            else -> "Category on save: $catName"
+        }
+
+        fun deleteAmountConfirmText(formattedAmount: String): String = when {
+            this === am -> "ይህን $formattedAmount ግብይት ከመዝገብዎ ያጥፉት?"
+            this === om -> "Galmee $formattedAmount kana galmee keessan irraa haquu?"
+            else -> "Remove this $formattedAmount entry from your records?"
+        }
+
+        fun receivedFromText(personName: String): String = when {
+            this === am -> "ከ$personName የተቀበሉት"
+            this === om -> "$personName irraa argame"
+            else -> "Received from $personName"
+        }
+
+        fun transferredToText(personName: String): String = when {
+            this === am -> "ለ$personName የተላከ"
+            this === om -> "Gara $personName ergame"
+            else -> "Transferred to $personName"
+        }
+
+        fun shareOfCategoryMonthText(categoryName: String): String = when {
+            this === am -> "የ$categoryName ድርሻ (ወር)"
+            this === om -> "Qooda $categoryName (ji'a)"
+            else -> "Share of $categoryName (month)"
+        }
+
+        fun repeatedCountText(label: String): String = when {
+            this === am -> "\"$label\" የተደጋገመ"
+            this === om -> "\"$label\" irra deddeebiin"
+            else -> "\"$label\" repeated"
+        }
+
+        fun txCountText(count: Int): String = when {
+            this === am -> "$count ግብይት"
+            this === om -> "Galmee $count"
+            else -> "$count ${if (count == 1) "tx" else "txs"}"
+        }
+
+        fun topPrefixText(reason: String): String = when {
+            this === am -> "ዋና፦ $reason"
+            this === om -> "Olaanaa: $reason"
+            else -> "Top: $reason"
+        }
+
+        fun entriesCountText(count: Int): String = when {
+            this === am -> "$count ግብይቶች"
+            this === om -> "Galmee $count"
+            else -> "$count ${if (count == 1) "entry" else "entries"}"
+        }
+
+        fun rankedCategorySummaryText(catCount: Int, entryCount: Int): String = when {
+            this === am -> "$catCount ምድቦች • $entryCount ግብይቶች"
+            this === om -> "Gosa $catCount • galmee $entryCount"
+            else -> "$catCount ${if (catCount == 1) "category" else "categories"} • $entryCount ${if (entryCount == 1) "entry" else "entries"}"
+        }
+
+        fun transactionsCountHeaderText(count: Int): String = when {
+            this === am -> "ግብይቶች ($count)"
+            this === om -> "Galmeewwan ($count)"
+            else -> "Transactions ($count)"
+        }
+
+        fun spendingOverTimeLabel(): String = when {
+            this === am -> "በጊዜ ሂደት የወጣ ወጪ"
+            this === om -> "Baasii yeroo keessatti"
+            else -> "Spending over time"
+        }
+
+        fun noTransactionsRecordedPeriodText(): String = when {
+            this === am -> "በዚህ ጊዜ ውስጥ የተመዘገበ ግብይት የለም።"
+            this === om -> "Yeroo kana keessa galmeen galmaa'e hin jiru."
+            else -> "No transactions recorded in this period."
+        }
+
+        fun reasonsCountText(count: Int): String = when {
+            this === am -> "$count ምክንያቶች"
+            this === om -> "Sababa $count"
+            else -> "$count ${if (count == 1) "reason" else "reasons"}"
+        }
+
+        fun totalForPeriodLabel(isIncome: Boolean, periodTitle: String): String = when {
+            this === am -> if (isIncome) "ጠቅላላ ገቢ (${localizePeriodTitle(periodTitle)})" else "ጠቅላላ ወጪ (${localizePeriodTitle(periodTitle)})"
+            this === om -> if (isIncome) "Galii waliigalaa (${localizePeriodTitle(periodTitle)})" else "Baasii waliigalaa (${localizePeriodTitle(periodTitle)})"
+            else -> if (isIncome) "Total income (${periodTitle.lowercase()})" else "Total spent (${periodTitle.lowercase()})"
+        }
+
+        fun totalInLabel(): String = when {
+            this === am -> "ጠቅላላ ገቢ"
+            this === om -> "Galii Waliigalaa"
+            else -> "Total In"
+        }
+
+        fun totalOutLabel(): String = when {
+            this === am -> "ጠቅላላ ወጪ"
+            this === om -> "Baasii Waliigalaa"
+            else -> "Total Out"
+        }
+
+        fun allMovementsCountText(count: Int): String = when {
+            this === am -> "ሁሉም እንቅስቃሴዎች ($count)"
+            this === om -> "Sochii hunda ($count)"
+            else -> "All movements ($count)"
+        }
+
+        fun currentBalanceLabel(): String = when {
+            this === am -> "ያለው ቀሪ ሂሳብ"
+            this === om -> "Qarshii Jiru"
+            else -> "Current Balance"
+        }
+
+        fun balanceHistoryLabel(): String = when {
+            this === am -> "የቀሪ ሂሳብ ታሪክ"
+            this === om -> "Seenaa Qarshii"
+            else -> "Balance History"
+        }
+
+        fun recentMovementsLabel(): String = when {
+            this === am -> "የቅርብ ጊዜ እንቅስቃሴዎች"
+            this === om -> "Sochii dhihoo"
+            else -> "Recent Movements"
+        }
+
+        fun totalWealthBreakdownLabel(): String = when {
+            this === am -> "ጠቅላላ የሀብት ዝርዝር"
+            this === om -> "Ibsa Qabeenya Waliigalaa"
+            else -> "Total Wealth Breakdown"
+        }
+
+        fun netAvailableBalanceLabel(): String = when {
+            this === am -> "የተጣራ ያለ ቀሪ ሂሳብ"
+            this === om -> "Qarshii Qulqulluu Jiru"
+            else -> "Net Available Balance"
+        }
+
+        fun connectedBankAccountsText(count: Int): String = when {
+            this === am -> "የተገናኙ የባንክ አካውንቶች ($count)"
+            this === om -> "Herrega Baankii ($count)"
+            else -> "Connected Bank Accounts ($count)"
+        }
+
+        fun tapToInspectDetailsLabel(): String = when {
+            this === am -> "ዝርዝርና ታሪክ ለማየት ይንኩ"
+            this === om -> "Bal'ina fi seenaa ilaaluuf tuqaa"
+            else -> "Tap to inspect details & history"
+        }
+
+        fun settingsBackupRestoredText(count: Int): String = when {
+            this === am -> "ምትኬ ተመልሷል ($count ግብይቶች)።"
+            this === om -> "Kuufamni deebi'eera (galmee $count)."
+            else -> "Backup restored ($count transactions)."
+        }
+
+        fun settingsRestoreBodyText(txCount: Int, catCount: Int): String = when {
+            this === am -> "ይህ አሁን ያሉትን ግብይቶች፣ ምድቦች እና ቅንብሮች በዚህ ምትኬ ውስጥ ባሉ $txCount ግብይቶች እና $catCount ምድቦች ይተካል። ይህን መመለስ አይቻልም።"
+            this === om -> "Kun galmeewwan, gosootaa fi qindaa'ina amma jiran galmee $txCount fi gosa $catCount kuufama kanaatiin bakka buusa. Deebisuun hin danda'amu."
+            else -> "This replaces all current transactions, categories, and settings with $txCount transactions and $catCount categories from this backup. This cannot be undone."
+        }
+
+        fun weeklyReviewSummaryText(
+            thisWeekSpent: Double,
+            thisWeekReceived: Double,
+            currencyCode: String,
+            biggestReason: String?,
+            percentChange: Int?,
+            hideAmounts: Boolean
+        ): String {
+            if (thisWeekSpent <= 0.0 && thisWeekReceived <= 0.0) {
+                return when {
+                    this === am -> "በዚህ ሳምንት እስካሁን ምንም ወጪ አልተመዘገበም።"
+                    this === om -> "Torban kana ammaaf baasiin hin galmoofne."
+                    else -> "No spending recorded this week yet."
+                }
+            }
+            if (thisWeekSpent <= 0.0) {
+                val recStr = FinanceFormatters.formatMoney(thisWeekReceived, currencyCode, hideAmounts = hideAmounts)
+                return when {
+                    this === am -> "በዚህ ሳምንት እስካሁን ወጪ የለም። $recStr ገቢ ተቀብለዋል።"
+                    this === om -> "Torban kana ammaaf baasiin hin jiru. Galii $recStr argattaniittu."
+                    else -> "No spending this week yet. You received $recStr."
+                }
+            }
+            val spentStr = FinanceFormatters.formatMoney(thisWeekSpent, currencyCode, hideAmounts = hideAmounts)
+            val base = when {
+                this === am -> if (!biggestReason.isNullOrBlank()) "በዚህ ሳምንት $spentStr አውጥተዋል፤ አብዛኛው ለ$biggestReason ነው።" else "በዚህ ሳምንት $spentStr አውጥተዋል።"
+                this === om -> if (!biggestReason.isNullOrBlank()) "Torban kana $spentStr baastaniittu; irra caalaan $biggestReason irratti." else "Torban kana $spentStr baastaniittu."
+                else -> if (!biggestReason.isNullOrBlank()) "You spent $spentStr this week, mostly on $biggestReason." else "You spent $spentStr this week."
+            }
+            return when {
+                percentChange == null -> base
+                percentChange > 0 -> when {
+                    this === am -> "$base ይህ ካለፈው ሳምንት በ${percentChange}% ይበልጣል።"
+                    this === om -> "$base Kun torban darbe irraa %${percentChange} caala."
+                    else -> "$base That is ${percentChange}% more than last week."
+                }
+                percentChange < 0 -> when {
+                    this === am -> "$base ይህ ካለፈው ሳምንት በ${kotlin.math.abs(percentChange)}% ያንሳል።"
+                    this === om -> "$base Kun torban darbe irraa %${kotlin.math.abs(percentChange)} xiqqaata."
+                    else -> "$base That is ${kotlin.math.abs(percentChange)}% less than last week."
+                }
+                else -> when {
+                    this === am -> "$base ይህ ካለፈው ሳምንት ጋር እኩል ነው።"
+                    this === om -> "$base Kun kan torban darbee waliin wal qixa."
+                    else -> "$base That is the same as last week."
+                }
+            }
+        }
+
+        fun dailyReviewSummaryText(
+            selectedDate: java.time.LocalDate,
+            isToday: Boolean,
+            daySpent: Double,
+            dayReceived: Double,
+            currencyCode: String,
+            biggestReason: String?,
+            percentChange: Int?,
+            hideAmounts: Boolean
+        ): String {
+            val dateShort = selectedDate.format(java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.US))
+            if (daySpent <= 0.0 && dayReceived <= 0.0) {
+                return when {
+                    this === am -> if (isToday) "ዛሬ እስካሁን ምንም ግብይት አልተመዘገበም።" else "በ$dateShort ምንም ግብይት አልተመዘገበም።"
+                    this === om -> if (isToday) "Har'a ammaaf galmeen hin galmoofne." else "Guyyaa $dateShort galmeen hin galmoofne."
+                    else -> if (isToday) "No transactions recorded today yet." else "No transactions recorded on $dateShort."
+                }
+            }
+            if (daySpent <= 0.0) {
+                val recStr = FinanceFormatters.formatMoney(dayReceived, currencyCode, hideAmounts = hideAmounts)
+                return when {
+                    this === am -> if (isToday) "ዛሬ ምንም ወጪ የለም። $recStr ተቀብለዋል።" else "በ$dateShort ወጪ የለም። $recStr ተቀብለዋል።"
+                    this === om -> if (isToday) "Har'a baasiin hin jiru. $recStr argattaniittu." else "Guyyaa $dateShort baasiin hin jiru. $recStr argattaniittu."
+                    else -> if (isToday) "No spending today. You received $recStr." else "No spending on $dateShort. You received $recStr."
+                }
+            }
+            val spentStr = FinanceFormatters.formatMoney(daySpent, currencyCode, hideAmounts = hideAmounts)
+            val base = when {
+                this === am -> when {
+                    isToday && !biggestReason.isNullOrBlank() -> "ዛሬ $spentStr አውጥተዋል፤ አብዛኛው ለ$biggestReason ነው።"
+                    isToday -> "ዛሬ $spentStr አውጥተዋል።"
+                    !biggestReason.isNullOrBlank() -> "በ$dateShort $spentStr አውጥተዋል፤ አብዛኛው ለ$biggestReason ነው።"
+                    else -> "በ$dateShort $spentStr አውጥተዋል።"
+                }
+                this === om -> when {
+                    isToday && !biggestReason.isNullOrBlank() -> "Har'a $spentStr baastaniittu; irra caalaan $biggestReason irratti."
+                    isToday -> "Har'a $spentStr baastaniittu."
+                    !biggestReason.isNullOrBlank() -> "Guyyaa $dateShort $spentStr baastaniittu; irra caalaan $biggestReason irratti."
+                    else -> "Guyyaa $dateShort $spentStr baastaniittu."
+                }
+                else -> {
+                    val dayPhrase = if (isToday) "today" else "on $dateShort"
+                    if (!biggestReason.isNullOrBlank()) "You spent $spentStr $dayPhrase, mostly on $biggestReason."
+                    else "You spent $spentStr $dayPhrase."
+                }
+            }
+            return when {
+                percentChange == null -> base
+                percentChange > 0 -> when {
+                    this === am -> "$base ይህ ${if (isToday) "ከትላንት" else "ከቀዳሚው ቀን"} በ${percentChange}% ይበልጣል።"
+                    this === om -> "$base Kun ${if (isToday) "kaleessa" else "guyyaa duraa"} irraa %${percentChange} caala."
+                    else -> "$base That is ${percentChange}% more than ${if (isToday) "yesterday" else "the day before"}."
+                }
+                percentChange < 0 -> when {
+                    this === am -> "$base ይህ ${if (isToday) "ከትላንት" else "ከቀዳሚው ቀን"} በ${kotlin.math.abs(percentChange)}% ያንሳል።"
+                    this === om -> "$base Kun ${if (isToday) "kaleessa" else "guyyaa duraa"} irraa %${kotlin.math.abs(percentChange)} xiqqaata."
+                    else -> "$base That is ${kotlin.math.abs(percentChange)}% less than ${if (isToday) "yesterday" else "the day before"}."
+                }
+                else -> when {
+                    this === am -> "$base ይህ ${if (isToday) "ከትላንት" else "ከቀዳሚው ቀን"} ጋር እኩል ነው።"
+                    this === om -> "$base Kun ${if (isToday) "kan kaleessaa" else "guyyaa duraa"} waliin wal qixa."
+                    else -> "$base That is the same as ${if (isToday) "yesterday" else "the day before"}."
+                }
+            }
+        }
+    }
+
+    private val en = Strings(
+        navHome = "Home",
+        navActivity = "Activity",
+        navStatistics = "Statistics",
+        navSettings = "Settings",
+        addTransactionCd = "Add transaction",
+        backCd = "Back",
+        cancelLabel = "Cancel",
+        saveLabel = "Save",
+        deleteLabel = "Delete",
+        editLabel = "Edit",
+        selectLabel = "Select",
+        clearLabel = "Clear",
+        allLabel = "All",
+        continueLabel = "Continue",
+        skipLabel = "Skip for now",
+        nextLabel = "Next",
+        finishLabel = "Get Started",
+
+        onboardingBadge = "Offline First • ETB • Private",
+        onboardingTitle = "Take Control of Your Money",
+        onboardingBody = "Track cashflow in Ethiopian Birr with absolute privacy. Stored 100% on this device, no cloud sync, and no account required.",
+        welcomeLangTitle = "Choose your language",
+        welcomeLangSubtitle = "Select your preferred language for the app.",
+        settingsChooseLanguage = "Choose language",
+        langEnglishNative = "English",
+        langAmharicNative = "አማርኛ",
+        langOromoNative = "Afaan Oromoo",
+        welcomeNameTitle = "Welcome! What is your name?",
+        welcomeNameSubtitle = "Personalize your finance dashboard with your name. You can update or change this anytime in Settings.",
+        namePlaceholder = "Your name (e.g. Amerti)",
+        clearNameCd = "Clear name input",
+        profileAvatarCd = "Profile avatar",
+        guideTitle = "How to use your app",
+        guideSubtitle = "Simple guide to manage your money with confidence.",
+        guideStep1Title = "1. SMS Bank Alerts",
+        guideStep1Body = "Please allow SMS permission so the app can see your Telebirr and bank balances automatically.",
+        guideStep2Title = "2. Home Balance & Accounts",
+        guideStep2Body = "View your available balance and scroll through your matte account credit cards at a glance.",
+        guideStep3Title = "3. Daily & Trending Ranking",
+        guideStep3Body = "Tap Daily or Trending ranking to see where your money goes with gold, silver, and bronze badges.",
+        guideStep4Title = "4. Activity & Statistics",
+        guideStep4Body = "Use Activity to find transactions quickly and Statistics to view charts and spending highlights.",
+        guideStep5Title = "5. Private & Offline",
+        guideStep5Body = "Tap the centre + to add transactions manually. Your data stays 100% on your phone and is completely private.",
+
+        welcomeBack = "Welcome back",
+        notificationsCd = "Notifications",
+        toggleThemeCd = "Toggle theme",
+        availableBalance = "Available Balance",
+        fromSms = "From SMS",
+        manualLabel = "Manual",
+        readyLabel = "Ready",
+        latestBankBalances = "Latest bank balances",
+        income = "Income",
+        incomes = "Incomes",
+        expense = "Expense",
+        expenses = "Expenses",
+        myAccounts = "My accounts",
+        viewAll = "View all",
+        seeAll = "See all",
+        totalBalance = "Total Balance",
+        balanceNotFoundInSms = "Balance not found in SMS",
+        excludedFromTotal = "Excluded from total",
+        reasonNotFound = "Reason: Not found",
+        allowSmsCardsPrompt = "Allow message reading to see CBE, Awash, BOA & Telebirr cards",
+        allowLabel = "Allow",
+        notNowLabel = "Not now",
+        noBankBalanceInSmsYet = "No bank balance found in messages yet",
+        smsDialogTitle = "Read Bank Messages?",
+        smsDialogIntro = "Personal Finance Analyzer can detect your bank and Telebirr balances automatically from your phone's SMS messages.",
+        smsDialogBullets = "• Reads CBE, Awash, Bank of Abyssinia, and Telebirr alerts locally\n• 100% offline — zero data uploaded, ever\n• Optional — manual transaction entry always works",
+        dailyTransactions = "Daily transactions",
+        trendingTransactions = "Trending transactions",
+        latestTransactions = "Latest Transactions",
+        noTransactionsYetHome = "No transactions yet. Tap + to add your first entry.",
+        openFullViewCd = "Open full view",
+        yesterdayNotice = "No transactions today yet • Showing Yesterday",
+        emptyToday = "No transactions today yet",
+        emptyWeek = "No transactions this week yet",
+        emptyMonth = "No transactions this month yet",
+        emptyExpensesYesterday = "No expenses yesterday",
+        emptyIncomesYesterday = "No incomes yesterday",
+        emptyExpensesToday = "No expenses today yet",
+        emptyIncomesToday = "No incomes today yet",
+        emptyExpensesPeriodPrefix = "No expenses in",
+        emptyIncomesPeriodPrefix = "No incomes in",
+        pendingSmsTapReview = "Tap to review and categorize",
+
+        periodDaily = "Daily",
+        periodWeekly = "Weekly",
+        periodMonthly = "Monthly",
+        periodMonth = "Month",
+        periodThreeMonths = "3 months",
+        periodYear = "Year",
+        todayLabel = "Today",
+        yesterdayLabel = "Yesterday",
+        thisWeekLabel = "This week",
+        thisMonthLabel = "This month",
+        moneyIn = "Money in",
+        moneyOut = "Money out",
+        netLabel = "Net",
+        rankedLabel = "Ranked",
+        newestLabel = "Newest",
+        oldestLabel = "Oldest",
+        highestAmountLabel = "Highest amount",
+        lowestAmountLabel = "Lowest amount",
+        filterInLabel = "In",
+        filterOutLabel = "Out",
+
+        activityEmptySubtitle = "Chronological history of approved transactions",
+        pendingReview = "Pending Review",
+        approvedHistory = "Approved History",
+        searchPlaceholder = "Search reason, category, or bank...",
+        searchCd = "Search",
+        clearSearchCd = "Clear search",
+        filterLabel = "Filter",
+        clearFilters = "Clear filters",
+        typeLabel = "Type",
+        amountLabel = "Amount",
+        customGreaterThan = "Custom greater than",
+        activityEmptyCard = "No approved activity yet. Add transactions from Home.",
+        noTransactionsMatch = "No transactions match",
+        tryAnotherFilter = "Try another category, search word, or amount filter.",
+        approveLabel = "Approve",
+        rejectLabel = "Reject",
+        pendingBadge = "Pending",
+        reasonLabel = "Reason",
+        typeReasonPlaceholder = "Type the reason (optional)",
+
+        statsSubtitle = "Approved income and expenses",
+        statsOlderDataHint = "No entries in this period. Try a wider period like Year to see earlier messages.",
+        incomeVsExpenses = "Income vs Expenses",
+        statsNoCashflow = "No approved income or expenses in this period.",
+        tapToClear = "Tap to clear",
+        tapBarForFigures = "Tap a bar for figures",
+        spendingByCategory = "Spending by Category",
+        tapCategoryDetails = "Tap a category to see details & transactions",
+        whereMoneyComingFrom = "Where money is coming from",
+        tapSourceDetails = "Tap a source to inspect incoming transactions",
+        topSpendingReasons = "Top spending reasons",
+        tapForDetails = "Tap for details",
+        spendingHighlights = "Spending highlights",
+        noExpensesRecordedPeriod = "No expenses recorded in this period yet.",
+        biggestSingleExpense = "Biggest single expense",
+        biggestReasonTotal = "Biggest reason total",
+        smallestExpense = "Smallest expense",
+        dailyReview = "Daily review",
+        weeklyReview = "Weekly review",
+        spentLabel = "Spent",
+        receivedLabel = "Received",
+        vsYesterday = "vs yesterday",
+        vsPrevDay = "vs prev day",
+        vsLastWeek = "vs last week",
+        noExpensesToday = "No expenses today.",
+        noExpensesThisWeek = "No expenses this week.",
+        noExpensesThisMonth = "No approved expenses in this month.",
+        noIncomeToday = "No income today.",
+        noIncomeThisWeek = "No income this week.",
+        noIncomeThisMonth = "No approved income in this month.",
+
+        settingsProfileName = "Profile name",
+        settingsProfileNameEditTitle = "Profile Name",
+        settingsProfileNameEditDesc = "Enter your name to personalize your finance dashboard and greetings.",
+        settingsProfileNotSet = "Not set",
+        editProfileNameCd = "Edit profile name",
+        settingsDarkTheme = "Dark theme",
+        settingsDarkEnabled = "Dark mode enabled",
+        settingsLightEnabled = "Light mode enabled (Payno clean light)",
+        settingsLanguage = "Language",
+        settingsLanguageDesc = "English • አማርኛ • Afaan Oromoo",
+        settingsHowToUse = "How to use",
+        settingsHowToUseDesc = "View the quick guide anytime",
+        settingsSmsDetection = "SMS detection",
+        settingsSmsActiveDesc = "Active on this device (Telebirr, CBE, Awash, BOA incoming alerts saved as pending).",
+        settingsSmsOffDesc = "Off by default. Turning off stops detection immediately and keeps saved data.",
+        settingsSmsDeniedNotice = "SMS permission denied or unavailable. Manual entry always works.",
+        settingsSmsRevokedNotice = "SMS permission revoked or unavailable. Manual entry always works.",
+        settingsExportBackup = "Export & backup",
+        settingsExportBackupDesc = "Offline file export and local restore via your device file picker.",
+        settingsExportCsv = "Export CSV",
+        settingsBackupJson = "Backup (JSON)",
+        settingsRestoreJson = "Restore (JSON)",
+        settingsRestoreDialogTitle = "Restore from backup?",
+        settingsRestoreConfirm = "Replace & Restore",
+        settingsAboutSmsTitle = "About SMS permission",
+        settingsAboutSmsBody = "SMS permissions are optional and used only locally on your phone to show detected balances and transaction reasons from allowlisted senders (Telebirr, CBE, Awash, BOA) and to queue incoming credit alerts for your approval. This direct APK build does not claim Google Play SMS approval. Manual transaction entry always works without SMS permission.",
+        settingsPrivacyTitle = "Privacy & offline storage",
+        settingsPrivacyBody = "All transactions, categories, balances, reasons, and pending alerts stay strictly on your device in local storage. This app has no internet permission and works 100% offline with no cloud upload, no AI/cloud scanning, no analytics, and no bank login.",
+        settingsVersionPrefix = "Version",
+        settingsHideAmounts = "Hide amounts",
+        hideAmountsCd = "Hide amounts",
+        showAmountsCd = "Show amounts",
+        settingsHideAmountsDescOn = "Amounts are masked as •••• ETB across the app.",
+        settingsHideAmountsDescOff = "Mask all amounts across Home, Activity, Statistics, and Details.",
+        settingsExportCsvSuccess = "Transactions exported to CSV.",
+        settingsJsonBackupSuccess = "Local backup saved as JSON.",
+        statsExpenseVsIncome = "Money In vs Money Out",
+        statsAccountScope = "Account scope",
+        allAccounts = "All accounts",
+        statsNoCashflowToday = "No approved income or expenses recorded today.",
+        statsNoCashflowThisWeek = "No approved income or expenses recorded this week.",
+
+        notificationsTitle = "Notifications",
+        markAllRead = "Mark all read",
+        noNotificationsYet = "No notifications yet",
+        noNotificationsDesc = "Bank SMS alerts and monthly insights will appear here.",
+
+        addTransactionTitle = "Add Transaction",
+        editTransactionTitle = "Edit Transaction",
+        categoryLabel = "Category",
+        dateLabel = "Date",
+        reasonNoteOptional = "Reason / Note (optional)",
+        autoCategoryDefaultHint = "Typing a reason assigns or creates its category automatically",
+        deleteTransactionTitle = "Delete Transaction?",
+        deleteTransactionConfirm = "Remove this transaction from your device? This cannot be undone.",
+        dateAndTimeLabel = "Date & time",
+        reasonTapEditLabel = "Reason (tap Edit)",
+        reasonNoteLabel = "Reason / Note",
+        accountAndSourceLabel = "Account & Source",
+        accountLabel = "Account",
+        balanceAfterLabel = "Balance after",
+        referenceLabel = "Reference",
+        contextAndInsightsLabel = "Context & insights",
+        shareOfMonthIncome = "Share of month income",
+        shareOfMonthSpending = "Share of month spending",
+        totalSpentLabel = "Total spent",
+        countLabel = "Count",
+        averageLabel = "Average",
+        mostExpensiveLabel = "Most expensive",
+        leastExpensiveLabel = "Least expensive"
+    )
+
+    private val am = Strings(
+        navHome = "መነሻ",
+        navActivity = "እንቅስቃሴ",
+        navStatistics = "ስታቲስቲክስ",
+        navSettings = "ቅንብሮች",
+        addTransactionCd = "ግብይት ይጨምሩ",
+        backCd = "ተመለስ",
+        cancelLabel = "ይቅር",
+        saveLabel = "አስቀምጥ",
+        deleteLabel = "አጥፋ",
+        editLabel = "አርትዕ",
+        selectLabel = "ይምረጡ",
+        clearLabel = "አጽዳ",
+        allLabel = "ሁሉም",
+        continueLabel = "ይቀጥሉ",
+        skipLabel = "ለጊዜው ይለፉ",
+        nextLabel = "ቀጣይ",
+        finishLabel = "ይጀምሩ",
+
+        onboardingBadge = "ከመስመር ውጭ • ብር • የግል",
+        onboardingTitle = "ገንዘብዎን በብልሃት ይቆጣጠሩ",
+        onboardingBody = "የኢትዮጵያ ብር ገቢና ወጪዎን በሙሉ ምስጢራዊነት ይከታተሉ። መረጃዎ በስልክዎ ላይ ብቻ ይቀመጣል፤ ያለ በይነመረብና ያለ መለያ ይሰራል።",
+        welcomeLangTitle = "ቋንቋ ይምረጡ",
+        welcomeLangSubtitle = "እባክዎ ለመተግበሪያው የሚጠቀሙበትን ቋንቋ ይምረጡ።",
+        settingsChooseLanguage = "ቋንቋ ይምረጡ",
+        langEnglishNative = "English",
+        langAmharicNative = "አማርኛ",
+        langOromoNative = "Afaan Oromoo",
+        welcomeNameTitle = "እንኳን ደህና መጡ! ስምዎ ማን ይባላል?",
+        welcomeNameSubtitle = "መተግበሪያውን በስምዎ ያዘጋጁ። በማንኛውም ጊዜ በቅንብሮች ውስጥ መቀየር ይችላሉ።",
+        namePlaceholder = "ስምዎ (ለምሳሌ፦ አምርቲ)",
+        clearNameCd = "ስም አጽዳ",
+        profileAvatarCd = "የመገለጫ ምስል",
+        guideTitle = "መተግበሪያውን እንዴት እንደሚጠቀሙ",
+        guideSubtitle = "ገንዘብዎን በሰላም ለመምራት ቀላል እና አክብሮታዊ መመሪያ።",
+        guideStep1Title = "1. የባንክ አጭር መልዕክት (SMS)",
+        guideStep1Body = "መተግበሪያው የቴሌብር እና የባንክ ቀሪ ሂሳብዎን በራስ-ሰር እንዲያሳይ እባክዎ የSMS ፈቃድ ይስጡ።",
+        guideStep2Title = "2. ቀሪ ሂሳብ እና አካውንቶች",
+        guideStep2Body = "ጠቅላላ ቀሪ ሂሳብዎን እና የባንክ ካርዶችዎን በመነሻ ገጽ ላይ በአንድ እይታ ይመልከቱ።",
+        guideStep3Title = "3. የቀን እና ዋና ደረጃዎች",
+        guideStep3Body = "ገንዘብዎ ወዴት እንደሚሄድ ለማየት የቀን ወይም ዋና ግብይቶችን በወርቅ፣ ብር እና ነሐስ ሜዳሊያዎች ይመልከቱ።",
+        guideStep4Title = "4. እንቅስቃሴ እና ስታቲስቲክስ",
+        guideStep4Body = "ግብይቶችን በፍጥነት ለመፈለግ እንቅስቃሴን፣ ለቻርቶች እና ዝርዝር መግለጫዎች ደግሞ ስታቲስቲክስን ይጠቀሙ።",
+        guideStep5Title = "5. የግል እና 100% ከመስመር ውጭ",
+        guideStep5Body = "በእጅ ለመመዝገብ የመሀከለኛውን + ቁልፍ ይጫኑ። መረጃዎ በስልክዎ ላይ ብቻ ይቀመጣል፣ ፍጹምም የተጠበቀ ነው።",
+
+        welcomeBack = "እንኳን ደህና መጡ",
+        notificationsCd = "ማሳወቂያዎች",
+        toggleThemeCd = "ገጽታ ቀይር",
+        availableBalance = "ያለ ቀሪ ሂሳብ",
+        fromSms = "ከSMS",
+        manualLabel = "በእጅ",
+        readyLabel = "ዝግጁ",
+        latestBankBalances = "የቅርብ ጊዜ የባንክ ሂሳቦች",
+        income = "ገቢ",
+        incomes = "ገቢዎች",
+        expense = "ወጪ",
+        expenses = "ወጪዎች",
+        myAccounts = "አካውንቶቼ",
+        viewAll = "ሁሉንም ይመልከቱ",
+        seeAll = "ሁሉንም ይመልከቱ",
+        totalBalance = "ጠቅላላ ቀሪ ሂሳብ",
+        balanceNotFoundInSms = "በSMS ቀሪ ሂሳብ አልተገኘም",
+        excludedFromTotal = "ከድምሩ አልተካተተም",
+        reasonNotFound = "ምክንያት፦ አልተገኘም",
+        allowSmsCardsPrompt = "የCBE፣ አዋሽ፣ BOA እና ቴሌብር ካርዶችን ለማየት የመልዕክት ፈቃድ ይስጡ",
+        allowLabel = "ፍቀድ",
+        notNowLabel = "አሁን አይደለም",
+        noBankBalanceInSmsYet = "እስካሁን በመልዕክቶች ውስጥ የባንክ ሂሳብ አልተገኘም",
+        smsDialogTitle = "የባንክ መልዕክቶች ይነበቡ?",
+        smsDialogIntro = "መተግበሪያው የባንክ እና የቴሌብር ቀሪ ሂሳብዎን ከስልክዎ SMS በራስ-ሰር ማንበብ ይችላል።",
+        smsDialogBullets = "• የCBE፣ አዋሽ፣ አቢሲኒያ እና ቴሌብር መልዕክቶችን በስልክዎ ላይ ብቻ ያነባል\n• 100% ከመስመር ውጭ — ምንም መረጃ አይላክም\n• አማራጭ ነው — በእጅ መመዝገብ ሁልጊዜ ይሰራል",
+        dailyTransactions = "የዕለት ግብይቶች",
+        trendingTransactions = "ታዋቂ ግብይቶች",
+        latestTransactions = "የቅርብ ጊዜ ግብይቶች",
+        noTransactionsYetHome = "እስካሁን ግብይቶች የሉም። ለመጀመር + ይጫኑ።",
+        openFullViewCd = "ሙሉ እይታ ክፈት",
+        yesterdayNotice = "ዛሬ ምንም ግብይት የለም • የትላንትናው እየታየ ነው",
+        emptyToday = "ዛሬ ምንም ግብይቶች የሉም",
+        emptyWeek = "በዚህ ሳምንት ምንም ግብይቶች የሉም",
+        emptyMonth = "በዚህ ወር ምንም ግብይቶች የሉም",
+        emptyExpensesYesterday = "ትላንት ምንም ወጪ የለም",
+        emptyIncomesYesterday = "ትላንት ምንም ገቢ የለም",
+        emptyExpensesToday = "ዛሬ ምንም ወጪ የለም",
+        emptyIncomesToday = "ዛሬ ምንም ገቢ የለም",
+        emptyExpensesPeriodPrefix = "ምንም ወጪ የለም በ",
+        emptyIncomesPeriodPrefix = "ምንም ገቢ የለም በ",
+        pendingSmsTapReview = "ለማረጋገጥ እና ለመመደብ ይንኩ",
+
+        periodDaily = "ዕለታዊ",
+        periodWeekly = "ሳምንታዊ",
+        periodMonthly = "ወርሃዊ",
+        periodMonth = "ወር",
+        periodThreeMonths = "3 ወራት",
+        periodYear = "ዓመት",
+        todayLabel = "ዛሬ",
+        yesterdayLabel = "ትላንት",
+        thisWeekLabel = "ይህ ሳምንት",
+        thisMonthLabel = "ይህ ወር",
+        moneyIn = "ገቢ",
+        moneyOut = "ወጪ",
+        netLabel = "የተጣራ",
+        rankedLabel = "በደረጃ",
+        newestLabel = "አዲስ መጀመሪያ",
+        oldestLabel = "ቆየት ያለ",
+        highestAmountLabel = "ከፍተኛ መጠን",
+        lowestAmountLabel = "ዝቅተኛ መጠን",
+        filterInLabel = "ገቢ",
+        filterOutLabel = "ወጪ",
+
+        activityEmptySubtitle = "የጸደቁ ግብይቶች ታሪክ",
+        pendingReview = "ማረጋገጫ የሚጠብቁ",
+        approvedHistory = "የጸደቁ ታሪኮች",
+        searchPlaceholder = "ምክንያት፣ ምድብ ወይም ባንክ ይፈልጉ...",
+        searchCd = "ፈልግ",
+        clearSearchCd = "ፍለጋ አጽዳ",
+        filterLabel = "አጣራ",
+        clearFilters = "ማጣሪያዎችን አጽዳ",
+        typeLabel = "አይነት",
+        amountLabel = "መጠን",
+        customGreaterThan = "የሚበልጥ መጠን",
+        activityEmptyCard = "እስካሁን የጸደቀ እንቅስቃሴ የለም። ከመነሻ ግብይቶችን ይጨምሩ።",
+        noTransactionsMatch = "ተዛማጅ ግብይቶች አልተገኙም",
+        tryAnotherFilter = "ሌላ ምድብ፣ ቃል ወይም የመጠን ማጣሪያ ይሞክሩ።",
+        approveLabel = "አጽድቅ",
+        rejectLabel = "ውድቅ",
+        pendingBadge = "በመጠባበቅ ላይ",
+        reasonLabel = "ምክንያት",
+        typeReasonPlaceholder = "ምክንያቱን ይጻፉ (አማራጭ)",
+
+        statsSubtitle = "የጸደቁ ገቢ እና ወጪዎች",
+        statsOlderDataHint = "በዚህ ጊዜ ውስጥ መረጃ የለም። የቆዩ መልዕክቶችን ለማየት 'ዓመት' ይምረጡ።",
+        incomeVsExpenses = "ገቢ ከ ወጪ",
+        statsNoCashflow = "በዚህ ጊዜ ውስጥ የጸደቀ ገቢ ወይም ወጪ የለም።",
+        tapToClear = "ለማጽዳት ይንኩ",
+        tapBarForFigures = "ዝርዝር ለማየት አንዱን ይንኩ",
+        spendingByCategory = "ወጪ በምድብ",
+        tapCategoryDetails = "ዝርዝር ለማየት አንድ ምድብ ይንኩ",
+        whereMoneyComingFrom = "የገቢ ምንጮች",
+        tapSourceDetails = "ዝርዝር ለማየት ምንጭ ይንኩ",
+        topSpendingReasons = "ዋና የወጪ ምክንያቶች",
+        tapForDetails = "ለዝርዝር ይንኩ",
+        spendingHighlights = "የወጪ ማጠቃለያ",
+        noExpensesRecordedPeriod = "በዚህ ጊዜ ውስጥ የተመዘገበ ወጪ የለም።",
+        biggestSingleExpense = "ትልቁ ነጠላ ወጪ",
+        biggestReasonTotal = "ትልቁ የምክንያት ድምር",
+        smallestExpense = "ትንሹ ወጪ",
+        dailyReview = "የዕለት ግምገማ",
+        weeklyReview = "የሳምንት ግምገማ",
+        spentLabel = "ወጪ",
+        receivedLabel = "ገቢ",
+        vsYesterday = "ከትላንት ጋር",
+        vsPrevDay = "ከቀዳሚው ቀን",
+        vsLastWeek = "ካለፈው ሳምንት",
+        noExpensesToday = "ዛሬ ምንም ወጪ የለም።",
+        noExpensesThisWeek = "በዚህ ሳምንት ምንም ወጪ የለም።",
+        noExpensesThisMonth = "በዚህ ወር የጸደቀ ወጪ የለም።",
+        noIncomeToday = "ዛሬ ምንም ገቢ የለም።",
+        noIncomeThisWeek = "በዚህ ሳምንት ምንም ገቢ የለም።",
+        noIncomeThisMonth = "በዚህ ወር የጸደቀ ገቢ የለም።",
+
+        settingsProfileName = "የግል ስም",
+        settingsProfileNameEditTitle = "የግል ስም",
+        settingsProfileNameEditDesc = "ሰላምታውን እና ገጽዎን ለማዘጋጀት እባክዎ ስምዎን ያስገቡ።",
+        settingsProfileNotSet = "አልተሞላም",
+        editProfileNameCd = "ስም ያስተካክሉ",
+        settingsDarkTheme = "ጨለማ ገጽታ",
+        settingsDarkEnabled = "ጨለማ ገጽታ ነቅቷል",
+        settingsLightEnabled = "ብሩህ ገጽታ ነቅቷል",
+        settingsLanguage = "ቋንቋ",
+        settingsLanguageDesc = "English • አማርኛ • Afaan Oromoo",
+        settingsHowToUse = "እንዴት መጠቀም ይቻላል",
+        settingsHowToUseDesc = "የአጠቃቀም መመሪያውን በማንኛውም ጊዜ ይመልከቱ",
+        settingsSmsDetection = "የSMS መለያ",
+        settingsSmsActiveDesc = "በዚህ ስልክ ላይ ነቅቷል (የቴሌብር፣ CBE፣ አዋሽ፣ BOA መልዕክቶች በመጠባበቅ ላይ ይቀመጣሉ)።",
+        settingsSmsOffDesc = "በነባሪ ጠፍቷል። ማጥፋት መለየቱን ወዲያውኑ ያቆማል፣ የተቀመጠ መረጃም አይጠፋም።",
+        settingsSmsDeniedNotice = "የSMS ፈቃድ ተከልክሏል። በእጅ መመዝገብ ሁልጊዜ ይሰራል።",
+        settingsSmsRevokedNotice = "የSMS ፈቃድ ተነስቷል። በእጅ መመዝገብ ሁልጊዜ ይሰራል።",
+        settingsExportBackup = "ላክ እና ምትኬ",
+        settingsExportBackupDesc = "ያለ በይነመረብ ፋይል መላክ እና ወደ ነበረበት መመለስ።",
+        settingsExportCsv = "CSV ላክ",
+        settingsBackupJson = "ምትኬ (JSON)",
+        settingsRestoreJson = "መልስ (JSON)",
+        settingsRestoreDialogTitle = "ከምትኬ ይመለስ?",
+        settingsRestoreConfirm = "ቀይር እና መልስ",
+        settingsAboutSmsTitle = "ስለ SMS ፈቃድ",
+        settingsAboutSmsBody = "የSMS ፈቃድ አማራጭ ነው፤ ከቴሌብር፣ CBE፣ አዋሽ እና BOA የሚመጡ መልዕክቶችን በስልክዎ ላይ ብቻ ለማሳየት ይጠቅማል። በእጅ መመዝገብ ያለ SMS ፈቃድ ሁልጊዜ ይሰራል።",
+        settingsPrivacyTitle = "ግላዊነት እና ከመስመር ውጭ ማከማቻ",
+        settingsPrivacyBody = "ሁሉም ግብይቶች፣ ምድቦች፣ ቀሪ ሂሳቦች እና ምክንያቶች በስልክዎ ላይ ብቻ ይቀመጣሉ። መተግበሪያው የበይነመረብ ፈቃድ የለውም እና 100% ከመስመር ውጭ ይሰራል።",
+        settingsVersionPrefix = "ስሪት",
+        settingsHideAmounts = "መጠኖችን ደብቅ",
+        hideAmountsCd = "መጠኖችን ደብቅ",
+        showAmountsCd = "መጠኖችን አሳይ",
+        settingsHideAmountsDescOn = "በመተግበሪያው ውስጥ መጠኖች እንደ •••• ETB ተደብቀዋል።",
+        settingsHideAmountsDescOff = "በመነሻ፣ እንቅስቃሴ፣ ስታቲስቲክስ እና ዝርዝሮች ውስጥ ያሉትን መጠኖች ይደብቁ።",
+        settingsExportCsvSuccess = "ግብይቶች ወደ CSV ተልከዋል።",
+        settingsJsonBackupSuccess = "የስልክ ምትኬ እንደ JSON ተቀምጧል።",
+        statsExpenseVsIncome = "ገቢ ከ ወጪ",
+        statsAccountScope = "የአካውንት ምርጫ",
+        allAccounts = "ሁሉም አካውንቶች",
+        statsNoCashflowToday = "ዛሬ የጸደቀ ገቢ ወይም ወጪ አልተመዘገበም።",
+        statsNoCashflowThisWeek = "በዚህ ሳምንት የጸደቀ ገቢ ወይም ወጪ አልተመዘገበም።",
+
+        notificationsTitle = "ማሳወቂያዎች",
+        markAllRead = "ሁሉንም የተነበቡ አድርግ",
+        noNotificationsYet = "እስካሁን ማሳወቂያዎች የሉም",
+        noNotificationsDesc = "የባንክ SMS ማሳወቂያዎች እና ወርሃዊ መግለጫዎች እዚህ ይታያሉ።",
+
+        addTransactionTitle = "ግብይት ጨምር",
+        editTransactionTitle = "ግብይት አርትዕ",
+        categoryLabel = "ምድብ",
+        dateLabel = "ቀን",
+        reasonNoteOptional = "ምክንያት / ማስታወሻ (አማራጭ)",
+        autoCategoryDefaultHint = "ምክንያት መጻፍ ምድቡን በራስ-ሰር ይመድባል",
+        deleteTransactionTitle = "ግብይቱ ይጥፋ?",
+        deleteTransactionConfirm = "ይህን ግብይት ከስልክዎ ላይ ያጥፉት? ይህን መመለስ አይቻልም።",
+        dateAndTimeLabel = "ቀን እና ሰዓት",
+        reasonTapEditLabel = "ምክንያት (ለመቀየር አርትዕ ይንኩ)",
+        reasonNoteLabel = "ምክንያት / ማስታወሻ",
+        accountAndSourceLabel = "አካውንት እና ምንጭ",
+        accountLabel = "አካውንት",
+        balanceAfterLabel = "ቀሪ ሂሳብ",
+        referenceLabel = "ማጣቀሻ",
+        contextAndInsightsLabel = "ዝርዝር መረጃ",
+        shareOfMonthIncome = "ከወሩ ገቢ ድርሻ",
+        shareOfMonthSpending = "ከወሩ ወጪ ድርሻ",
+        totalSpentLabel = "ጠቅላላ ወጪ",
+        countLabel = "ብዛት",
+        averageLabel = "አማካይ",
+        mostExpensiveLabel = "ከፍተኛው ወጪ",
+        leastExpensiveLabel = "ዝቅተኛው ወጪ"
+    )
+
+    // Natural Wellega / Wallagga Afaan Oromoo — polite and respectful tone
+    private val om = Strings(
+        navHome = "Mana",
+        navActivity = "Sochii",
+        navStatistics = "Istaatistiksii",
+        navSettings = "Qindaa'ina",
+        addTransactionCd = "Galmee dabalaa",
+        backCd = "Deebi'aa",
+        cancelLabel = "Dhiisaa",
+        saveLabel = "Olkaa'aa",
+        deleteLabel = "Haqaa",
+        editLabel = "Sirreessaa",
+        selectLabel = "Filadhaa",
+        clearLabel = "Haqaa",
+        allLabel = "Hunda",
+        continueLabel = "Itti fufaa",
+        skipLabel = "Ammaaf irra darbaa",
+        nextLabel = "Kan itti aanu",
+        finishLabel = "Eegalaa",
+
+        onboardingBadge = "Ofdanda'aa • Qarshii (ETB) • Iccitii",
+        onboardingTitle = "Maallaqa Keessan Sirriitti To'adhaa",
+        onboardingBody = "Galii fi baasii keessan Qarshii Itoophiyaatiin iccitii guutuun hordofaa. Odeeffannoon keessan bilbila keessan qofa irra taa'a; interneetii fi galmee hin barbaadu.",
+        welcomeLangTitle = "Afaan filadhaa",
+        welcomeLangSubtitle = "Appii kanaaf afaan isiniif tolu filadhaa.",
+        settingsChooseLanguage = "Afaan filadhaa",
+        langEnglishNative = "English",
+        langAmharicNative = "አማርኛ",
+        langOromoNative = "Afaan Oromoo",
+        welcomeNameTitle = "Baga nagaan dhuftan! Maqaan keessan eenyu?",
+        welcomeNameSubtitle = "Fuula keessan maqaa keessaniin bareechisaa. Yeroo barbaaddan Qindaa'ina keessatti jijjiiruu dandeessu.",
+        namePlaceholder = "Maqaa keessan (fkn. Amartii)",
+        clearNameCd = "Maqaa haqaa",
+        profileAvatarCd = "Mallattoo maqaa",
+        guideTitle = "Akkaataa itti fayyadaman",
+        guideSubtitle = "Maallaqa keessan salphaatti fi tasgabbiin to'achuuf qajeelfama gabaabaa.",
+        guideStep1Title = "1. Ergaa Baankii (SMS)",
+        guideStep1Body = "Appiin kun ergaa Telebirr fi baankota keessanii ofumaan dubbisee herrega keessan akka agarsiisuuf, maaloo eeyyama SMS kennaa.",
+        guideStep2Title = "2. Qarshii Hafe fi Kaardiiwwan",
+        guideStep2Body = "Qarshii harkaa qabdanii fi kaardiiwwan herregaa keessan bakka tokkotti ilaalaa.",
+        guideStep3Title = "3. Sadarkaa Guyyaa fi Yeroo",
+        guideStep3Body = "Maallaqni keessan eessatti akka oolu sadarkaa meedaaliyaa warqee, meetii fi naahaasaatiin ilaalaa.",
+        guideStep4Title = "4. Sochii fi Istaatistiksii",
+        guideStep4Body = "Sochii keessatti galmeewwan dafanii barbaadaa; chaartii fi xiinxalaaf immoo Istaatistiksii fayyadamaa.",
+        guideStep5Title = "5. Iccitii Guutuu fi Ofdanda'aa",
+        guideStep5Body = "Harkaatiin galchuuf mallattoo + gidduu tuqaa. Odeeffannoon keessan bilbila keessan qofa irra taa'a; iccitiin keessan guutummaatti eegamaadha.",
+
+        welcomeBack = "Baga nagaan deebitan",
+        notificationsCd = "Beeksisa",
+        toggleThemeCd = "Bifa jijjiiraa",
+        availableBalance = "Qarshii Jiru",
+        fromSms = "SMS irraa",
+        manualLabel = "Harkaan",
+        readyLabel = "Qophaa'aa",
+        latestBankBalances = "Herrega baankii dhihoo",
+        income = "Galii",
+        incomes = "Galiiwwan",
+        expense = "Baasii",
+        expenses = "Baasiiwwan",
+        myAccounts = "Herrega koo",
+        viewAll = "Hunda ilaalaa",
+        seeAll = "Hunda ilaalaa",
+        totalBalance = "Qarshii Waliigalaa",
+        balanceNotFoundInSms = "SMS keessatti qarshiin hin argamne",
+        excludedFromTotal = "Waliigala keessa hin jiru",
+        reasonNotFound = "Sababa: Hin argamne",
+        allowSmsCardsPrompt = "Kaardiiwwan CBE, Awash, BOA fi Telebirr arguuf eeyyama ergaa kennaa",
+        allowLabel = "Eeyyamaa",
+        notNowLabel = "Amma miti",
+        noBankBalanceInSmsYet = "Ammaaf ergaa keessatti herregni baankii hin argamne",
+        smsDialogTitle = "Ergaa Baankii Dubbisuu?",
+        smsDialogIntro = "Appiin kun ergaa SMS bilbila keessanii irraa herrega baankii fi Telebirr ofumaan argachuu danda'a.",
+        smsDialogBullets = "• Ergaa CBE, Awash, Abyssinia fi Telebirr bilbila qofa irratti dubbisa\n• 100% ofdanda'aa — odeeffannoon gara alaa hin ergamu\n• Dirqama miti — harkaan galchuun yeroo hunda ni hojjeta",
+        dailyTransactions = "Hojii guyyaa",
+        trendingTransactions = "Gurguddoo",
+        latestTransactions = "Galmeewwan dhihoo",
+        noTransactionsYetHome = "Ammaaf galmeen hin jiru. Jalqabuuf + tuqaa.",
+        openFullViewCd = "Guutuu isaa banaa",
+        yesterdayNotice = "Har'a galmeen hin jiru • Kan kaleessaa agarsiisaa jira",
+        emptyToday = "Har'a ammaaf galmeen hin jiru",
+        emptyWeek = "Torban kana ammaaf galmeen hin jiru",
+        emptyMonth = "Ji'a kana ammaaf galmeen hin jiru",
+        emptyExpensesYesterday = "Kaleessa baasiin hin jiru",
+        emptyIncomesYesterday = "Kaleessa galiin hin jiru",
+        emptyExpensesToday = "Har'a ammaaf baasiin hin jiru",
+        emptyIncomesToday = "Har'a ammaaf galiin hin jiru",
+        emptyExpensesPeriodPrefix = "Baasiin hin jiru:",
+        emptyIncomesPeriodPrefix = "Galiin hin jiru:",
+        pendingSmsTapReview = "Ilaaluu fi ramaduuf tuqaa",
+
+        periodDaily = "Guyyaa",
+        periodWeekly = "Torban",
+        periodMonthly = "Ji'a",
+        periodMonth = "Ji'a",
+        periodThreeMonths = "Ji'a 3",
+        periodYear = "Waggaa",
+        todayLabel = "Har'a",
+        yesterdayLabel = "Kaleessa",
+        thisWeekLabel = "Torban kana",
+        thisMonthLabel = "Ji'a kana",
+        moneyIn = "Galii",
+        moneyOut = "Baasii",
+        netLabel = "Hafe",
+        rankedLabel = "Sadarkaa",
+        newestLabel = "Haaraa dura",
+        oldestLabel = "Kan duraa",
+        highestAmountLabel = "Qarshii guddaa",
+        lowestAmountLabel = "Qarshii xiqqaa",
+        filterInLabel = "Galii",
+        filterOutLabel = "Baasii",
+
+        activityEmptySubtitle = "Seenaa galmeewwan mirkanaa'anii",
+        pendingReview = "Mirkaneessa eegaa jira",
+        approvedHistory = "Seenaa mirkanaa'e",
+        searchPlaceholder = "Sababa, gosa, ykn baankii barbaadaa...",
+        searchCd = "Barbaadaa",
+        clearSearchCd = "Barbaacha haqaa",
+        filterLabel = "Calalaa",
+        clearFilters = "Calala haqaa",
+        typeLabel = "Gosa",
+        amountLabel = "Qarshii",
+        customGreaterThan = "Kana caalu",
+        activityEmptyCard = "Ammaaf sochiin mirkanaa'e hin jiru. Mana irraa galmee dabalaa.",
+        noTransactionsMatch = "Galmeen walsimu hin argamne",
+        tryAnotherFilter = "Gosa biraa, jecha ykn calala qarshii yaalaa.",
+        approveLabel = "Mirkaneessaa",
+        rejectLabel = "Dhiisaa",
+        pendingBadge = "Eegaa jira",
+        reasonLabel = "Sababa",
+        typeReasonPlaceholder = "Sababa barreessaa (dirqama miti)",
+
+        statsSubtitle = "Galii fi baasii mirkanaa'e",
+        statsOlderDataHint = "Yeroo kana keessa galmeen hin jiru. Ergaa duraa arguuf 'Waggaa' yaalaa.",
+        incomeVsExpenses = "Galii fi Baasii",
+        statsNoCashflow = "Yeroo kana keessa galii ykn baasiin mirkanaa'e hin jiru.",
+        tapToClear = "Haquuf tuqaa",
+        tapBarForFigures = "Lakkoofsa arguuf tokko tuqaa",
+        spendingByCategory = "Baasii gosaan",
+        tapCategoryDetails = "Bal'ina arguuf gosa tokko tuqaa",
+        whereMoneyComingFrom = "Madda galii",
+        tapSourceDetails = "Bal'ina arguuf madda tokko tuqaa",
+        topSpendingReasons = "Sababoota baasii gurguddoo",
+        tapForDetails = "Bal'inaaf tuqaa",
+        spendingHighlights = "Guduunfaa baasii",
+        noExpensesRecordedPeriod = "Yeroo kana keessa baasiin galmaa'e hin jiru.",
+        biggestSingleExpense = "Baasii guddaa tokko",
+        biggestReasonTotal = "Ida'ama sababa guddaa",
+        smallestExpense = "Baasii xiqqaa",
+        dailyReview = "Gamaaggama guyyaa",
+        weeklyReview = "Gamaaggama torbanii",
+        spentLabel = "Baasii",
+        receivedLabel = "Galii",
+        vsYesterday = "kaleessaan yoo ilaalamu",
+        vsPrevDay = "guyyaa duraa waliin",
+        vsLastWeek = "torban darbe waliin",
+        noExpensesToday = "Har'a baasiin hin jiru.",
+        noExpensesThisWeek = "Torban kana baasiin hin jiru.",
+        noExpensesThisMonth = "Ji'a kana baasiin mirkanaa'e hin jiru.",
+        noIncomeToday = "Har'a galiin hin jiru.",
+        noIncomeThisWeek = "Torban kana galiin hin jiru.",
+        noIncomeThisMonth = "Ji'a kana galiin mirkanaa'e hin jiru.",
+
+        settingsProfileName = "Maqaa",
+        settingsProfileNameEditTitle = "Maqaa Keessan",
+        settingsProfileNameEditDesc = "Nagaa fi fuula keessan bareechisuuf maaloo maqaa keessan galchaa.",
+        settingsProfileNotSet = "Hin galchine",
+        editProfileNameCd = "Maqaa sirreessaa",
+        settingsDarkTheme = "Bifa dukkanaa'aa",
+        settingsDarkEnabled = "Bifni dukkanaa'aan banameera",
+        settingsLightEnabled = "Bifni ifaan banameera",
+        settingsLanguage = "Afaan",
+        settingsLanguageDesc = "English • አማርኛ • Afaan Oromoo",
+        settingsHowToUse = "Akkaataa itti fayyadaman",
+        settingsHowToUseDesc = "Qajeelfama yeroo barbaaddan ilaalaa",
+        settingsSmsDetection = "Sakatta'iinsa SMS",
+        settingsSmsActiveDesc = "Bilbila kana irratti banaadha (ergaan Telebirr, CBE, Awash, BOA eegaa jirutti olkaa'ama).",
+        settingsSmsOffDesc = "Cufaadhuma. Cufuun sakatta'iinsa dhaaba; odeeffannoon olkaa'ame garuu ni tura.",
+        settingsSmsDeniedNotice = "Eeyyamni SMS hin kennamne. Harkaan galchuun yeroo hunda ni hojjeta.",
+        settingsSmsRevokedNotice = "Eeyyamni SMS dhaabameera. Harkaan galchuun yeroo hunda ni hojjeta.",
+        settingsExportBackup = "Erguu fi Kuufama",
+        settingsExportBackupDesc = "Interneetii malee faayilii baasuu fi deebisuuf.",
+        settingsExportCsv = "CSV Baasaa",
+        settingsBackupJson = "Kuufama (JSON)",
+        settingsRestoreJson = "Deebisaa (JSON)",
+        settingsRestoreDialogTitle = "Kuufama irraa deebisuu?",
+        settingsRestoreConfirm = "Bakka buusii deebisi",
+        settingsAboutSmsTitle = "Waa'ee eeyyama SMS",
+        settingsAboutSmsBody = "Eeyyamni SMS dirqama miti; ergaa Telebirr, CBE, Awash fi BOA bilbila keessan qofa irratti agarsiisuuf gargaara. Harkaan galchuun eeyyama SMS malee yeroo hunda ni hojjeta.",
+        settingsPrivacyTitle = "Iccitii fi Kuusaa Ofdanda'aa",
+        settingsPrivacyBody = "Galmeen, gosoonni, qarshiin hafee fi sababoonni hundi bilbila keessan qofa irratti olkaa'amu. Appiin kun eeyyama interneetii hin qabu; 100% ofdanda'aadha.",
+        settingsVersionPrefix = "Gosa",
+        settingsHideAmounts = "Qarshii dhoksi",
+        hideAmountsCd = "Qarshii dhoksi",
+        showAmountsCd = "Qarshii agarsiisi",
+        settingsHideAmountsDescOn = "Appii keessatti qarshiin akka •••• ETBtti dhokfameera.",
+        settingsHideAmountsDescOff = "Qarshii Mana, Sochii, Istaatistiksii fi bal'ina keessatti dhoksaa.",
+        settingsExportCsvSuccess = "Galmeen gara CSVtti baheera.",
+        settingsJsonBackupSuccess = "Kuufamni akka JSONtti olkaa'ameera.",
+        statsExpenseVsIncome = "Galii fi Baasii",
+        statsAccountScope = "Filannoo herregaa",
+        allAccounts = "Herrega hunda",
+        statsNoCashflowToday = "Har'a galii ykn baasiin mirkanaa'e hin galmoofne.",
+        statsNoCashflowThisWeek = "Torban kana galii ykn baasiin mirkanaa'e hin galmoofne.",
+
+        notificationsTitle = "Beeksisa",
+        markAllRead = "Hunda dubbifame godhaa",
+        noNotificationsYet = "Ammaaf beeksisni hin jiru",
+        noNotificationsDesc = "Beeksisni SMS baankii fi gabaasni ji'aa asitti mul'atu.",
+
+        addTransactionTitle = "Galmee Dabalaa",
+        editTransactionTitle = "Galmee Sirreessaa",
+        categoryLabel = "Gosa",
+        dateLabel = "Guyyaa",
+        reasonNoteOptional = "Sababa / Yaadannoo (dirqama miti)",
+        autoCategoryDefaultHint = "Sababa barreessuun gosa isaa ofumaan ramada",
+        deleteTransactionTitle = "Galmee haquu?",
+        deleteTransactionConfirm = "Galmee kana bilbila keessan irraa haquu barbaadduu? Deebisuun hin danda'amu.",
+        dateAndTimeLabel = "Guyyaa fi yeroo",
+        reasonTapEditLabel = "Sababa (sirreessuuf tuqaa)",
+        reasonNoteLabel = "Sababa / Yaadannoo",
+        accountAndSourceLabel = "Herregaa fi Madda",
+        accountLabel = "Herrega",
+        balanceAfterLabel = "Qarshii hafe",
+        referenceLabel = "Lakk. wabi",
+        contextAndInsightsLabel = "Odeeffannoo dabalataa",
+        shareOfMonthIncome = "Qooda galii ji'aa",
+        shareOfMonthSpending = "Qooda baasii ji'aa",
+        totalSpentLabel = "Baasii waliigalaa",
+        countLabel = "Lakkoofsa",
+        averageLabel = "Giddugaleessa",
+        mostExpensiveLabel = "Isa guddaa",
+        leastExpensiveLabel = "Isa xiqqaa"
+    )
+
+    fun get(languageCode: String): Strings = when (languageCode.lowercase()) {
+        "am" -> am
+        "om" -> om
+        else -> en
+    }
+}

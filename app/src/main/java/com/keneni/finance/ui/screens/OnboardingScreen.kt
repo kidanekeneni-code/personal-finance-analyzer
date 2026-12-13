@@ -23,7 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -52,6 +52,7 @@ import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
 import com.keneni.finance.ui.theme.RichPathBackground
 import com.keneni.finance.ui.theme.RichPathCardPrimary
+import com.keneni.finance.ui.util.LocalStrings
 
 /**
  * RichPath First-Launch Onboarding Screen:
@@ -65,6 +66,7 @@ fun OnboardingScreen(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalRichPathTokens.current
+    val strings = LocalStrings.current
     var visible by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -134,7 +136,7 @@ fun OnboardingScreen(
                         ) {
                             GlowingIndicatorDot(color = MaterialTheme.colorScheme.primary, size = 6.dp)
                             Text(
-                                text = "Offline First • ETB • Private",
+                                text = strings.onboardingBadge,
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -143,14 +145,14 @@ fun OnboardingScreen(
 
                     // Titles
                     Text(
-                        text = "Take Control of Your Money",
+                        text = strings.onboardingTitle,
                         style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onBackground,
                         textAlign = TextAlign.Center
                     )
 
                     Text(
-                        text = "Track cashflow in Ethiopian Birr with absolute privacy. Stored 100% on this device, no cloud sync, and no account required.",
+                        text = strings.onboardingBody,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -178,11 +180,11 @@ fun OnboardingScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Continue",
+                        text = strings.continueLabel,
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
                     )
                     Icon(
-                        imageVector = Icons.Rounded.ArrowForward,
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
