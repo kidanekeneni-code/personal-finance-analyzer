@@ -8,7 +8,7 @@ object DefaultCategories {
         "Salary",
         "Business",
         "Gift",
-        "Received from",
+        "Received",
         "Other income",
         "Not found"
     )
@@ -26,7 +26,7 @@ object DefaultCategories {
         "Health",
         "Education",
         "Cash",
-        "Transfer to person",
+        "Sent",
         "Other",
         "Not found"
     )
@@ -54,7 +54,7 @@ object DefaultCategories {
             isDefault = true
         ),
         CategoryEntity(
-            name = "Received from",
+            name = "Received",
             type = TransactionType.INCOME,
             iconKey = "received",
             colorHex = 0xFF10B981,
@@ -162,7 +162,7 @@ object DefaultCategories {
             isDefault = true
         ),
         CategoryEntity(
-            name = "Transfer to person",
+            name = "Sent",
             type = TransactionType.EXPENSE,
             iconKey = "transfer",
             colorHex = 0xFFA855F7,

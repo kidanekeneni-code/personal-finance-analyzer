@@ -111,7 +111,7 @@ class TrendingExpenditureTest {
         val txs = listOf(
             txItem(1, 500.0, shoppingCat, epochOn(dec2026, 1), note = "Clothes"),
             txItem(2, 2400.0, transportCat, epochOn(dec2026, 3), note = ""),
-            txItem(3, 1500.0, billsCat, epochOn(dec2026, 4), note = "Ethio Telecom"),
+            txItem(3, 1500.0, billsCat, epochOn(dec2026, 4), note = "Airtime"),
             txItem(4, 1900.0, foodCat, epochOn(dec2026, 6), note = "Groceries")
         )
 
@@ -230,7 +230,7 @@ class TrendingExpenditureTest {
         )
 
         assertEquals(2000.0, summary.totalExpenditure, 0.001)
-        assertEquals("Transfer to Abebe", summary.greatestItem?.label)
+        assertEquals("Abebe", summary.greatestItem?.label)
         assertEquals(SmsBankSender.CBE, summary.greatestItem?.providerSender)
         assertEquals(75, summary.greatestItem?.sharePercent)
         assertEquals(2, summary.topItems.size)

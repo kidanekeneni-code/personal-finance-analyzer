@@ -13,7 +13,19 @@ data class ReasonCategoryResult(
     val type: TransactionType,
     val iconKey: String,
     val colorHex: Long,
-    val isCustom: Boolean = false
+    val isCustom: Boolean = false,
+    val personName: String? = null,
+    val baseCategoryName: String? = null,
+    val fullDetailWording: String? = null,
+    val maskedAccount: String? = null
+)
+
+data class PartyAccountResult(
+    val cleanReason: String,
+    val displayLabel: String,
+    val personName: String?,
+    val maskedAccount: String?,
+    val isPersonTransfer: Boolean
 )
 
 /**
@@ -21,18 +33,17 @@ data class ReasonCategoryResult(
  * Statistics ("Spending by category" & "Where money is coming from"), Home Trending, Activity,
  * and idempotent upgrade migration.
  *
- * Replaces payment-nature buckets (like "Bills", "Service charge", "Fees") with real spending/income
- * reasons: Coffee, Internet, Transport, Food, Airtime, Electricity, Water, Salary, Shopping, Rent,
- * Health, Education, Transfer to <Name>, Received from <Source>, Cash, Other, Not found, plus
- * user-typed custom reasons as their own title-cased categories.
+ * Displays NAME ONLY everywhere (e.g. "Amerti", "Coffee", "Internet", "Lunch", "Breakfast", "Transport"),
+ * stripping prefixes ("Received from", "Transferred to", "Paid for") and digit strings everywhere.
+ * Stores counterparty account separately in masked form ("••••1234").
  */
 object ReasonCategoryClassifier {
 
     const val CATEGORY_NOT_FOUND = "Not found"
     const val CATEGORY_OTHER_EXPENSE = "Other"
     const val CATEGORY_OTHER_INCOME = "Other income"
-    const val CATEGORY_TRANSFER_GENERIC = "Transfer to person"
-    const val CATEGORY_RECEIVED_GENERIC = "Received from"
+    const val CATEGORY_TRANSFER_GENERIC = "Sent"
+    const val CATEGORY_RECEIVED_GENERIC = "Received"
 
     private val legacyPaymentNatureNames = setOf(
         "bills",
@@ -43,7 +54,9 @@ object ReasonCategoryClassifier {
         "fee",
         "service charge",
         "bank fee",
-        "charges"
+        "charges",
+        "transfer to person",
+        "received from"
     )
 
     private val transferToRegex = Regex(
@@ -59,6 +72,20 @@ object ReasonCategoryClassifier {
         """(?i)^(?:paid|payment|purchase|bought|spent)\s+(?:for|on|at)\s+"""
     )
 
+    private val unmaskedAccountParenRegex = Regex("""\(\s*(?:\+?251|0)?\d[\d\s*+\-]{2,18}\s*\)""")
+    private val accountClauseRegex = Regex("""(?i)\b(?:acc(?:t|ount)?|no\.?|a/c)\s*[:#\-]?\s*([0-9*]{4,24})\b""")
+    private val standaloneDigitsRegex = Regex("""\b\d{4,24}\b""")
+    private val maskedTokenRegex = Regex("""\b(?:\d+[*]+|[*]+\d+)[\d*]*\b""")
+
+    private val prefixStripRegex = Regex(
+        """(?i)^(?:you\s+(?:have\s+)?)?(?:received|credited|deposited|transferred)\s+(?:from|by)\s+|""" +
+        """(?i)^(?:you\s+(?:have\s+)?)?(?:transferred|transfer|sent|paid|payment)\s+to\s+|""" +
+        """(?i)^(?:you\s+(?:have\s+)?)?(?:paid|payment|purchase|bought|spent)\s+(?:for|on|at)\s+|""" +
+        """(?i)^merchant\s+payment\s*(?::|to|at)?\s*|""" +
+        """(?i)^(?:pos\s+)?purchase\s*(?:at)?\s*|""" +
+        """(?i)^(?:from|to|for|at|with|by|via)\s+"""
+    )
+
     private val customPalette = listOf(
         0xFFEC4899,
         0xFF8B5CF6,
@@ -71,21 +98,152 @@ object ReasonCategoryClassifier {
         0xFFEAB308
     )
 
+    fun extractPartyAndAccount(raw: String?, type: TransactionType): PartyAccountResult {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty() || trimmed.equals("Not found", ignoreCase = true)) {
+            val genericName = if (type == TransactionType.INCOME) CATEGORY_RECEIVED_GENERIC else CATEGORY_TRANSFER_GENERIC
+            return PartyAccountResult(
+                cleanReason = genericName,
+                displayLabel = genericName,
+                personName = null,
+                maskedAccount = null,
+                isPersonTransfer = false
+            )
+        }
+
+        // 1. Extract masked account digits
+        var maskedAccount: String? = null
+        val parenMatch = unmaskedAccountParenRegex.find(trimmed)
+        if (parenMatch != null) {
+            val digits = parenMatch.value.filter { it.isDigit() }
+            if (digits.length >= 4) {
+                maskedAccount = "••••${digits.takeLast(4)}"
+            } else if (digits.length >= 2) {
+                maskedAccount = "••••${digits.takeLast(2)}"
+            }
+        }
+        if (maskedAccount == null) {
+            val accMatch = accountClauseRegex.find(trimmed) ?: maskedTokenRegex.find(trimmed) ?: standaloneDigitsRegex.find(trimmed)
+            if (accMatch != null) {
+                val digits = accMatch.value.filter { it.isDigit() }
+                if (digits.length >= 4) {
+                    maskedAccount = "••••${digits.takeLast(4)}"
+                } else if (digits.length >= 2) {
+                    maskedAccount = "••••${digits.takeLast(2)}"
+                }
+            }
+        }
+
+        // 2. Strip digit runs, account keywords, and reference noise from candidate text
+        var text = trimmed
+            .replace(unmaskedAccountParenRegex, " ")
+            .replace(accountClauseRegex, " ")
+            .replace(standaloneDigitsRegex, " ")
+            .replace(maskedTokenRegex, " ")
+            .replace(Regex("""(?i)\bref\b.*"""), " ")
+            .replace(Regex("""(?i)\b(?:acc(?:t|ount)?|a/c|no\.?|#)\b"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+            .trim('.', ',', ':', ';', '-', '_', '/', '(', ')', '[', ']')
+
+        // 3. Strip prefixes
+        text = text.replace(prefixStripRegex, "").trim()
+            .trim('.', ',', ':', ';', '-', '_', '/', '(', ')', '[', ']')
+
+        val lower = text.lowercase(Locale.US)
+        if (lower.isEmpty() || lower == "unknown" || lower == "person" || lower == "customer") {
+            val genericName = if (type == TransactionType.INCOME) CATEGORY_RECEIVED_GENERIC else CATEGORY_TRANSFER_GENERIC
+            return PartyAccountResult(
+                cleanReason = genericName,
+                displayLabel = genericName,
+                personName = null,
+                maskedAccount = maskedAccount,
+                isPersonTransfer = false
+            )
+        }
+
+        // 4. Check if remaining matches standard reason categories
+        val matchedCategory = when {
+            containsAny(lower, "coffee", "buna", "espresso", "macchiato", "latte", "cappuccino", "cafe") -> "Coffee"
+            containsAny(lower, "internet", "mobile data", "data package", "data bundle", "wifi", "wi-fi", "broadband", " mb", " gb") -> "Internet"
+            containsAny(lower, "airtime", "top-up", "top up", "recharge", "mobile card") -> "Airtime"
+            containsAny(lower, "electricity", "electric", "eeu", "power bill", "light") -> "Electricity"
+            containsAny(lower, "water", "aawsa", "water bill") -> "Water"
+            containsAny(lower, "transport", "taxi", "bus", "fuel", "petrol", "ride", "feres", "bajaj") -> "Transport"
+            lower.contains("lunch") -> "Lunch"
+            lower.contains("breakfast") -> "Breakfast"
+            lower.contains("dinner") -> "Dinner"
+            containsAny(lower, "food", "restaurant", "bakery", "snack", "meal", "hotel", "burger", "pizza") -> "Food"
+            containsAny(lower, "shopping", "supermarket", "market", "shop", "store", "mall") -> toTitleCaseReason(text).ifBlank { "Shopping" }
+            containsAny(lower, "salary", "payroll", "wage") -> "Salary"
+            containsAny(lower, "business", "client", "invoice", "freelance") -> "Business"
+            containsAny(lower, "gift", "bonus", "reward") -> "Gift"
+            containsAny(lower, "atm", "cash withdrawal", "cash out", "cash") -> "Cash"
+            else -> null
+        }
+
+        if (matchedCategory != null) {
+            return PartyAccountResult(
+                cleanReason = matchedCategory,
+                displayLabel = matchedCategory,
+                personName = null,
+                maskedAccount = maskedAccount,
+                isPersonTransfer = false
+            )
+        }
+
+        // 5. Treat as Person Name ONLY if person transfer affordance is present
+        val hasPersonAffordance = prefixStripRegex.containsMatchIn(trimmed) ||
+            transferToRegex.containsMatchIn(trimmed) ||
+            receivedFromRegex.containsMatchIn(trimmed) ||
+            simpleFromRegex.containsMatchIn(trimmed) ||
+            maskedAccount != null ||
+            trimmed.contains(Regex("""(?i)\b(?:from|to|sent|received|transferred|transfer)\b"""))
+
+        if (hasPersonAffordance) {
+            val fullPersonName = toTitleCaseReason(text)
+            val shortName = fullPersonName.split(" ").firstOrNull { it.isNotBlank() } ?: fullPersonName
+            val fullWording = if (type == TransactionType.INCOME) "Received from $fullPersonName" else "Transferred to $fullPersonName"
+
+            return PartyAccountResult(
+                cleanReason = fullWording,
+                displayLabel = shortName,
+                personName = fullPersonName,
+                maskedAccount = maskedAccount,
+                isPersonTransfer = true
+            )
+        }
+
+        // 6. Otherwise custom reason category (e.g. "Gym Membership", "Cinema")
+        val customName = toTitleCaseReason(text)
+        return PartyAccountResult(
+            cleanReason = customName,
+            displayLabel = customName,
+            personName = null,
+            maskedAccount = maskedAccount,
+            isPersonTransfer = false
+        )
+    }
+
+    /**
+     * Strips all prefixes and digit runs returning name-only label everywhere.
+     */
+    fun stripReasonLabelPrefixesAndDigits(raw: String?, type: TransactionType = TransactionType.EXPENSE): String {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty() || trimmed.equals(CATEGORY_NOT_FOUND, ignoreCase = true)) {
+            return CATEGORY_NOT_FOUND
+        }
+        val party = extractPartyAndAccount(trimmed, type)
+        return party.displayLabel
+    }
+
     fun isLegacyPaymentNatureCategory(name: String?): Boolean {
         val clean = name?.trim()?.lowercase(Locale.US) ?: return false
         return clean in legacyPaymentNatureNames
     }
 
     /**
-     * Classifies a reason string + transaction type into a canonical reason category.
-     *
-     * Priority:
-     * 1. Explicit reason text (user-typed or SMS-parsed) keyword rules -> built-in reason category.
-     * 2. Person/source patterns ("Transfer to Abebe", "Received from Sara") -> named reason category.
-     * 3. Non-empty custom reason text -> its own Title-Cased reason category (e.g. "gym membership" -> "Gym Membership").
-     * 4. Optional SMS body keyword scan when reason was blank.
-     * 5. Valid non-legacy existing category (e.g. manual user picked "Coffee" with blank note) -> keep it.
-     * 6. Otherwise -> "Not found".
+     * Classifies a reason string + transaction type into a canonical reason category with NAME-ONLY.
      */
     fun classify(
         reason: String?,
@@ -99,6 +257,21 @@ object ReasonCategoryClassifier {
 
         // 1. Classify from explicit reason text first
         if (cleanedReason.isNotEmpty()) {
+            val party = extractPartyAndAccount(cleanedReason, type)
+            if (party.isPersonTransfer && party.personName != null) {
+                return ReasonCategoryResult(
+                    name = party.displayLabel,
+                    type = type,
+                    iconKey = if (type == TransactionType.INCOME) "received" else "transfer",
+                    colorHex = colorForDynamicLabel(party.personName, if (type == TransactionType.INCOME) 0xFF10B981 else 0xFFA855F7),
+                    isCustom = true,
+                    personName = party.personName,
+                    baseCategoryName = if (type == TransactionType.INCOME) CATEGORY_RECEIVED_GENERIC else CATEGORY_TRANSFER_GENERIC,
+                    fullDetailWording = party.cleanReason,
+                    maskedAccount = party.maskedAccount
+                )
+            }
+
             classifyFromText(cleanedReason, type)?.let { return it }
 
             // Explicit generic "Other" / "Other income"
@@ -120,30 +293,43 @@ object ReasonCategoryClassifier {
                 )
             }
 
-            // Custom user-typed or specific reason -> its own title-cased category!
-            val customLabel = toTitleCaseReason(
-                cleanedReason.replace(leadingPaidForRegex, "").trim().ifBlank { cleanedReason }
-            )
-            if (customLabel.isNotEmpty()) {
-                // Re-check if stripped label matches a built-in reason category (e.g. "Paid for coffee" -> "Coffee")
+            // Custom user-typed or specific reason -> clean label without prefix
+            val customLabel = party.displayLabel.ifBlank {
+                toTitleCaseReason(
+                    cleanedReason.replace(leadingPaidForRegex, "").trim().ifBlank { cleanedReason }
+                )
+            }
+            if (customLabel.isNotEmpty() && !customLabel.equals(CATEGORY_NOT_FOUND, ignoreCase = true)) {
                 classifyFromText(customLabel, type)?.let { return it }
                 return customCategoryMeta(customLabel, type)
             }
         }
 
-        // 2. If reason text was blank, inspect SMS body preview for keywords
+        // 2. If reason text was blank, inspect SMS body preview for keywords or party
         val cleanedBody = bodyPreview.trim()
         if (cleanedBody.isNotEmpty()) {
+            val partyFromBody = extractPartyAndAccount(cleanedBody, type)
+            if (partyFromBody.isPersonTransfer && partyFromBody.personName != null) {
+                return ReasonCategoryResult(
+                    name = partyFromBody.displayLabel,
+                    type = type,
+                    iconKey = if (type == TransactionType.INCOME) "received" else "transfer",
+                    colorHex = colorForDynamicLabel(partyFromBody.personName, if (type == TransactionType.INCOME) 0xFF10B981 else 0xFFA855F7),
+                    isCustom = true,
+                    personName = partyFromBody.personName,
+                    baseCategoryName = if (type == TransactionType.INCOME) CATEGORY_RECEIVED_GENERIC else CATEGORY_TRANSFER_GENERIC,
+                    fullDetailWording = partyFromBody.cleanReason,
+                    maskedAccount = partyFromBody.maskedAccount
+                )
+            }
             classifyFromText(cleanedBody, type)?.let { return it }
         }
 
-        // 3. Preserve valid non-legacy category (e.g. manual entry where user tapped "Coffee" chip with no note)
+        // 3. Preserve valid non-legacy category
         if (cleanedFallback.isNotEmpty() &&
             !isLegacyPaymentNatureCategory(cleanedFallback) &&
             !cleanedFallback.equals(CATEGORY_NOT_FOUND, ignoreCase = true)
         ) {
-            // For SMS with blank reason, if legacy migration assigned "Other" / "Other income" with no reason,
-            // classify honestly as "Not found" so unreasoned SMS messages group under "Not found".
             val isGenericOtherFallback = cleanedFallback.equals(CATEGORY_OTHER_EXPENSE, ignoreCase = true) ||
                 cleanedFallback.equals(CATEGORY_OTHER_INCOME, ignoreCase = true)
             if (!(source == TransactionSource.SMS && isGenericOtherFallback)) {
@@ -184,14 +370,27 @@ object ReasonCategoryClassifier {
             val currentCatName = item.category?.name?.trim().orEmpty()
             val shouldInspect = tx.source == TransactionSource.SMS ||
                 isLegacyPaymentNatureCategory(currentCatName) ||
-                tx.note.isNotBlank()
+                tx.note.isNotBlank() ||
+                tx.counterpartyAccountMasked == null
             if (!shouldInspect) continue
 
             val resolved = resolveForTransaction(item)
+            val party = extractPartyAndAccount(tx.note, tx.type)
+            val noteHasDigits = tx.note.any { it.isDigit() }
+            val cleanNote = if (noteHasDigits && party.isPersonTransfer) party.cleanReason else tx.note
+            val needsNoteClean = noteHasDigits && cleanNote != tx.note
+            val needsAccountUpdate = party.maskedAccount != null && tx.counterpartyAccountMasked != party.maskedAccount
+
             val alreadyMatches = currentCatName.equals(resolved.name, ignoreCase = true) &&
-                tx.title.equals(resolved.name, ignoreCase = true)
+                tx.title.equals(resolved.name, ignoreCase = true) &&
+                !needsNoteClean &&
+                !needsAccountUpdate
             if (!alreadyMatches) {
-                updates.add(tx to resolved)
+                val updatedTx = tx.copy(
+                    note = if (needsNoteClean) cleanNote else tx.note,
+                    counterpartyAccountMasked = party.maskedAccount ?: tx.counterpartyAccountMasked
+                )
+                updates.add(updatedTx to resolved)
             }
         }
         return updates
@@ -239,19 +438,19 @@ object ReasonCategoryClassifier {
                     defaultMeta("Gift", TransactionType.INCOME)
 
                 else -> {
-                    val fromMatch = receivedFromRegex.find(text)?.groupValues?.getOrNull(1)
-                        ?: simpleFromRegex.find(text)?.groupValues?.getOrNull(1)
-                    if (!fromMatch.isNullOrBlank()) {
-                        val sourceName = toTitleCaseReason(fromMatch.trimEnd('.', ',', ';'))
-                        if (sourceName.isNotEmpty() && !sourceName.equals("unknown", ignoreCase = true)) {
-                            return ReasonCategoryResult(
-                                name = "Received from $sourceName",
-                                type = TransactionType.INCOME,
-                                iconKey = "received",
-                                colorHex = colorForDynamicLabel("Received from $sourceName", 0xFF10B981),
-                                isCustom = true
-                            )
-                        }
+                    val party = extractPartyAndAccount(text, TransactionType.INCOME)
+                    if (party.isPersonTransfer && party.personName != null) {
+                        return ReasonCategoryResult(
+                            name = party.displayLabel,
+                            type = TransactionType.INCOME,
+                            iconKey = "received",
+                            colorHex = colorForDynamicLabel(party.personName, 0xFF10B981),
+                            isCustom = true,
+                            personName = party.personName,
+                            baseCategoryName = CATEGORY_RECEIVED_GENERIC,
+                            fullDetailWording = party.cleanReason,
+                            maskedAccount = party.maskedAccount
+                        )
                     }
                     if (lower.contains("received from") || lower == "received") {
                         defaultMeta(CATEGORY_RECEIVED_GENERIC, TransactionType.INCOME)
@@ -282,7 +481,16 @@ object ReasonCategoryClassifier {
             containsAny(lower, "transport", "taxi", "bus", "fuel", "petrol", "diesel", "ride", "feres", "bajaj", "uber", "train", "yango") ->
                 defaultMeta("Transport", TransactionType.EXPENSE)
 
-            containsAny(lower, "food", "restaurant", "lunch", "dinner", "breakfast", "bakery", "snack", "meal", "hotel", "injera", "shiro", "burger", "pizza", "tea") ->
+            lower.contains("lunch") ->
+                customCategoryMeta("Lunch", TransactionType.EXPENSE)
+
+            lower.contains("breakfast") ->
+                customCategoryMeta("Breakfast", TransactionType.EXPENSE)
+
+            lower.contains("dinner") ->
+                customCategoryMeta("Dinner", TransactionType.EXPENSE)
+
+            containsAny(lower, "food", "restaurant", "bakery", "snack", "meal", "hotel", "injera", "shiro", "burger", "pizza", "tea") ->
                 defaultMeta("Food", TransactionType.EXPENSE)
 
             containsAny(lower, "shopping", "supermarket", "market", "shop", "store", "mall", "clothes", "shoes", "merchant", "pos purchase", "pos payment") ->
@@ -304,20 +512,21 @@ object ReasonCategoryClassifier {
                 defaultMeta("Cash", TransactionType.EXPENSE)
 
             else -> {
-                val transferMatch = transferToRegex.find(text)?.groupValues?.getOrNull(1)
-                if (!transferMatch.isNullOrBlank()) {
-                    val person = toTitleCaseReason(transferMatch.trimEnd('.', ',', ';'))
-                    if (person.isNotEmpty() && !person.equals("person", ignoreCase = true)) {
-                        return ReasonCategoryResult(
-                            name = "Transfer to $person",
-                            type = TransactionType.EXPENSE,
-                            iconKey = "transfer",
-                            colorHex = colorForDynamicLabel("Transfer to $person", 0xFFA855F7),
-                            isCustom = true
-                        )
-                    }
+                val party = extractPartyAndAccount(text, TransactionType.EXPENSE)
+                if (party.isPersonTransfer && party.personName != null) {
+                    return ReasonCategoryResult(
+                        name = party.displayLabel,
+                        type = TransactionType.EXPENSE,
+                        iconKey = "transfer",
+                        colorHex = colorForDynamicLabel(party.personName, 0xFFA855F7),
+                        isCustom = true,
+                        personName = party.personName,
+                        baseCategoryName = CATEGORY_TRANSFER_GENERIC,
+                        fullDetailWording = party.cleanReason,
+                        maskedAccount = party.maskedAccount
+                    )
                 }
-                if (lower.contains("transfer to") || lower == "transfer") {
+                if (lower.contains("transfer to") || lower == "transfer" || lower == "sent to" || lower == "sent") {
                     defaultMeta(CATEGORY_TRANSFER_GENERIC, TransactionType.EXPENSE)
                 } else {
                     null

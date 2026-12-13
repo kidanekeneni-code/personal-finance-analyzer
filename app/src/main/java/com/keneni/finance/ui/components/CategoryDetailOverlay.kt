@@ -331,9 +331,10 @@ fun CategoryDetailOverlay(
                                     val timeStr = dateTimeFormatter.format(
                                         Instant.ofEpochMilli(tx.dateEpochMillis).atZone(ZoneId.systemDefault())
                                     )
-                                    val reasonText = tx.note.ifBlank {
+                                    val rawReason = tx.note.ifBlank {
                                         item.category?.name ?: tx.title
                                     }
+                                    val reasonText = com.keneni.finance.data.local.ReasonCategoryClassifier.stripReasonLabelPrefixesAndDigits(rawReason, tx.type)
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()

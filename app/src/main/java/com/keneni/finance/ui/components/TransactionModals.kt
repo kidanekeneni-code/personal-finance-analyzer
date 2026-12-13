@@ -416,6 +416,14 @@ fun TransactionEditorSheet(
                         return@Button
                     }
 
+                    val party = com.keneni.finance.data.local.ReasonCategoryClassifier.extractPartyAndAccount(noteText.trim(), selectedType)
+                    val noteToSave = if (party.isPersonTransfer && party.personName != null) {
+                        party.cleanReason
+                    } else {
+                        noteText.trim()
+                    }
+                    val accountToSave = party.maskedAccount ?: existingTransaction?.counterpartyAccountMasked
+
                     onSave(
                         TransactionEntity(
                             id = existingTransaction?.id ?: 0L,
@@ -424,11 +432,12 @@ fun TransactionEditorSheet(
                             type = selectedType,
                             categoryId = chosenCategory.id,
                             dateEpochMillis = dateEpochMillis,
-                            note = noteText.trim(),
+                            note = noteToSave,
                             paymentMethod = existingTransaction?.paymentMethod ?: "Cash",
                             source = existingTransaction?.source ?: TransactionSource.MANUAL,
                             isApproved = existingTransaction?.isApproved ?: true,
-                            createdAt = existingTransaction?.createdAt ?: System.currentTimeMillis()
+                            createdAt = existingTransaction?.createdAt ?: System.currentTimeMillis(),
+                            counterpartyAccountMasked = accountToSave
                         )
                     )
                 },
@@ -613,7 +622,12 @@ fun TransactionDetailSheet(
                 }
                 Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    val headlineReason = tx.note.ifBlank { resolvedCategory.name }
+                    val headlineReason = when {
+                        resolvedCategory.personName != null && isIncome -> "Received from ${resolvedCategory.personName}"
+                        resolvedCategory.personName != null && !isIncome -> "Transferred to ${resolvedCategory.personName}"
+                        tx.note.isNotBlank() -> tx.note
+                        else -> resolvedCategory.name
+                    }
                     Text(
                         text = headlineReason,
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
@@ -655,10 +669,17 @@ fun TransactionDetailSheet(
                     value = dateTimeStr
                 )
                 HorizontalDivider(color = financeColors.cardBorder)
+                val fullReasonText = when {
+                    resolvedCategory.personName != null && isIncome -> "Received from ${resolvedCategory.personName}"
+                    resolvedCategory.personName != null && !isIncome -> "Transferred to ${resolvedCategory.personName}"
+                    tx.note.isNotBlank() -> tx.note
+                    isSms -> "Not found"
+                    else -> "—"
+                }
                 DetailRow(
                     icon = Icons.Rounded.Notes,
                     label = if (isSms) "Reason (tap Edit)" else "Reason / Note",
-                    value = tx.note.ifBlank { if (isSms) "Not found" else "—" }
+                    value = fullReasonText
                 )
                 HorizontalDivider(color = financeColors.cardBorder)
                 DetailRow(
@@ -672,6 +693,15 @@ fun TransactionDetailSheet(
                     label = "Account & Source",
                     value = if (tx.paymentMethod.isNotBlank()) "${tx.paymentMethod} (${tx.source.label})" else tx.source.label
                 )
+                val counterparty = tx.counterpartyAccountMasked?.takeIf { it.isNotBlank() }
+                if (counterparty != null) {
+                    HorizontalDivider(color = financeColors.cardBorder)
+                    DetailRow(
+                        icon = Icons.Rounded.Tag,
+                        label = "Account",
+                        value = counterparty
+                    )
+                }
                 if (balanceAfter != null) {
                     HorizontalDivider(color = financeColors.cardBorder)
                     DetailRow(

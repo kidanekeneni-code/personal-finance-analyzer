@@ -32,6 +32,14 @@ Personal Finance Analyzer is designed to deliver crystal-clear visibility into y
 3. **Matte Payno/Coal Credit-Card Style My Accounts**:
    - Redesigned **My accounts** on Home into a horizontal scrollable row of matte credit-card proportioned (`~1.6:1`, `20dp` corners) cards with the next card peeking at the right edge and a `View all` shortcut on the heading.
    - Strictly uses our **matte Payno light / coal dark palette** (no glossy gradients) with each provider's colour used only as a small icon chip & accent dot, contactless icon top-right, clear `Total Balance` in ETB, honest reason, real masked account digits (`•••• 1234` only when present in SMS, otherwise `••••`), and real latest SMS date (`MM/yy`) bottom-right. Tapping any card opens its Account Detail.
+4. **Clean Reason Display — Name Only Everywhere & Separate Masked Account**:
+   - In all lists, rows, cards, and charts (Home leaderboard podium & pill rows, Latest transactions, Activity rows, Trending, Statistics charts/legends for expenses and incomes, Category Detail, search, export reason column, notifications): reasons display **NAME ONLY** (e.g. `Amerti`, `Coffee`, `Internet`, `Lunch`, `Breakfast`, `Transport`). Strips all action prefixes (`Received from`, `Transferred to`, `Sent to`, `Paid for`, etc.) and all account/phone/reference digits.
+   - Grouping: `Received` grouped by sender name, `Sent` grouped by receiver name, other reasons by category (Coffee, Internet, Lunch, etc.).
+   - Counterparty accounts are cleanly isolated: full wording (e.g. `Received from Amerti Kidane` / `Transferred to <Name>`) and the separate masked account row (`Account: ••••1234`, only when real digits are known) appear exclusively inside the **Transaction Detail** card.
+   - Automatic idempotent Room database migration (v6 → v7) adds `counterpartyAccountMasked` to transactions and pending SMS tables, cleans legacy notes, and separates masked digits without data loss.
+5. **Statistics Chart Periods (`Daily | Weekly | Monthly`)**:
+   - Both **Spending by Category** (expense donut) and **Where money is coming from** (income donut) now feature an animated oval sliding pill toggle (`Daily | Weekly | Monthly`), defaulting to **Monthly**.
+   - `Daily` shows today's transactions by Reason Category (with date, amount, %, and coloured segments); `Weekly` covers the current Mon–Sun week; `Monthly` covers the active calendar month, with honest date subtitles and honest empty states per period.
 
 ---
 

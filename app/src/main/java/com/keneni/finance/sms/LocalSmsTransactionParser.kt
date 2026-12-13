@@ -22,7 +22,8 @@ data class ParsedSmsIncome(
     val referenceId: String?,
     val dedupeKey: String,
     val bodyPreview: String,
-    val reason: String = ""
+    val reason: String = "",
+    val counterpartyAccountMasked: String? = null
 )
 
 data class DetectedAccountBalance(
@@ -49,7 +50,8 @@ data class ParsedSmsMovement(
     val referenceId: String?,
     val dedupeKey: String,
     val reason: String = "",
-    val bodyPreview: String = ""
+    val bodyPreview: String = "",
+    val counterpartyAccountMasked: String? = null
 )
 
 data class AccountMovement(
@@ -444,7 +446,10 @@ object LocalSmsTransactionParser {
         if (lower in genericPartyStopWords) return ""
         if (lower.startsWith("your ") || lower.startsWith("account ")) return ""
         if (lower.startsWith("ac ") || lower.startsWith("a/c")) return ""
-        return cleaned
+        // Strip any residual numbers/asterisks so reasons show NAME ONLY
+        val nameOnly = cleaned.replace(Regex("""[\d*]+"""), " ").replace(Regex("""\s+"""), " ").trim()
+        if (nameOnly.isEmpty() || !nameOnly.any { it.isLetter() }) return ""
+        return nameOnly
     }
 
     private fun sanitizeCandidate(raw: String): String {
@@ -461,6 +466,10 @@ object LocalSmsTransactionParser {
         // Strip leading "account" / "acc" / "a/c" boilerplate if followed by nothing meaningful
         text = text.replace(Regex("""(?i)\b(?:account|acct|acc|a/c)\s*(?:no\.?|number|#)?\s*(?=\s|$)"""), " ")
 
+        // Strip any standalone digit runs or asterisk runs
+        text = text.replace(Regex("""\b[\d*]{3,}\b"""), " ")
+        text = text.replace(Regex("""\b(?:\d+[*]+|[*]+\d+)[\d*]*\b"""), " ")
+
         // Collapse whitespace and trim stray punctuation
         text = text
             .replace(Regex("""\s+"""), " ")
@@ -471,13 +480,9 @@ object LocalSmsTransactionParser {
         // Strip dangling prepositions at the end ("to", "at", "on", "for", "from", "with", "by", "via", "of")
         text = text.replace(Regex("""(?i)\s+\b(?:to|at|on|for|from|with|by|via|of|in|the|a|an)$"""), "").trim()
 
-        // Must contain at least one letter or a masked pattern (digits with asterisks like 0911****44)
+        // Must contain at least one letter
         val hasLetter = text.any { it.isLetter() }
-        val isMaskedIdentifier = text.contains('*') && text.any { it.isDigit() }
-        if (!hasLetter && !isMaskedIdentifier) return ""
-
-        // Reject if residual contains any long unmasked digit run (safety guard against account/phone leak)
-        if (Regex("""\d{7,}""").containsMatchIn(text)) return ""
+        if (!hasLetter) return ""
 
         // Reject if residual still mentions balance or reference
         val lower = text.lowercase(Locale.US)
@@ -535,8 +540,21 @@ object LocalSmsTransactionParser {
             zoneId = zoneId
         )
 
-        val reason = extractReasonFromNormalized(normalizedBody, lower)
+        val rawReason = extractReasonFromNormalized(normalizedBody, lower)
         val preview = normalizedBody.take(180)
+        val bodyAccount = com.keneni.finance.data.local.ReasonCategoryClassifier.extractPartyAndAccount(
+            normalizedBody,
+            com.keneni.finance.data.local.entity.TransactionType.INCOME
+        ).maskedAccount
+        val party = com.keneni.finance.data.local.ReasonCategoryClassifier.extractPartyAndAccount(
+            rawReason,
+            com.keneni.finance.data.local.entity.TransactionType.INCOME
+        )
+        val cleanReason = if (party.isPersonTransfer && party.personName != null) {
+            party.cleanReason
+        } else {
+            rawReason
+        }
         return ParsedSmsIncome(
             sender = sender,
             rawSender = rawSender?.trim().orEmpty(),
@@ -545,7 +563,8 @@ object LocalSmsTransactionParser {
             referenceId = referenceId,
             dedupeKey = dedupeKey,
             bodyPreview = preview,
-            reason = reason
+            reason = cleanReason,
+            counterpartyAccountMasked = party.maskedAccount ?: bodyAccount
         )
     }
 
@@ -696,7 +715,8 @@ object LocalSmsTransactionParser {
                 referenceId = incoming.referenceId,
                 dedupeKey = key,
                 reason = incoming.reason,
-                bodyPreview = incoming.bodyPreview
+                bodyPreview = incoming.bodyPreview,
+                counterpartyAccountMasked = incoming.counterpartyAccountMasked
             )
         }
 
@@ -709,7 +729,20 @@ object LocalSmsTransactionParser {
         if (!amount.isFinite() || amount <= 0.0) return null
 
         val refId = extractReferenceId(normalizedBody)
-        val reason = extractReason(rawSender, body)
+        val rawReason = extractReason(rawSender, body)
+        val bodyAccount = com.keneni.finance.data.local.ReasonCategoryClassifier.extractPartyAndAccount(
+            normalizedBody,
+            com.keneni.finance.data.local.entity.TransactionType.EXPENSE
+        ).maskedAccount
+        val party = com.keneni.finance.data.local.ReasonCategoryClassifier.extractPartyAndAccount(
+            rawReason,
+            com.keneni.finance.data.local.entity.TransactionType.EXPENSE
+        )
+        val reason = if (party.isPersonTransfer && party.personName != null) {
+            party.cleanReason
+        } else {
+            rawReason
+        }
         val key = buildMovementDedupeKey(
             sender = sender,
             isIncoming = false,
@@ -728,7 +761,8 @@ object LocalSmsTransactionParser {
             referenceId = refId,
             dedupeKey = key,
             reason = reason,
-            bodyPreview = normalizedBody.take(160)
+            bodyPreview = normalizedBody.take(160),
+            counterpartyAccountMasked = party.maskedAccount ?: bodyAccount
         )
     }
 

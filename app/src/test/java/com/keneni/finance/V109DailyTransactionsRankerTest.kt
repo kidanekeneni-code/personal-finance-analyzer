@@ -99,8 +99,8 @@ class V109DailyTransactionsRankerTest {
         assertEquals(2, podium.leftSecond?.rank)
         assertEquals(DailyRankBadge.SILVER, podium.leftSecond?.badge)
 
-        // #3 Right = Bronze (Food 180)
-        assertEquals("Food", podium.rightThird?.reasonCategoryName)
+        // #3 Right = Bronze (Lunch 180)
+        assertEquals("Lunch", podium.rightThird?.reasonCategoryName)
         assertEquals(3, podium.rightThird?.rank)
         assertEquals(DailyRankBadge.BRONZE, podium.rightThird?.badge)
 

@@ -63,7 +63,8 @@ data class TransactionEntity(
     val paymentMethod: String = "Cash",
     val source: TransactionSource = TransactionSource.MANUAL,
     val isApproved: Boolean = true,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val counterpartyAccountMasked: String? = null
 )
 
 data class TransactionWithCategory(
@@ -105,7 +106,8 @@ data class PendingSmsEntity(
     val bodyPreview: String = "",
     val detectedReason: String = "",
     val isApproved: Boolean = false,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val counterpartyAccountMasked: String? = null
 )
 
 @Entity(tableName = "handled_sms_keys")

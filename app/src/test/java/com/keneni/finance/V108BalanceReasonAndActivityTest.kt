@@ -201,9 +201,14 @@ class V108BalanceReasonAndActivityTest {
         assertEquals("Transport", ReasonCategoryClassifier.classify("Ride to office", TransactionType.EXPENSE).name)
         assertEquals("Transport", ReasonCategoryClassifier.classify("Taxi", TransactionType.EXPENSE).name)
 
-        // Person transfer / income source
-        assertEquals("Transfer to Abebe", ReasonCategoryClassifier.classify("Transfer to Abebe", TransactionType.EXPENSE).name)
-        assertEquals("Received from Sara", ReasonCategoryClassifier.classify("Received from Sara", TransactionType.INCOME).name)
+        // Person transfer / income source -> name-only display label
+        val transferAbebe = ReasonCategoryClassifier.classify("Transfer to Abebe", TransactionType.EXPENSE)
+        assertEquals("Abebe", transferAbebe.name)
+        assertEquals("Transferred to Abebe", transferAbebe.fullDetailWording)
+
+        val receivedSara = ReasonCategoryClassifier.classify("Received from Sara", TransactionType.INCOME)
+        assertEquals("Sara", receivedSara.name)
+        assertEquals("Received from Sara", receivedSara.fullDetailWording)
 
         // User-typed custom reason creates its own title-cased category
         val custom = ReasonCategoryClassifier.classify("gym membership", TransactionType.EXPENSE)

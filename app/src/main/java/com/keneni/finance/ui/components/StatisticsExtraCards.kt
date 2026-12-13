@@ -178,8 +178,13 @@ fun IncomeSourcesCard(
     slices: List<IncomeSourceSlice>,
     totalIncome: Double,
     currencyCode: String,
+    selectedPeriodIndex: Int = 2,
+    onPeriodSelected: (Int) -> Unit = {},
+    periodSubtitle: String = "",
+    emptyStateMessage: String = "No approved income in this period.",
     onSelectSource: (IncomeSourceSlice) -> Unit
 ) {
+    val financeColors = LocalFinanceColors.current
     val donutSlices = slices.map { slice ->
         CategorySlice(
             categoryId = slice.id,
@@ -206,11 +211,31 @@ fun IncomeSourcesCard(
             Text(
                 text = "Income",
                 style = MaterialTheme.typography.labelMedium,
-                color = LocalFinanceColors.current.income
+                color = financeColors.income
             )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(12.dp))
+
+        PaynoOvalPillToggle(
+            options = listOf("Daily", "Weekly", "Monthly"),
+            selectedIndex = selectedPeriodIndex,
+            onSelect = onPeriodSelected,
+            isDarkTheme = financeColors.isDark,
+            height = 36.dp,
+            optionTagPrefix = "stats_income_period"
+        )
+
+        if (periodSubtitle.isNotBlank()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = periodSubtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
 
         Box(
             modifier = Modifier.fillMaxWidth(),
@@ -231,7 +256,7 @@ fun IncomeSourcesCard(
 
         if (slices.isEmpty()) {
             Text(
-                text = "No approved income in this period.",
+                text = emptyStateMessage,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

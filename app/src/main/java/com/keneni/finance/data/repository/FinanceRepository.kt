@@ -149,6 +149,14 @@ class FinanceRepository(
         database.withTransaction {
             val categories = categoryDao.getAllCategoriesSnapshot().toMutableList()
             val cleanNote = ReasonCategoryClassifier.sanitizeReasonInput(transaction.note)
+            val party = ReasonCategoryClassifier.extractPartyAndAccount(transaction.note, transaction.type)
+            val noteToSave = if (party.isPersonTransfer && party.personName != null) {
+                party.cleanReason
+            } else {
+                cleanNote
+            }
+            val accountToSave = party.maskedAccount ?: transaction.counterpartyAccountMasked
+
             val resolvedTx = if (cleanNote.isNotEmpty()) {
                 val fallbackCatName = categories.firstOrNull { it.id == transaction.categoryId }?.name
                     ?: transaction.title
@@ -161,7 +169,9 @@ class FinanceRepository(
                 val targetCat = findOrCreateReasonCategoryInTx(classified, categories)
                 transaction.copy(
                     categoryId = targetCat.id,
-                    title = targetCat.name
+                    title = targetCat.name,
+                    note = noteToSave,
+                    counterpartyAccountMasked = accountToSave
                 )
             } else {
                 val chosenCat = categories.firstOrNull { it.id == transaction.categoryId }
@@ -170,9 +180,13 @@ class FinanceRepository(
                         ReasonCategoryClassifier.defaultMeta(ReasonCategoryClassifier.CATEGORY_NOT_FOUND, transaction.type),
                         categories
                     )
-                    transaction.copy(categoryId = notFound.id, title = notFound.name)
+                    transaction.copy(
+                        categoryId = notFound.id,
+                        title = notFound.name,
+                        counterpartyAccountMasked = accountToSave
+                    )
                 } else {
-                    transaction
+                    transaction.copy(counterpartyAccountMasked = accountToSave)
                 }
             }
 
@@ -281,7 +295,8 @@ class FinanceRepository(
                     paymentMethod = movement.sender.displayName,
                     source = TransactionSource.SMS,
                     isApproved = true,
-                    createdAt = movement.dateEpochMillis
+                    createdAt = movement.dateEpochMillis,
+                    counterpartyAccountMasked = movement.counterpartyAccountMasked
                 )
                 val insertedId = transactionDao.insertTransaction(txEntity)
                 existingSmsTxs.add(txEntity.copy(id = insertedId))
@@ -342,7 +357,8 @@ class FinanceRepository(
                     dedupeKey = parsed.dedupeKey,
                     bodyPreview = parsed.bodyPreview,
                     detectedReason = parsed.reason,
-                    isApproved = false
+                    isApproved = false,
+                    counterpartyAccountMasked = parsed.counterpartyAccountMasked
                 )
             )
             val success = insertedId != -1L
@@ -415,7 +431,8 @@ class FinanceRepository(
                     paymentMethod = pending.senderName,
                     source = TransactionSource.SMS,
                     isApproved = true,
-                    createdAt = System.currentTimeMillis()
+                    createdAt = System.currentTimeMillis(),
+                    counterpartyAccountMasked = pending.counterpartyAccountMasked
                 )
             )
             true
@@ -434,7 +451,8 @@ class FinanceRepository(
                 id = 0L,
                 source = TransactionSource.SMS,
                 isApproved = true,
-                paymentMethod = editedTx.paymentMethod.ifBlank { pending.senderName }
+                paymentMethod = editedTx.paymentMethod.ifBlank { pending.senderName },
+                counterpartyAccountMasked = editedTx.counterpartyAccountMasked ?: pending.counterpartyAccountMasked
             )
             transactionDao.insertTransaction(approvedTx)
             true

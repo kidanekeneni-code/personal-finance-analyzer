@@ -63,6 +63,7 @@ import com.keneni.finance.ui.components.FinanceCard
 import com.keneni.finance.ui.components.IncomeSourceTransactionsSheet
 import com.keneni.finance.ui.components.IncomeSourcesCard
 import com.keneni.finance.ui.components.MonthlyCashflowBarChart
+import com.keneni.finance.ui.components.PaynoOvalPillToggle
 import com.keneni.finance.ui.components.TransactionDetailSheet
 import com.keneni.finance.ui.components.TransactionEditorSheet
 import com.keneni.finance.ui.components.TransactionRowItem
@@ -77,6 +78,7 @@ import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.util.IncomeSourceSlice
 import com.keneni.finance.ui.util.SpendingReasonSlice
 import com.keneni.finance.ui.util.StatisticsAnalyticsCalculator
+import com.keneni.finance.ui.util.StatisticsChartPeriod
 import com.keneni.finance.ui.viewmodel.AnalyticsUiState
 import com.keneni.finance.ui.viewmodel.AnalyticsViewModel
 import com.keneni.finance.ui.viewmodel.StatisticsPeriod
@@ -127,6 +129,111 @@ fun AnalyticsScreen(
     var selectedDetailItem by remember { mutableStateOf<TransactionWithCategory?>(null) }
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
 
+    var expenseChartPeriodIndex by remember { mutableStateOf(2) } // 0: Daily, 1: Weekly, 2: Monthly (default Monthly)
+    var incomeChartPeriodIndex by remember { mutableStateOf(2) }  // 0: Daily, 1: Weekly, 2: Monthly (default Monthly)
+
+    val today = remember(uiState.dailyReview.selectedDate) { uiState.dailyReview.selectedDate }
+    val currentWeekStart = remember(today) { today.with(java.time.DayOfWeek.MONDAY) }
+    val currentWeekEnd = remember(today) { today.with(java.time.DayOfWeek.SUNDAY) }
+
+    val expensePeriod = when (expenseChartPeriodIndex) {
+        0 -> StatisticsChartPeriod.DAILY
+        1 -> StatisticsChartPeriod.WEEKLY
+        else -> StatisticsChartPeriod.MONTHLY
+    }
+    val incomePeriod = when (incomeChartPeriodIndex) {
+        0 -> StatisticsChartPeriod.DAILY
+        1 -> StatisticsChartPeriod.WEEKLY
+        else -> StatisticsChartPeriod.MONTHLY
+    }
+
+    val currentExpenseTransactions = remember(uiState.allApprovedTransactions, expensePeriod, today, uiState.effectiveReferenceMonth) {
+        StatisticsAnalyticsCalculator.filterTransactionsForChartPeriod(
+            transactions = uiState.allApprovedTransactions,
+            type = com.keneni.finance.data.local.entity.TransactionType.EXPENSE,
+            period = expensePeriod,
+            referenceDate = today,
+            referenceMonth = uiState.effectiveReferenceMonth
+        )
+    }
+
+    val currentExpenseReasonSlices = remember(currentExpenseTransactions) {
+        StatisticsAnalyticsCalculator.computeSpendingByReason(currentExpenseTransactions)
+    }
+
+    val currentExpenseCategoryCounts = remember(currentExpenseReasonSlices) {
+        val counts = mutableMapOf<Long, Int>()
+        currentExpenseReasonSlices.forEachIndexed { idx, reasonSlice ->
+            val sliceId = reasonSlice.categoryId?.takeIf { id ->
+                currentExpenseReasonSlices.count { it.categoryId == id } == 1
+            } ?: -(idx + 1L)
+            counts[sliceId] = reasonSlice.transactionCount
+        }
+        counts
+    }
+
+    val currentExpenseCategorySlices = remember(currentExpenseReasonSlices) {
+        currentExpenseReasonSlices.mapIndexed { idx, reasonSlice ->
+            val sliceId = reasonSlice.categoryId?.takeIf { id ->
+                currentExpenseReasonSlices.count { it.categoryId == id } == 1
+            } ?: -(idx + 1L)
+            CategorySlice(
+                categoryId = sliceId,
+                name = reasonSlice.label,
+                iconKey = reasonSlice.categoryIconKey ?: "other_expense",
+                colorHex = reasonSlice.categoryColorHex,
+                amount = reasonSlice.amount,
+                percentage = reasonSlice.percentage
+            )
+        }
+    }
+
+    val currentExpenseTotal = remember(currentExpenseTransactions) {
+        currentExpenseTransactions.sumOf { it.transaction.amount }
+    }
+
+    val expensePeriodSubtitle = when (expensePeriod) {
+        StatisticsChartPeriod.DAILY -> "Today, ${FinanceFormatters.formatShortDate(today)}"
+        StatisticsChartPeriod.WEEKLY -> "${FinanceFormatters.formatShortDate(currentWeekStart)} – ${FinanceFormatters.formatShortDate(currentWeekEnd)}"
+        StatisticsChartPeriod.MONTHLY -> FinanceFormatters.formatYearMonth(uiState.effectiveReferenceMonth)
+    }
+
+    val expenseEmptyStateMessage = when (expensePeriod) {
+        StatisticsChartPeriod.DAILY -> "No expenses today."
+        StatisticsChartPeriod.WEEKLY -> "No expenses this week."
+        StatisticsChartPeriod.MONTHLY -> "No approved expenses in this month."
+    }
+
+    val currentIncomeTransactions = remember(uiState.allApprovedTransactions, incomePeriod, today, uiState.effectiveReferenceMonth) {
+        StatisticsAnalyticsCalculator.filterTransactionsForChartPeriod(
+            transactions = uiState.allApprovedTransactions,
+            type = com.keneni.finance.data.local.entity.TransactionType.INCOME,
+            period = incomePeriod,
+            referenceDate = today,
+            referenceMonth = uiState.effectiveReferenceMonth
+        )
+    }
+
+    val currentIncomeSourceSlices = remember(currentIncomeTransactions) {
+        StatisticsAnalyticsCalculator.computeIncomeSources(currentIncomeTransactions)
+    }
+
+    val currentIncomeTotal = remember(currentIncomeTransactions) {
+        currentIncomeTransactions.sumOf { it.transaction.amount }
+    }
+
+    val incomePeriodSubtitle = when (incomePeriod) {
+        StatisticsChartPeriod.DAILY -> "Today, ${FinanceFormatters.formatShortDate(today)}"
+        StatisticsChartPeriod.WEEKLY -> "${FinanceFormatters.formatShortDate(currentWeekStart)} – ${FinanceFormatters.formatShortDate(currentWeekEnd)}"
+        StatisticsChartPeriod.MONTHLY -> FinanceFormatters.formatYearMonth(uiState.effectiveReferenceMonth)
+    }
+
+    val incomeEmptyStateMessage = when (incomePeriod) {
+        StatisticsChartPeriod.DAILY -> "No income today."
+        StatisticsChartPeriod.WEEKLY -> "No income this week."
+        StatisticsChartPeriod.MONTHLY -> "No approved income in this month."
+    }
+
     LaunchedEffect(initialSelectedCategoryId, initialSelectedReasonLabel) {
         if (!initialSelectedReasonLabel.isNullOrBlank()) {
             selectedReasonLabel = initialSelectedReasonLabel
@@ -139,27 +246,32 @@ fun AnalyticsScreen(
         }
     }
 
-    val activeCategorySlice = remember(uiState.expenseCategorySlices, selectedCategoryId) {
+    val activeCategorySlice = remember(currentExpenseCategorySlices, uiState.expenseCategorySlices, selectedCategoryId) {
         selectedCategoryId?.let { id ->
-            uiState.expenseCategorySlices.firstOrNull { it.categoryId == id }
+            currentExpenseCategorySlices.firstOrNull { it.categoryId == id }
+                ?: uiState.expenseCategorySlices.firstOrNull { it.categoryId == id }
         }
     }
 
-    val activeReasonSlice = remember(uiState.spendingReasonSlices, selectedReasonLabel) {
+    val activeReasonSlice = remember(currentExpenseReasonSlices, uiState.spendingReasonSlices, selectedReasonLabel) {
         selectedReasonLabel?.let { label ->
-            uiState.spendingReasonSlices.firstOrNull { it.label.equals(label, ignoreCase = true) }
+            currentExpenseReasonSlices.firstOrNull { it.label.equals(label, ignoreCase = true) }
+                ?: uiState.spendingReasonSlices.firstOrNull { it.label.equals(label, ignoreCase = true) }
         }
     }
 
-    val activeIncomeSource: IncomeSourceSlice? = remember(uiState.incomeSourceSlices, selectedIncomeSourceId) {
+    val activeIncomeSource: IncomeSourceSlice? = remember(currentIncomeSourceSlices, uiState.incomeSourceSlices, selectedIncomeSourceId) {
         selectedIncomeSourceId?.let { id ->
-            uiState.incomeSourceSlices.firstOrNull { it.id == id }
+            currentIncomeSourceSlices.firstOrNull { it.id == id }
+                ?: uiState.incomeSourceSlices.firstOrNull { it.id == id }
         }
     }
 
     val activeCategoryDetail = remember(
         activeCategorySlice,
         activeReasonSlice,
+        currentExpenseTransactions,
+        currentExpenseTotal,
         uiState.periodExpenseTransactions,
         uiState.periodExpense
     ) {
@@ -168,21 +280,25 @@ fun AnalyticsScreen(
                 title = activeReasonSlice.label,
                 isReasonFilter = true,
                 matchingTransactions = activeReasonSlice.transactions,
-                totalPeriodExpenses = uiState.periodExpense,
+                totalPeriodExpenses = if (currentExpenseTotal > 0.0) currentExpenseTotal else uiState.periodExpense,
                 categoryId = activeReasonSlice.categoryId,
                 iconKey = activeReasonSlice.categoryIconKey,
                 colorHex = activeReasonSlice.categoryColorHex,
                 providerSender = activeReasonSlice.providerSender
             )
             activeCategorySlice != null -> {
-                val matching = uiState.periodExpenseTransactions.filter {
+                val matching = currentExpenseTransactions.filter {
                     it.transaction.categoryId == activeCategorySlice.categoryId
+                }.ifEmpty {
+                    uiState.periodExpenseTransactions.filter {
+                        it.transaction.categoryId == activeCategorySlice.categoryId
+                    }
                 }
                 StatisticsAnalyticsCalculator.computeCategoryOrReasonDetail(
                     title = activeCategorySlice.name,
                     isReasonFilter = false,
                     matchingTransactions = matching,
-                    totalPeriodExpenses = uiState.periodExpense,
+                    totalPeriodExpenses = if (currentExpenseTotal > 0.0) currentExpenseTotal else uiState.periodExpense,
                     categoryId = activeCategorySlice.categoryId,
                     iconKey = activeCategorySlice.iconKey,
                     colorHex = activeCategorySlice.colorHex
@@ -419,22 +535,40 @@ fun AnalyticsScreen(
                         Text(
                             text = "Expenses",
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = financeColors.expense
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    PaynoOvalPillToggle(
+                        options = listOf("Daily", "Weekly", "Monthly"),
+                        selectedIndex = expenseChartPeriodIndex,
+                        onSelect = { expenseChartPeriodIndex = it },
+                        isDarkTheme = financeColors.isDark,
+                        height = 36.dp,
+                        optionTagPrefix = "stats_expense_period"
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = expensePeriodSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     Box(
                         modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.Center
                     ) {
                         val highlightedSliceId = selectedReasonLabel?.let { lbl ->
-                            uiState.expenseCategorySlices.firstOrNull { it.name.equals(lbl, ignoreCase = true) }?.categoryId
+                            currentExpenseCategorySlices.firstOrNull { it.name.equals(lbl, ignoreCase = true) }?.categoryId
                         } ?: selectedCategoryId
                         CategoryDonutChart(
-                            slices = uiState.expenseCategorySlices,
-                            totalAmount = uiState.periodExpense,
+                            slices = currentExpenseCategorySlices,
+                            totalAmount = currentExpenseTotal,
                             currencyCode = uiState.currencyCode,
                             centerLabel = "Expenses",
                             selectedCategoryId = highlightedSliceId,
@@ -447,9 +581,9 @@ fun AnalyticsScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    if (uiState.expenseCategorySlices.isEmpty()) {
+                    if (currentExpenseCategorySlices.isEmpty()) {
                         Text(
-                            text = "No approved expenses in this period.",
+                            text = expenseEmptyStateMessage,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -461,10 +595,10 @@ fun AnalyticsScreen(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            uiState.expenseCategorySlices.forEach { slice ->
+                            currentExpenseCategorySlices.forEach { slice ->
                                 CategoryLegendRow(
                                     slice = slice,
-                                    transactionCount = uiState.categoryTransactionCounts[slice.categoryId] ?: 0,
+                                    transactionCount = currentExpenseCategoryCounts[slice.categoryId] ?: 0,
                                     currencyCode = uiState.currencyCode,
                                     onClick = {
                                         selectedCategoryId = null
@@ -480,9 +614,13 @@ fun AnalyticsScreen(
             // Chart 3: Where money is coming from (Income sources donut + %)
             item(key = "stats_income_sources") {
                 IncomeSourcesCard(
-                    slices = uiState.incomeSourceSlices,
-                    totalIncome = uiState.periodIncome,
+                    slices = currentIncomeSourceSlices,
+                    totalIncome = currentIncomeTotal,
                     currencyCode = uiState.currencyCode,
+                    selectedPeriodIndex = incomeChartPeriodIndex,
+                    onPeriodSelected = { incomeChartPeriodIndex = it },
+                    periodSubtitle = incomePeriodSubtitle,
+                    emptyStateMessage = incomeEmptyStateMessage,
                     onSelectSource = { source -> selectedIncomeSourceId = source.id }
                 )
             }

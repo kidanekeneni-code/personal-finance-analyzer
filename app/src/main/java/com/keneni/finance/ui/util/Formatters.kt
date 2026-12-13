@@ -19,6 +19,7 @@ object FinanceFormatters {
     private val shortMonthFormatter = DateTimeFormatter.ofPattern("MMM", Locale.US)
     private val mediumDateFormatter = DateTimeFormatter.ofPattern("MMM dd, yyyy", Locale.US)
     private val shortDateFormatter = DateTimeFormatter.ofPattern("EEE, MMM dd", Locale.US)
+    private val shortDateOnlyFormatter = DateTimeFormatter.ofPattern("MMM dd", Locale.US)
 
     fun formatMoney(amount: Double, currencyCode: String, showSign: Boolean = false): String {
         val safeAmount = if (amount.isFinite()) amount else 0.0
@@ -67,6 +68,8 @@ object FinanceFormatters {
         val date = toLocalDate(epochMillis)
         return date.format(mediumDateFormatter)
     }
+
+    fun formatShortDate(date: LocalDate): String = date.format(shortDateOnlyFormatter)
 
     fun formatRelativeDateHeader(epochMillis: Long): String {
         val date = toLocalDate(epochMillis)

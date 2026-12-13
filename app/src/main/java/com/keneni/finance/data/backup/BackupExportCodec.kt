@@ -53,11 +53,12 @@ object BackupExportCodec {
                 .toLocalDate()
                 .format(dateFormatter)
             val categoryName = categoriesById[tx.categoryId]?.name ?: "Other"
-            val description = when {
+            val rawReason = when {
                 tx.note.isNotBlank() -> tx.note
                 !tx.title.equals(categoryName, ignoreCase = true) -> tx.title
                 else -> ""
             }
+            val description = com.keneni.finance.data.local.ReasonCategoryClassifier.stripReasonLabelPrefixesAndDigits(rawReason, tx.type)
             val row = listOf(
                 csvEscape(isoDate),
                 csvEscape(tx.type.name),
@@ -135,8 +136,11 @@ object BackupExportCodec {
             sb.append("      \"paymentMethod\": ").append(jsonString(tx.paymentMethod)).append(",\n")
             sb.append("      \"source\": ").append(jsonString(tx.source.name)).append(",\n")
             sb.append("      \"isApproved\": ").append(tx.isApproved).append(",\n")
-            sb.append("      \"createdAt\": ").append(tx.createdAt).append("\n")
-            sb.append("    }")
+            sb.append("      \"createdAt\": ").append(tx.createdAt)
+            if (tx.counterpartyAccountMasked != null) {
+                sb.append(",\n      \"counterpartyAccountMasked\": ").append(jsonString(tx.counterpartyAccountMasked))
+            }
+            sb.append("\n    }")
             if (idx < transactions.lastIndex) sb.append(',')
             sb.append('\n')
         }
@@ -255,6 +259,7 @@ object BackupExportCodec {
 
             val isApproved = obj.requireBoolean("isApproved")
             val createdAt = obj.optionalLong("createdAt", dateEpochMillis)
+            val counterpartyAccountMasked = obj.optionalNullableString("counterpartyAccountMasked")
 
             transactions.add(
                 TransactionEntity(
@@ -268,7 +273,8 @@ object BackupExportCodec {
                     paymentMethod = paymentMethod,
                     source = source,
                     isApproved = isApproved,
-                    createdAt = createdAt
+                    createdAt = createdAt,
+                    counterpartyAccountMasked = counterpartyAccountMasked
                 )
             )
         }
@@ -345,6 +351,12 @@ private fun JsonNode.Obj.optionalString(key: String, default: String): String {
     val value = entries[key] ?: return default
     return (value as? JsonNode.Str)?.value
         ?: throw IllegalArgumentException("Field '$key' must be a string.")
+}
+
+private fun JsonNode.Obj.optionalNullableString(key: String): String? {
+    val value = entries[key] ?: return null
+    if (value is JsonNode.Null) return null
+    return (value as? JsonNode.Str)?.value
 }
 
 private fun JsonNode.Obj.requireBoolean(key: String): Boolean {

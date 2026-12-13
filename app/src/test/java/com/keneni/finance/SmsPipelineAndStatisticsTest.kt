@@ -158,7 +158,7 @@ class SmsPipelineAndStatisticsTest {
 
         val reasons = StatisticsAnalyticsCalculator.computeSpendingByReason(expenses)
         assertEquals(2, reasons.size)
-        assertEquals("Food", reasons[0].label)
+        assertEquals("Lunch", reasons[0].label)
         assertEquals(80.0, reasons[0].amount, 0.01)
         assertEquals(1, reasons[0].transactionCount)
 
@@ -225,7 +225,7 @@ class SmsPipelineAndStatisticsTest {
         assertEquals(2, sources.size)
         assertEquals("Salary", sources[0].label)
         assertEquals(75f, sources[0].percentage, 0.2f)
-        assertEquals("Received from Abebe", sources[1].label)
+        assertEquals("Abebe", sources[1].label)
         assertEquals(25f, sources[1].percentage, 0.2f)
         assertEquals(100f, sources.sumOf { it.percentage.toDouble() }.toFloat(), 0.2f)
     }

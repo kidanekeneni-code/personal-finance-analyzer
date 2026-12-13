@@ -17,6 +17,12 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+enum class StatisticsChartPeriod(val label: String) {
+    DAILY("Daily"),
+    WEEKLY("Weekly"),
+    MONTHLY("Monthly")
+}
+
 data class SpendingReasonSlice(
     val label: String,
     val amount: Double,
@@ -686,6 +692,40 @@ object StatisticsAnalyticsCalculator {
             percentChange < 0 -> "$base That is ${abs(percentChange)}% less than $prevPhrase."
             else -> "$base That is the same as $prevPhrase."
         }
+    }
+
+    fun filterTransactionsForChartPeriod(
+        transactions: List<TransactionWithCategory>,
+        type: TransactionType,
+        period: StatisticsChartPeriod,
+        referenceDate: LocalDate = LocalDate.now(),
+        referenceMonth: YearMonth = YearMonth.now()
+    ): List<TransactionWithCategory> {
+        val zone = ZoneId.systemDefault()
+        val matchingType = transactions.filter { it.transaction.type == type && it.transaction.isApproved }
+        return when (period) {
+            StatisticsChartPeriod.DAILY -> {
+                matchingType.filter {
+                    Instant.ofEpochMilli(it.transaction.dateEpochMillis).atZone(zone).toLocalDate() == referenceDate
+                }
+            }
+            StatisticsChartPeriod.WEEKLY -> {
+                val weekStart = referenceDate.with(DayOfWeek.MONDAY)
+                val weekEnd = referenceDate.with(DayOfWeek.SUNDAY)
+                matchingType.filter {
+                    val d = Instant.ofEpochMilli(it.transaction.dateEpochMillis).atZone(zone).toLocalDate()
+                    !d.isBefore(weekStart) && !d.isAfter(weekEnd)
+                }
+            }
+            StatisticsChartPeriod.MONTHLY -> {
+                matchingType.filter {
+                    FinanceFormatters.toYearMonth(it.transaction.dateEpochMillis) == referenceMonth
+                }
+            }
+        }.sortedWith(
+            compareByDescending<TransactionWithCategory> { it.transaction.dateEpochMillis }
+                .thenByDescending { it.transaction.createdAt }
+        )
     }
 
     private fun normalizeKey(label: String): String =

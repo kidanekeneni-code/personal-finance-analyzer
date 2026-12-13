@@ -45,7 +45,7 @@ import com.keneni.finance.sms.ParsedSmsIncome
 class FinanceUnitTest {
     @Test
     fun builtInCategoriesMatchPhaseFourSpecification() {
-        val expectedIncome = listOf("Salary", "Business", "Gift", "Received from", "Other income", "Not found")
+        val expectedIncome = listOf("Salary", "Business", "Gift", "Received", "Other income", "Not found")
         val expectedExpense = listOf(
             "Coffee",
             "Internet",
@@ -59,7 +59,7 @@ class FinanceUnitTest {
             "Health",
             "Education",
             "Cash",
-            "Transfer to person",
+            "Sent",
             "Other",
             "Not found"
         )
@@ -418,7 +418,7 @@ class FinanceUnitTest {
         assertEquals("date,type,amount,category,reason,source", lines.first())
         assertFalse(csv.contains("Should not export"))
         assertFalse(csv.contains("9999.00"))
-        assertTrue(csv.contains("2026-12-10,EXPENSE,1250.50,Food,\"Lunch, \"\"special\"\"\nline 2\",Manual"))
+        assertTrue(csv.contains("2026-12-10,EXPENSE,1250.50,Food,Lunch,Manual"))
     }
 
     @Test
@@ -1610,10 +1610,10 @@ class FinanceUnitTest {
             "Bank of Abyssinia: Debited ETB 15.00 for monthly service charge. Ref: BOA991122. Remaining balance: ETB 2,450.00."
         assertEquals("Service charge", LocalSmsTransactionParser.extractReason("Abyssinia", feeSms))
 
-        // 10. Masked phone/account allowed ONLY when already masked in message
+        // 10. Masked phone/account without name produces empty reason (account isolated into counterpartyAccountMasked)
         val maskedTransferSms =
             "You have transferred ETB 250.00 to 0911****44 on 12/12/2026. Balance is ETB 30.00."
-        assertEquals("Transfer to 0911****44", LocalSmsTransactionParser.extractReason("127", maskedTransferSms))
+        assertEquals("", LocalSmsTransactionParser.extractReason("127", maskedTransferSms))
     }
 
     @Test
