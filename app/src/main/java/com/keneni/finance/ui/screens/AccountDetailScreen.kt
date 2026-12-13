@@ -70,7 +70,6 @@ import com.keneni.finance.ui.theme.RichPathCardPrimary
 import com.keneni.finance.ui.theme.RichPathSurface
 import com.keneni.finance.ui.util.AccountMovementsTimeline
 import com.keneni.finance.ui.util.FinanceFormatters
-import com.keneni.finance.ui.util.LocalHideAmounts
 import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.MovementFilterMode
 import com.keneni.finance.ui.util.TimelineMovementItem
@@ -303,7 +302,7 @@ fun AccountDetailScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = FinanceFormatters.formatMoney(currentBalance, currencyCode, hideAmounts = LocalHideAmounts.current),
+                            text = FinanceFormatters.formatMoney(currentBalance, currencyCode),
                             style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -409,7 +408,7 @@ fun AccountDetailScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = FinanceFormatters.formatMoney(timelineSummary.totalIn, currencyCode, hideAmounts = LocalHideAmounts.current),
+                                        text = FinanceFormatters.formatMoney(timelineSummary.totalIn, currencyCode),
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                         color = financeColors.income,
                                         maxLines = 1,
@@ -456,7 +455,7 @@ fun AccountDetailScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = FinanceFormatters.formatMoney(timelineSummary.totalOut, currencyCode, hideAmounts = LocalHideAmounts.current),
+                                        text = FinanceFormatters.formatMoney(timelineSummary.totalOut, currencyCode),
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                         color = financeColors.expense,
                                         maxLines = 1,

@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.keneni.finance.R
 import com.keneni.finance.data.local.entity.TransactionEntity
+import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
 import com.keneni.finance.ui.components.CashflowBucketBarChart
 import com.keneni.finance.ui.components.CategoryDetailOverlay
@@ -79,7 +80,6 @@ import com.keneni.finance.ui.theme.RichPathCardElevated
 import com.keneni.finance.ui.theme.RichPathCardPrimary
 import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.util.IncomeSourceSlice
-import com.keneni.finance.ui.util.LocalHideAmounts
 import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.SpendingReasonSlice
 import com.keneni.finance.ui.util.StatisticsAccountScope
@@ -96,7 +96,8 @@ fun AnalyticsRoute(
     viewModel: AnalyticsViewModel,
     initialSelectedCategoryId: Long? = null,
     initialSelectedReasonLabel: String? = null,
-    onConsumeInitialCategory: () -> Unit = {}
+    onConsumeInitialCategory: () -> Unit = {},
+    onEditCategory: (String, TransactionType) -> Unit = { _, _ -> }
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     AnalyticsScreen(
@@ -109,7 +110,8 @@ fun AnalyticsRoute(
         onDeleteTransaction = viewModel::deleteTransaction,
         initialSelectedCategoryId = initialSelectedCategoryId,
         initialSelectedReasonLabel = initialSelectedReasonLabel,
-        onConsumeInitialCategory = onConsumeInitialCategory
+        onConsumeInitialCategory = onConsumeInitialCategory,
+        onEditCategory = onEditCategory
     )
 }
 
@@ -125,7 +127,8 @@ fun AnalyticsScreen(
     onDeleteTransaction: (Long) -> Unit = {},
     initialSelectedCategoryId: Long? = null,
     initialSelectedReasonLabel: String? = null,
-    onConsumeInitialCategory: () -> Unit = {}
+    onConsumeInitialCategory: () -> Unit = {},
+    onEditCategory: (String, TransactionType) -> Unit = { _, _ -> }
 ) {
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
@@ -407,7 +410,10 @@ fun AnalyticsScreen(
                 selectedCategoryId = null
                 selectedReasonLabel = null
             },
-            onTransactionClick = { item -> selectedDetailItem = item }
+            onTransactionClick = { item -> selectedDetailItem = item },
+            onEditCategory = {
+                onEditCategory(activeCategoryDetail.title, TransactionType.EXPENSE)
+            }
         )
         return
     }
@@ -1002,7 +1008,7 @@ private fun BarFiguresDetailArea(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = FinanceFormatters.formatMoney(income, currencyCode, hideAmounts = LocalHideAmounts.current),
+                        text = FinanceFormatters.formatMoney(income, currencyCode),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = financeColors.income,
                         maxLines = 1,
@@ -1019,7 +1025,7 @@ private fun BarFiguresDetailArea(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = FinanceFormatters.formatMoney(expense, currencyCode, hideAmounts = LocalHideAmounts.current),
+                        text = FinanceFormatters.formatMoney(expense, currencyCode),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = financeColors.expense,
                         maxLines = 1,
@@ -1073,7 +1079,7 @@ private fun CategoryLegendRow(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "${FinanceFormatters.formatMoney(slice.amount, currencyCode, hideAmounts = LocalHideAmounts.current)} (${String.format(Locale.US, "%.1f%%", slice.percentage)})",
+                    text = "${FinanceFormatters.formatMoney(slice.amount, currencyCode)} (${String.format(Locale.US, "%.1f%%", slice.percentage)})",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface
                 )

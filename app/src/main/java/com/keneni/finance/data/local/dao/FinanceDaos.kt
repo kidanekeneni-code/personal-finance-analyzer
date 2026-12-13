@@ -87,6 +87,12 @@ interface TransactionDao {
     @Query("UPDATE transactions SET categoryId = :replacementCategoryId WHERE categoryId = :oldCategoryId")
     suspend fun reassignCategory(oldCategoryId: Long, replacementCategoryId: Long)
 
+    @Query("UPDATE transactions SET title = :newTitle, isCategoryPinned = 1 WHERE categoryId = :categoryId")
+    suspend fun updateTransactionsForRenamedCategory(categoryId: Long, newTitle: String): Int
+
+    @Query("UPDATE transactions SET categoryId = :targetCategoryId, title = :targetTitle, isCategoryPinned = 1 WHERE categoryId = :oldCategoryId")
+    suspend fun reassignCategoryWithTitleAndPin(oldCategoryId: Long, targetCategoryId: Long, targetTitle: String): Int
+
     @Query("DELETE FROM transactions")
     suspend fun deleteAllTransactions()
 }

@@ -16,7 +16,6 @@ import com.keneni.finance.ui.components.PaynoBackground
 import com.keneni.finance.ui.navigation.FinanceAppShell
 import com.keneni.finance.ui.screens.OnboardingScreen
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
-import com.keneni.finance.ui.util.LocalHideAmounts
 import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.LocalizationProvider
 import com.keneni.finance.ui.util.StartupPromptGate
@@ -62,8 +61,7 @@ class MainActivity : ComponentActivity() {
 
             PersonalFinanceTheme(darkTheme = settingsState.isDarkTheme) {
                 CompositionLocalProvider(
-                    LocalStrings provides LocalizationProvider.get(settingsState.languageCode),
-                    LocalHideAmounts provides settingsState.hideAmounts
+                    LocalStrings provides LocalizationProvider.get(settingsState.languageCode)
                 ) {
                     val rootRoute = when {
                         !settingsState.isPreferencesLoaded -> AppRootRoute.LOADING

@@ -51,7 +51,6 @@ import com.keneni.finance.ui.util.DailyFilterType
 import com.keneni.finance.ui.util.DailyTransactionsRanker
 import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.util.HomeTransactionsPeriod
-import com.keneni.finance.ui.util.LocalHideAmounts
 import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.RankedTrendingReasonItem
 import com.keneni.finance.ui.util.StatisticsAnalyticsCalculator
@@ -74,7 +73,8 @@ fun TrendingListScreen(
     initialFilter: DailyFilterType = DailyFilterType.EXPENSES,
     onNavigateBack: () -> Unit,
     onSaveTransaction: (TransactionEntity) -> Unit = {},
-    onDeleteTransaction: (Long) -> Unit = {}
+    onDeleteTransaction: (Long) -> Unit = {},
+    onEditCategory: (String, TransactionType) -> Unit = { _, _ -> }
 ) {
     val financeColors = LocalFinanceColors.current
     val strings = LocalStrings.current
@@ -149,13 +149,18 @@ fun TrendingListScreen(
         )
     }
 
-    // Recompute live matching transactions if edited/deleted while detail is open
+    // Recompute live matching transactions if edited/deleted/renamed while detail is open
     val activeReasonDetail = remember(selectedReasonItem, rankedItems, activeTotal) {
         val chosen = selectedReasonItem ?: return@remember null
+        val chosenCategoryId = chosen.matchingTransactions.firstOrNull()?.transaction?.categoryId
         val liveMatch = rankedItems.firstOrNull {
             it.reasonCategoryName.equals(chosen.reasonCategoryName, ignoreCase = true)
-        } ?: chosen
-        StatisticsAnalyticsCalculator.computeCategoryOrReasonDetail(
+        } ?: chosenCategoryId?.let { id ->
+            rankedItems.firstOrNull { candidate ->
+                candidate.matchingTransactions.any { it.transaction.categoryId == id }
+            }
+        } ?: return@remember null
+        liveMatch to StatisticsAnalyticsCalculator.computeCategoryOrReasonDetail(
             title = liveMatch.reasonCategoryName,
             isReasonFilter = true,
             matchingTransactions = liveMatch.matchingTransactions,
@@ -167,13 +172,15 @@ fun TrendingListScreen(
     }
 
     if (activeReasonDetail != null) {
+        val (liveItem, detailSummary) = activeReasonDetail
         val periodHeader = "${strings.localizePeriodTitle(summary.periodTitle)} • ${summary.periodSubtitle}"
         CategoryDetailOverlay(
-            detail = activeReasonDetail,
+            detail = detailSummary,
             periodLabel = periodHeader,
             currencyCode = currencyCode,
             onNavigateBack = { selectedReasonItem = null },
-            onTransactionClick = { tx -> selectedDetailItem = tx }
+            onTransactionClick = { tx -> selectedDetailItem = tx },
+            onEditCategory = { onEditCategory(liveItem.reasonCategoryName, liveItem.type) }
         )
         return
     }
@@ -306,14 +313,12 @@ fun TrendingListScreen(
                                             FinanceFormatters.formatMoney(
                                                 signedTotal,
                                                 currencyCode,
-                                                showSign = true,
-                                                hideAmounts = LocalHideAmounts.current
+                                                showSign = true
                                             )
                                         } else {
                                             FinanceFormatters.formatMoney(
                                                 0.0,
-                                                currencyCode,
-                                                hideAmounts = LocalHideAmounts.current
+                                                currencyCode
                                             )
                                         },
                                         style = MaterialTheme.typography.titleMedium.copy(

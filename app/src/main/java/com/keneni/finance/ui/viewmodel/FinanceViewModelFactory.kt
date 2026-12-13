@@ -42,7 +42,8 @@ class FinanceViewModelFactory(
 
             modelClass.isAssignableFrom(CategoriesViewModel::class.java) ->
                 CategoriesViewModel(
-                    repository = container.financeRepository
+                    repository = container.financeRepository,
+                    preferencesRepository = container.userPreferencesRepository
                 ) as T
 
             modelClass.isAssignableFrom(NotificationsViewModel::class.java) ->

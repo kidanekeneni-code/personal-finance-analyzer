@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.keneni.finance.data.local.entity.CategoryEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
+import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
 import com.keneni.finance.ui.components.CategoryDetailOverlay
 import com.keneni.finance.ui.components.DailyRankedTransactionRow
@@ -58,7 +59,6 @@ import com.keneni.finance.ui.util.DailySortMode
 import com.keneni.finance.ui.util.DailyTransactionsRanker
 import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.util.HomeTransactionsPeriod
-import com.keneni.finance.ui.util.LocalHideAmounts
 import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.RankedTrendingReasonItem
 import com.keneni.finance.ui.util.StatisticsAnalyticsCalculator
@@ -75,7 +75,8 @@ fun DailyTransactionsScreen(
     initialFilter: DailyFilterType = DailyFilterType.EXPENSES,
     onNavigateBack: () -> Unit,
     onSaveTransaction: (TransactionEntity) -> Unit = {},
-    onDeleteTransaction: (Long) -> Unit = {}
+    onDeleteTransaction: (Long) -> Unit = {},
+    onEditCategory: (String, TransactionType) -> Unit = { _, _ -> }
 ) {
     val financeColors = LocalFinanceColors.current
     val strings = LocalStrings.current
@@ -163,11 +164,16 @@ fun DailyTransactionsScreen(
     // Recompute live Reason Category Detail when tapping any podium item or pill row in Ranked mode
     val activeCategoryDetail = remember(selectedCategoryItem, summary) {
         val chosen = selectedCategoryItem ?: return@remember null
+        val chosenCategoryId = chosen.matchingTransactions.firstOrNull()?.transaction?.categoryId
         val liveMatch = summary.rankedCategories.firstOrNull {
             it.type == chosen.type && it.reasonCategoryName.equals(chosen.reasonCategoryName, ignoreCase = true)
-        } ?: chosen
+        } ?: chosenCategoryId?.let { id ->
+            summary.rankedCategories.firstOrNull { candidate ->
+                candidate.type == chosen.type && candidate.matchingTransactions.any { it.transaction.categoryId == id }
+            }
+        } ?: return@remember null
         val denominator = if (liveMatch.isIncome) summary.totalMoneyIn else summary.totalMoneyOut
-        StatisticsAnalyticsCalculator.computeCategoryOrReasonDetail(
+        liveMatch to StatisticsAnalyticsCalculator.computeCategoryOrReasonDetail(
             title = liveMatch.reasonCategoryName,
             isReasonFilter = true,
             matchingTransactions = liveMatch.matchingTransactions,
@@ -179,12 +185,14 @@ fun DailyTransactionsScreen(
     }
 
     if (activeCategoryDetail != null) {
+        val (liveItem, detailSummary) = activeCategoryDetail
         CategoryDetailOverlay(
-            detail = activeCategoryDetail,
+            detail = detailSummary,
             periodLabel = "${strings.localizePeriodTitle(summary.dateLabel)} • ${summary.subtitleDate}",
             currencyCode = currencyCode,
             onNavigateBack = { selectedCategoryItem = null },
-            onTransactionClick = { tx -> selectedDetailItem = tx }
+            onTransactionClick = { tx -> selectedDetailItem = tx },
+            onEditCategory = { onEditCategory(liveItem.reasonCategoryName, liveItem.type) }
         )
         return
     }
@@ -375,14 +383,12 @@ fun DailyTransactionsScreen(
                                 .padding(horizontal = 14.dp, vertical = 14.dp),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            val hideAmounts = LocalHideAmounts.current
                             DailyTotalStatColumn(
                                 label = strings.moneyIn,
                                 amountText = FinanceFormatters.formatSignedMoney(
                                     amount = summary.totalMoneyIn,
                                     currencyCode = currencyCode,
-                                    isPositive = true,
-                                    hideAmounts = hideAmounts
+                                    isPositive = true
                                 ),
                                 valueColor = financeColors.income,
                                 alignment = Alignment.Start,
@@ -393,8 +399,7 @@ fun DailyTransactionsScreen(
                                 amountText = FinanceFormatters.formatSignedMoney(
                                     amount = summary.totalMoneyOut,
                                     currencyCode = currencyCode,
-                                    isPositive = false,
-                                    hideAmounts = hideAmounts
+                                    isPositive = false
                                 ),
                                 valueColor = financeColors.expense,
                                 alignment = Alignment.CenterHorizontally,
@@ -410,8 +415,7 @@ fun DailyTransactionsScreen(
                                 amountText = FinanceFormatters.formatMoney(
                                     summary.netAmount,
                                     currencyCode,
-                                    showSign = summary.netAmount != 0.0,
-                                    hideAmounts = hideAmounts
+                                    showSign = summary.netAmount != 0.0
                                 ),
                                 valueColor = netColor,
                                 alignment = Alignment.End,

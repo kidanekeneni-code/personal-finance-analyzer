@@ -6,11 +6,13 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.keneni.finance.sms.DetectedAccountBalance
 import com.keneni.finance.sms.SmsBankSender
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.util.Locale
 
 private val Context.financeDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "finance_user_preferences"
@@ -28,10 +30,25 @@ data class UserPreferences(
     val languageCode: String = "en",
     val hasChosenLanguage: Boolean = false,
     val hasCompletedHowToUseGuide: Boolean = false,
-    val hideAmounts: Boolean = false
+    val isTotalBalanceHidden: Boolean = false,
+    val hiddenAccountIds: Set<String> = emptySet()
 ) {
+    fun isAccountHidden(sender: SmsBankSender): Boolean =
+        accountVisibilityKey(sender) in hiddenAccountIds
+
+    fun isAccountHidden(accountKey: String): Boolean =
+        normalizeAccountKey(accountKey) in hiddenAccountIds
+
+    val hasAnyHiddenBalance: Boolean
+        get() = isTotalBalanceHidden || hiddenAccountIds.isNotEmpty()
+
     companion object {
         const val DEFAULT_CURRENCY = "ETB"
+
+        fun accountVisibilityKey(sender: SmsBankSender): String = sender.name
+
+        fun normalizeAccountKey(accountKey: String): String =
+            accountKey.trim().uppercase(Locale.US)
     }
 }
 
@@ -69,11 +86,17 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
         val LANGUAGE_CODE = stringPreferencesKey("language_code")
         val HAS_CHOSEN_LANGUAGE = booleanPreferencesKey("has_chosen_language")
         val HAS_COMPLETED_HOW_TO_USE = booleanPreferencesKey("has_completed_how_to_use")
-        val HIDE_AMOUNTS = booleanPreferencesKey("hide_amounts")
+        val TOTAL_BALANCE_HIDDEN = booleanPreferencesKey("total_balance_hidden")
+        val HIDDEN_ACCOUNT_IDS = stringSetPreferencesKey("hidden_account_ids")
+        val LEGACY_HIDE_AMOUNTS = booleanPreferencesKey("hide_amounts")
     }
 
     val userPreferences: Flow<UserPreferences> = dataStore.data.map { prefs ->
         val rawBalances = prefs[Keys.DETECTED_BALANCES]
+        val normalizedHiddenAccounts = (prefs[Keys.HIDDEN_ACCOUNT_IDS] ?: emptySet())
+            .map { UserPreferences.normalizeAccountKey(it) }
+            .filter { it.isNotEmpty() }
+            .toSet()
         UserPreferences(
             currencyCode = prefs[Keys.CURRENCY_CODE] ?: UserPreferences.DEFAULT_CURRENCY,
             isDarkTheme = prefs[Keys.IS_DARK_THEME] ?: true,
@@ -86,7 +109,9 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
             languageCode = prefs[Keys.LANGUAGE_CODE] ?: "en",
             hasChosenLanguage = prefs[Keys.HAS_CHOSEN_LANGUAGE] ?: false,
             hasCompletedHowToUseGuide = prefs[Keys.HAS_COMPLETED_HOW_TO_USE] ?: false,
-            hideAmounts = prefs[Keys.HIDE_AMOUNTS] ?: false
+            // Legacy global hide_amounts is intentionally ignored so all cards default to shown unless explicitly toggled per card.
+            isTotalBalanceHidden = prefs[Keys.TOTAL_BALANCE_HIDDEN] ?: false,
+            hiddenAccountIds = normalizedHiddenAccounts
         )
     }
 
@@ -160,9 +185,68 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
         }
     }
 
-    suspend fun setHideAmounts(hide: Boolean) {
+    suspend fun setTotalBalanceHidden(hidden: Boolean) {
         dataStore.edit { prefs ->
-            prefs[Keys.HIDE_AMOUNTS] = hide
+            prefs[Keys.TOTAL_BALANCE_HIDDEN] = hidden
+            prefs.remove(Keys.LEGACY_HIDE_AMOUNTS)
+        }
+    }
+
+    suspend fun toggleTotalBalanceHidden() {
+        dataStore.edit { prefs ->
+            val current = prefs[Keys.TOTAL_BALANCE_HIDDEN] ?: false
+            prefs[Keys.TOTAL_BALANCE_HIDDEN] = !current
+            prefs.remove(Keys.LEGACY_HIDE_AMOUNTS)
+        }
+    }
+
+    suspend fun setAccountBalanceHidden(sender: SmsBankSender, hidden: Boolean) {
+        setAccountBalanceHidden(UserPreferences.accountVisibilityKey(sender), hidden)
+    }
+
+    suspend fun setAccountBalanceHidden(accountKey: String, hidden: Boolean) {
+        val normalized = UserPreferences.normalizeAccountKey(accountKey)
+        if (normalized.isEmpty()) return
+        dataStore.edit { prefs ->
+            val current = (prefs[Keys.HIDDEN_ACCOUNT_IDS] ?: emptySet())
+                .map { UserPreferences.normalizeAccountKey(it) }
+                .filter { it.isNotEmpty() }
+                .toMutableSet()
+            if (hidden) {
+                current.add(normalized)
+            } else {
+                current.remove(normalized)
+            }
+            prefs[Keys.HIDDEN_ACCOUNT_IDS] = current
+            prefs.remove(Keys.LEGACY_HIDE_AMOUNTS)
+        }
+    }
+
+    suspend fun toggleAccountBalanceHidden(sender: SmsBankSender) {
+        toggleAccountBalanceHidden(UserPreferences.accountVisibilityKey(sender))
+    }
+
+    suspend fun toggleAccountBalanceHidden(accountKey: String) {
+        val normalized = UserPreferences.normalizeAccountKey(accountKey)
+        if (normalized.isEmpty()) return
+        dataStore.edit { prefs ->
+            val current = (prefs[Keys.HIDDEN_ACCOUNT_IDS] ?: emptySet())
+                .map { UserPreferences.normalizeAccountKey(it) }
+                .filter { it.isNotEmpty() }
+                .toMutableSet()
+            if (!current.add(normalized)) {
+                current.remove(normalized)
+            }
+            prefs[Keys.HIDDEN_ACCOUNT_IDS] = current
+            prefs.remove(Keys.LEGACY_HIDE_AMOUNTS)
+        }
+    }
+
+    suspend fun showAllBalances() {
+        dataStore.edit { prefs ->
+            prefs[Keys.TOTAL_BALANCE_HIDDEN] = false
+            prefs[Keys.HIDDEN_ACCOUNT_IDS] = emptySet()
+            prefs.remove(Keys.LEGACY_HIDE_AMOUNTS)
         }
     }
 

@@ -88,7 +88,6 @@ import com.keneni.finance.ui.util.ActivityFilterEngine
 import com.keneni.finance.ui.util.ActivityFilterState
 import com.keneni.finance.ui.util.ActivitySortOption
 import com.keneni.finance.ui.util.FinanceFormatters
-import com.keneni.finance.ui.util.LocalHideAmounts
 import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.viewmodel.TransactionsUiState
 import com.keneni.finance.ui.viewmodel.TransactionsViewModel
@@ -823,7 +822,7 @@ private fun ActivityFindToolsBar(
                 )
                 Text(
                     text = strings.totalLabelWithMoney(
-                        FinanceFormatters.formatMoney(resultTotal, currencyCode, hideAmounts = LocalHideAmounts.current)
+                        FinanceFormatters.formatMoney(resultTotal, currencyCode)
                     ),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface
@@ -1009,8 +1008,7 @@ fun PendingSmsCard(
                     text = FinanceFormatters.formatSignedMoney(
                         amount = item.amount,
                         currencyCode = currencyCode,
-                        isPositive = true,
-                        hideAmounts = LocalHideAmounts.current
+                        isPositive = true
                     ),
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = financeColors.income,

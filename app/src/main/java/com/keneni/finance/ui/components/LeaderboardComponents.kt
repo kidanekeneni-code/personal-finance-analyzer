@@ -50,7 +50,6 @@ import com.keneni.finance.ui.util.CategoryIcons
 import com.keneni.finance.ui.util.DailyRankBadge
 import com.keneni.finance.ui.util.DailyTransactionsRanker
 import com.keneni.finance.ui.util.FinanceFormatters
-import com.keneni.finance.ui.util.LocalHideAmounts
 import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.RankedTrendingReasonItem
 
@@ -215,13 +214,12 @@ private fun LeaderboardPodiumSlot(
         DailyRankBadge.NUMBER -> "Rank ${item.rank}"
     }
 
-    val hideAmounts = LocalHideAmounts.current
     Surface(
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
             .semantics {
-                contentDescription = "$medalLabel, ${item.reasonCategoryName}, ${item.transactionCount} times, ${FinanceFormatters.formatMoney(signedAmount, currencyCode, showSign = true, hideAmounts = hideAmounts)}"
+                contentDescription = "$medalLabel, ${item.reasonCategoryName}, ${item.transactionCount} times, ${FinanceFormatters.formatMoney(signedAmount, currencyCode, showSign = true)}"
             },
         shape = RoundedCornerShape(18.dp),
         color = slotTint,
@@ -317,7 +315,7 @@ private fun LeaderboardPodiumSlot(
             )
 
             Text(
-                text = FinanceFormatters.formatMoney(signedAmount, currencyCode, showSign = true, hideAmounts = hideAmounts),
+                text = FinanceFormatters.formatMoney(signedAmount, currencyCode, showSign = true),
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = FontWeight.Bold,
                     fontSize = if (isFirst) 12.sp else 11.sp
@@ -455,7 +453,7 @@ fun LeaderboardPillRow(
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = FinanceFormatters.formatMoney(signedAmount, currencyCode, showSign = true, hideAmounts = LocalHideAmounts.current),
+                    text = FinanceFormatters.formatMoney(signedAmount, currencyCode, showSign = true),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = amountColor,
                     maxLines = 1

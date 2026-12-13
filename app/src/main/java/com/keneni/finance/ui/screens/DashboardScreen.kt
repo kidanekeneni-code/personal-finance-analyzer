@@ -14,8 +14,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -78,7 +81,6 @@ import com.keneni.finance.ui.components.AccountCreditCard
 import com.keneni.finance.ui.components.AccountMissingBalanceCreditCard
 import com.keneni.finance.ui.components.CategoryDetailOverlay
 import com.keneni.finance.ui.components.GlowingIndicatorDot
-import com.keneni.finance.ui.components.PaynoOvalPillToggle
 import com.keneni.finance.ui.components.PendingSmsNoticeBanner
 import com.keneni.finance.ui.components.ReasonCategoryLeaderboard
 import com.keneni.finance.ui.components.TransactionDetailSheet
@@ -95,7 +97,6 @@ import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.util.HomeTransactionsMode
 import com.keneni.finance.ui.util.HomeTransactionsPeriod
 import com.keneni.finance.ui.util.HomeUnifiedPeriodSummary
-import com.keneni.finance.ui.util.LocalHideAmounts
 import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.RankedTrendingReasonItem
 import com.keneni.finance.ui.util.StartupPromptGate
@@ -117,7 +118,8 @@ fun DashboardRoute(
     onSelectAccount: (SmsBankSender) -> Unit,
     onSelectTotal: () -> Unit,
     onOpenDailyTransactions: (LocalDate, HomeTransactionsPeriod, DailyFilterType) -> Unit = { _, _, _ -> },
-    onOpenTrendingList: (HomeTransactionsPeriod, DailyFilterType) -> Unit = { _, _ -> }
+    onOpenTrendingList: (HomeTransactionsPeriod, DailyFilterType) -> Unit = { _, _ -> },
+    onEditCategory: (String, TransactionType) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -186,11 +188,13 @@ fun DashboardRoute(
         onNavigateToActivity = onNavigateToActivity,
         onNavigateToNotifications = onNavigateToNotifications,
         onToggleTheme = onToggleTheme,
-        onToggleHideAmounts = viewModel::toggleHideAmounts,
+        onToggleTotalBalanceHidden = viewModel::toggleTotalBalanceHidden,
+        onToggleAccountBalanceHidden = viewModel::toggleAccountBalanceHidden,
         onSelectAccount = onSelectAccount,
         onSelectTotal = onSelectTotal,
         onOpenDailyTransactions = onOpenDailyTransactions,
-        onOpenTrendingList = onOpenTrendingList
+        onOpenTrendingList = onOpenTrendingList,
+        onEditCategory = onEditCategory
     )
 }
 
@@ -207,14 +211,16 @@ fun DashboardScreen(
     onNavigateToActivity: () -> Unit = {},
     onNavigateToNotifications: () -> Unit = {},
     onToggleTheme: () -> Unit = {},
-    onToggleHideAmounts: () -> Unit = {},
+    onToggleTotalBalanceHidden: () -> Unit = {},
+    onToggleAccountBalanceHidden: (SmsBankSender) -> Unit = {},
     onSelectAccount: (SmsBankSender) -> Unit = {},
     onSelectTotal: () -> Unit = {},
     onOpenDailyTransactions: (LocalDate, HomeTransactionsPeriod, DailyFilterType) -> Unit = { _, _, _ -> },
-    onOpenTrendingList: (HomeTransactionsPeriod, DailyFilterType) -> Unit = { _, _ -> }
+    onOpenTrendingList: (HomeTransactionsPeriod, DailyFilterType) -> Unit = { _, _ -> },
+    onEditCategory: (String, TransactionType) -> Unit = { _, _ -> }
 ) {
     val strings = LocalStrings.current
-    val hideAmounts = LocalHideAmounts.current || uiState.hideAmounts
+    val isTotalHidden = uiState.isTotalBalanceHidden
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var selectedDetailItem by remember { mutableStateOf<TransactionWithCategory?>(null) }
     var selectedTrendingReason by remember { mutableStateOf<RankedTrendingReasonItem?>(null) }
@@ -348,10 +354,15 @@ fun DashboardScreen(
     // Inline Reason Category Detail when tapping a Trending row on Home (Back returns to Home preserving toggles)
     val activeTrendingDetail = remember(selectedTrendingReason, unifiedSummary, selectedType) {
         val chosen = selectedTrendingReason ?: return@remember null
+        val chosenCategoryId = chosen.matchingTransactions.firstOrNull()?.transaction?.categoryId
         val liveMatch = unifiedSummary.allTrendingForType(selectedType).firstOrNull {
             it.reasonCategoryName.equals(chosen.reasonCategoryName, ignoreCase = true)
-        } ?: chosen
-        StatisticsAnalyticsCalculator.computeCategoryOrReasonDetail(
+        } ?: chosenCategoryId?.let { id ->
+            unifiedSummary.allTrendingForType(selectedType).firstOrNull { candidate ->
+                candidate.matchingTransactions.any { it.transaction.categoryId == id }
+            }
+        } ?: return@remember null
+        liveMatch to StatisticsAnalyticsCalculator.computeCategoryOrReasonDetail(
             title = liveMatch.reasonCategoryName,
             isReasonFilter = true,
             matchingTransactions = liveMatch.matchingTransactions,
@@ -363,12 +374,14 @@ fun DashboardScreen(
     }
 
     if (activeTrendingDetail != null) {
+        val (liveItem, detailSummary) = activeTrendingDetail
         CategoryDetailOverlay(
-            detail = activeTrendingDetail,
+            detail = detailSummary,
             periodLabel = "${strings.localizePeriodTitle(unifiedSummary.periodTitle)} • ${unifiedSummary.periodSubtitle}",
             currencyCode = uiState.currencyCode,
             onNavigateBack = { selectedTrendingReason = null },
-            onTransactionClick = { tx -> selectedDetailItem = tx }
+            onTransactionClick = { tx -> selectedDetailItem = tx },
+            onEditCategory = { onEditCategory(liveItem.reasonCategoryName, liveItem.type) }
         )
         return
     }
@@ -552,16 +565,16 @@ fun DashboardScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 IconButton(
-                                    onClick = onToggleHideAmounts,
+                                    onClick = onToggleTotalBalanceHidden,
                                     modifier = Modifier
                                         .size(36.dp)
                                         .clip(CircleShape)
                                         .background(if (isDarkTheme) Color(0xFF26262A) else Color(0xFFF1F5F9))
-                                        .testTag("home_hide_amounts_toggle")
+                                        .testTag("home_total_balance_eye")
                                 ) {
                                     Icon(
-                                        imageVector = if (hideAmounts) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                        contentDescription = if (hideAmounts) strings.showAmountsCd else strings.hideAmountsCd,
+                                        imageVector = if (isTotalHidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                        contentDescription = if (isTotalHidden) strings.showAmountsCd else strings.hideAmountsCd,
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -586,7 +599,7 @@ fun DashboardScreen(
                             text = FinanceFormatters.formatMoney(
                                 amount = uiState.totalBalance,
                                 currencyCode = uiState.currencyCode,
-                                hideAmounts = hideAmounts
+                                hideAmounts = isTotalHidden
                             ),
                             style = MaterialTheme.typography.headlineLarge.copy(
                                 fontSize = 38.sp,
@@ -618,7 +631,7 @@ fun DashboardScreen(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
-                            val displayBreakdown = if (hideAmounts) {
+                            val displayBreakdown = if (isTotalHidden) {
                                 AccountBalanceCalculator.formatBreakdownText(
                                     latestBalances = uiState.detectedBalances,
                                     unbackedAccounts = uiState.accountsWithoutTrueBalance,
@@ -669,8 +682,7 @@ fun DashboardScreen(
                                     text = FinanceFormatters.formatSignedMoney(
                                         amount = uiState.incomeThisMonth,
                                         currencyCode = uiState.currencyCode,
-                                        isPositive = true,
-                                        hideAmounts = hideAmounts
+                                        isPositive = true
                                     ),
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = financeColors.income
@@ -697,8 +709,7 @@ fun DashboardScreen(
                                     text = FinanceFormatters.formatSignedMoney(
                                         amount = uiState.expensesThisMonth,
                                         currencyCode = uiState.currencyCode,
-                                        isPositive = false,
-                                        hideAmounts = hideAmounts
+                                        isPositive = false
                                     ),
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = financeColors.expense
@@ -716,6 +727,7 @@ fun DashboardScreen(
                     uiState = uiState,
                     isDarkTheme = isDarkTheme,
                     onRequestSmsPermission = onRequestSmsPermission,
+                    onToggleAccountBalanceHidden = onToggleAccountBalanceHidden,
                     onSelectAccount = onSelectAccount,
                     onViewAll = onSelectTotal
                 )
@@ -840,6 +852,7 @@ private fun MyAccountsCreditCardsSection(
     uiState: DashboardUiState,
     isDarkTheme: Boolean,
     onRequestSmsPermission: () -> Unit,
+    onToggleAccountBalanceHidden: (SmsBankSender) -> Unit,
     onSelectAccount: (SmsBankSender) -> Unit,
     onViewAll: () -> Unit
 ) {
@@ -951,6 +964,8 @@ private fun MyAccountsCreditCardsSection(
                         account = account,
                         currencyCode = uiState.currencyCode,
                         isDarkTheme = isDarkTheme,
+                        isBalanceHidden = uiState.isAccountHidden(account.sender),
+                        onToggleBalanceHidden = { onToggleAccountBalanceHidden(account.sender) },
                         onClick = { onSelectAccount(account.sender) }
                     )
                 }
@@ -988,6 +1003,10 @@ private fun UnifiedDailyTrendingHomeCard(
     val cardBg = if (isDarkTheme) Color(0xFF1B1B1E) else Color(0xFFFFFFFF)
     val cardBorder = if (isDarkTheme) Color(0xFF2C2C30) else Color(0xFFE2E8F0)
     val noticeBg = if (isDarkTheme) Color(0xFF26262A) else Color(0xFFF1F5F9)
+    val activeTabColor = if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF1B2A4A)
+    val inactiveTabColor = if (isDarkTheme) Color(0xFF94A3B8) else Color(0xFF64748B)
+    val compactSwitchBg = if (isDarkTheme) Color(0xFF131316) else Color(0xFFF1F5F9)
+    val compactSwitchSelectedBg = if (isDarkTheme) Color(0xFF26262A) else Color(0xFFFFFFFF)
 
     val topLeaderboardItems = summary.topTrendingForType(selectedType)
     val totalCategoriesCount = summary.allTrendingForType(selectedType).size
@@ -1011,65 +1030,182 @@ private fun UnifiedDailyTrendingHomeCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // TOP OVAL PILL TOGGLE: Daily transactions | Trending transactions
-            PaynoOvalPillToggle(
-                options = HomeTransactionsMode.entries.map { strings.homeModeLabel(it) },
-                selectedIndex = HomeTransactionsMode.entries.indexOf(selectedMode),
-                onSelect = onSelectMode,
-                isDarkTheme = isDarkTheme,
-                height = 42.dp,
-                optionTagPrefix = "home_mode_toggle_pill",
-                modifier = Modifier.testTag("home_mode_toggle")
-            )
-
-            // Honest Period / Date Header (tappable -> View all)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // 1. HEADER ROW (Line 1): "Daily" | "Trending" underline tabs + "View all" on the right
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(onClick = onClickViewAll)
-                        .padding(horizontal = 2.dp, vertical = 2.dp)
-                        .testTag("home_unified_period_header"),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "${strings.localizePeriodTitle(summary.periodTitle)} • ${summary.periodSubtitle}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
                     Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("home_mode_toggle"),
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val modeLabels = listOf(strings.homeTabDaily, strings.homeTabTrending)
+                        val selectedModeIndex = HomeTransactionsMode.entries.indexOf(selectedMode)
+                        modeLabels.forEachIndexed { index, label ->
+                            val isSelected = index == selectedModeIndex
+                            Column(
+                                modifier = Modifier
+                                    .heightIn(min = 40.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onSelectMode(index) }
+                                    .padding(horizontal = 2.dp)
+                                    .testTag("home_mode_toggle_pill_$index"),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = if (isSelected) activeTabColor else inactiveTabColor,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 4.dp)
+                                        .width(if (isSelected) 24.dp else 0.dp)
+                                        .height(2.5.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isSelected) activeTabColor else Color.Transparent)
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onClickViewAll)
+                            .padding(horizontal = 6.dp)
+                            .testTag("home_unified_view_all_button"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
+                        Text(
+                            text = strings.viewAllWithCount(totalCountForViewAll, DailyTransactionsRanker.HOME_TOP_LIMIT),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = strings.openFullViewCd,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                HorizontalDivider(
+                    thickness = 0.75.dp,
+                    color = cardBorder.copy(alpha = 0.65f)
+                )
+            }
+
+            // 2. SECOND HEADER LINE: Period/Date context + signed total on left, compact Expenses/Incomes switch on right
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onClickViewAll)
+                            .padding(end = 8.dp, top = 2.dp, bottom = 2.dp)
+                            .testTag("home_unified_period_header"),
+                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                    ) {
+                        Text(
+                            text = "${strings.localizePeriodTitle(summary.periodTitle)} • ${summary.periodSubtitle}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         if (activeTotal > 0.0) {
                             val signedTotal = if (isIncome) activeTotal else -activeTotal
-                            val hideAmounts = LocalHideAmounts.current
                             Text(
                                 text = FinanceFormatters.formatMoney(
                                     amount = signedTotal,
                                     currencyCode = currencyCode,
-                                    showSign = true,
-                                    hideAmounts = hideAmounts
+                                    showSign = true
                                 ),
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = if (isIncome) financeColors.income else financeColors.expense,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = strings.openFullViewCd,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    }
+
+                    // Compact segmented switcher: Expenses (red dot) | Incomes (green dot)
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = compactSwitchBg,
+                        border = BorderStroke(1.dp, cardBorder.copy(alpha = 0.7f)),
+                        modifier = Modifier.testTag("home_type_toggle")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val typeOptions = listOf(
+                                Triple(0, strings.expenses, financeColors.expense),
+                                Triple(1, strings.incomes, financeColors.income)
+                            )
+                            val selectedTypeIndex = if (isIncome) 1 else 0
+                            typeOptions.forEach { (index, label, dotColor) ->
+                                val isSelected = index == selectedTypeIndex
+                                Surface(
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = if (isSelected) compactSwitchSelectedBg else Color.Transparent,
+                                    shadowElevation = if (isSelected && !isDarkTheme) 1.dp else 0.dp,
+                                    modifier = Modifier
+                                        .heightIn(min = 36.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .clickable { onSelectType(index) }
+                                        .testTag("home_type_toggle_pill_$index")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(if (isSelected) dotColor else dotColor.copy(alpha = 0.45f))
+                                        )
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = if (isSelected) activeTabColor else inactiveTabColor,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -1089,19 +1225,7 @@ private fun UnifiedDailyTrendingHomeCard(
                 }
             }
 
-            // INSIDE OVAL PILL TOGGLE: Expenses | Incomes (default Expenses)
-            PaynoOvalPillToggle(
-                options = listOf(strings.expenses, strings.incomes),
-                selectedIndex = if (isIncome) 1 else 0,
-                onSelect = onSelectType,
-                isDarkTheme = isDarkTheme,
-                height = 36.dp,
-                optionTagPrefix = "home_type_toggle_pill",
-                modifier = Modifier.testTag("home_type_toggle")
-            )
-
-            // LEADERBOARD PODIUM (Top 3: #2 Left Silver, #1 Centre Gold + Crown, #3 Right Bronze)
-            // + WIDE PILL ROWS (#4 and #5)
+            // 3. LEADERBOARD PODIUM + #4/#5 PILL ROWS (or honest empty state)
             if (topLeaderboardItems.isEmpty()) {
                 val emptyText = strings.emptyReasonText(
                     isIncome = isIncome,
@@ -1135,41 +1259,59 @@ private fun UnifiedDailyTrendingHomeCard(
                 )
             }
 
-            // VIEW ALL BUTTON
+            // 4. BOTTOM ROW: Centered small quiet-grey text links Daily | Weekly | Monthly with underline indicator
+            HorizontalDivider(
+                thickness = 0.75.dp,
+                color = cardBorder.copy(alpha = 0.5f)
+            )
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("home_period_toggle"),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(
-                    onClick = onClickViewAll,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                    modifier = Modifier.testTag("home_unified_view_all_button")
-                ) {
-                    val viewAllText = strings.viewAllWithCount(totalCountForViewAll, DailyTransactionsRanker.HOME_TOP_LIMIT)
-                    Text(
-                        text = viewAllText,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
+                val selectedPeriodIndex = HomeTransactionsPeriod.entries.indexOf(selectedPeriod)
+                HomeTransactionsPeriod.entries.forEachIndexed { index, period ->
+                    if (index > 0) {
+                        Text(
+                            text = "|",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = inactiveTabColor.copy(alpha = 0.45f),
+                            modifier = Modifier.padding(horizontal = 6.dp)
+                        )
+                    }
+                    val isSelected = index == selectedPeriodIndex
+                    Column(
+                        modifier = Modifier
+                            .heightIn(min = 40.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onSelectPeriod(index) }
+                            .padding(horizontal = 10.dp)
+                            .testTag("home_period_toggle_pill_$index"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = strings.homePeriodLabel(period),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (isSelected) activeTabColor else inactiveTabColor,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 3.dp)
+                                .width(if (isSelected) 18.dp else 0.dp)
+                                .height(2.dp)
+                                .clip(CircleShape)
+                                .background(if (isSelected) activeTabColor else Color.Transparent)
+                        )
+                    }
                 }
             }
-
-            // BOTTOM OVAL PILL TOGGLE: Daily | Weekly | Monthly (controls BOTH modes)
-            PaynoOvalPillToggle(
-                options = HomeTransactionsPeriod.entries.map { strings.homePeriodLabel(it) },
-                selectedIndex = HomeTransactionsPeriod.entries.indexOf(selectedPeriod),
-                onSelect = onSelectPeriod,
-                isDarkTheme = isDarkTheme,
-                height = 38.dp,
-                optionTagPrefix = "home_period_toggle_pill",
-                modifier = Modifier.testTag("home_period_toggle")
-            )
         }
     }
 }

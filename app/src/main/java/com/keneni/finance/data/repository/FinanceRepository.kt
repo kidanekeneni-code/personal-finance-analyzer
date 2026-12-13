@@ -21,6 +21,8 @@ import com.keneni.finance.sms.LocalSmsTransactionParser
 import com.keneni.finance.sms.ParsedSmsIncome
 import com.keneni.finance.sms.ParsedSmsMovement
 import com.keneni.finance.sms.SmsCategorizer
+import com.keneni.finance.ui.util.CategoryValidationError
+import com.keneni.finance.ui.util.CategoryValidator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -52,11 +54,31 @@ class FinanceRepository(
     fun observeTransactionById(id: Long): Flow<TransactionWithCategory?> =
         transactionDao.observeTransactionById(id)
 
+    sealed class CategoryMutationResult {
+        data class Success(val categoryId: Long, val affectedTransactions: Int = 0) : CategoryMutationResult()
+        data class ValidationError(val error: CategoryValidationError) : CategoryMutationResult()
+    }
+
     suspend fun ensureDefaultCategories() = withContext(Dispatchers.IO) {
-        val existingKeys = categoryDao.getAllCategoriesSnapshot()
-            .map { it.name.lowercase() to it.type }
-            .toSet()
-        val missingDefaults = DefaultCategories.allDefaults.filter { def ->
+        val existing = categoryDao.getAllCategoriesSnapshot()
+        if (existing.isEmpty()) {
+            categoryDao.insertAll(DefaultCategories.allDefaults)
+            return@withContext
+        }
+        val existingKeys = existing.map { it.name.lowercase() to it.type }.toSet()
+        val hasNotFoundExpense = (ReasonCategoryClassifier.CATEGORY_NOT_FOUND.lowercase() to TransactionType.EXPENSE) in existingKeys
+        // If upgrading from pre-v1.0.8 DB (missing "Not found"), seed missing defaults once.
+        // Otherwise only guarantee system fallback buckets exist so renamed/deleted categories are never re-created.
+        val requiredDefaults = if (!hasNotFoundExpense) {
+            DefaultCategories.allDefaults
+        } else {
+            DefaultCategories.allDefaults.filter { def ->
+                def.name.equals(ReasonCategoryClassifier.CATEGORY_NOT_FOUND, ignoreCase = true) ||
+                    def.name.equals(ReasonCategoryClassifier.CATEGORY_OTHER_EXPENSE, ignoreCase = true) ||
+                    def.name.equals(ReasonCategoryClassifier.CATEGORY_OTHER_INCOME, ignoreCase = true)
+            }
+        }
+        val missingDefaults = requiredDefaults.filter { def ->
             (def.name.lowercase() to def.type) !in existingKeys
         }
         if (missingDefaults.isNotEmpty()) {
@@ -64,26 +86,260 @@ class FinanceRepository(
         }
     }
 
-    // Categories
+    // Categories CRUD (Add, Rename/Edit icon & color, Delete with Move, Safe Merge)
+    suspend fun createCustomCategory(
+        name: String,
+        type: TransactionType,
+        iconKey: String,
+        colorHex: Long
+    ): CategoryMutationResult = withContext(Dispatchers.IO) {
+        ensureDefaultCategories()
+        database.withTransaction {
+            val existing = categoryDao.getAllCategoriesSnapshot()
+            val validation = CategoryValidator.validate(
+                nameInput = name,
+                type = type,
+                existingCategories = existing,
+                editingCategoryId = null
+            )
+            if (!validation.isValid) {
+                return@withTransaction CategoryMutationResult.ValidationError(
+                    validation.error ?: CategoryValidationError.EMPTY_NAME
+                )
+            }
+            val newId = categoryDao.insertCategory(
+                CategoryEntity(
+                    name = validation.normalizedName,
+                    type = type,
+                    iconKey = iconKey,
+                    colorHex = colorHex,
+                    isDefault = false
+                )
+            )
+            CategoryMutationResult.Success(categoryId = newId)
+        }
+    }
+
+    suspend fun updateCategoryAndTransactions(
+        categoryId: Long,
+        newName: String,
+        iconKey: String,
+        colorHex: Long
+    ): CategoryMutationResult = withContext(Dispatchers.IO) {
+        ensureDefaultCategories()
+        database.withTransaction {
+            val allCats = categoryDao.getAllCategoriesSnapshot()
+            val existing = allCats.firstOrNull { it.id == categoryId }
+                ?: return@withTransaction CategoryMutationResult.ValidationError(CategoryValidationError.EMPTY_NAME)
+
+            val validation = CategoryValidator.validate(
+                nameInput = newName,
+                type = existing.type,
+                existingCategories = allCats,
+                editingCategoryId = categoryId,
+                editingExistingCategory = existing
+            )
+            if (!validation.isValid) {
+                return@withTransaction CategoryMutationResult.ValidationError(
+                    validation.error ?: CategoryValidationError.EMPTY_NAME
+                )
+            }
+
+            val updatedName = if (CategoryValidator.isProtectedNotFound(existing)) {
+                ReasonCategoryClassifier.CATEGORY_NOT_FOUND
+            } else {
+                validation.normalizedName
+            }
+            val updatedCategory = existing.copy(
+                name = updatedName,
+                iconKey = iconKey,
+                colorHex = colorHex
+            )
+            categoryDao.updateCategory(updatedCategory)
+
+            var movedCount = 0
+            if (existing.name != updatedName) {
+                movedCount += transactionDao.updateTransactionsForRenamedCategory(categoryId, updatedName)
+                // Also migrate any unpinned rows of the same type whose resolved reason label matched old name
+                val catById = allCats.associateBy { it.id }
+                val allTxs = transactionDao.getAllTransactionsForBackupSnapshot()
+                for (tx in allTxs) {
+                    if (tx.type == existing.type && !tx.isCategoryPinned && tx.categoryId != categoryId) {
+                        val resolved = ReasonCategoryClassifier.resolveForTransaction(
+                            TransactionWithCategory(transaction = tx, category = catById[tx.categoryId])
+                        )
+                        if (resolved.name.equals(existing.name, ignoreCase = true)) {
+                            transactionDao.updateTransaction(
+                                tx.copy(
+                                    categoryId = categoryId,
+                                    title = updatedName,
+                                    isCategoryPinned = true
+                                )
+                            )
+                            movedCount++
+                        }
+                    }
+                }
+            }
+            CategoryMutationResult.Success(categoryId = categoryId, affectedTransactions = movedCount)
+        }
+    }
+
+    suspend fun deleteCategoryAndMoveTransactions(
+        sourceCategoryId: Long,
+        targetCategoryId: Long?
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            ensureDefaultCategories()
+            database.withTransaction {
+                val allCats = categoryDao.getAllCategoriesSnapshot()
+                val source = allCats.firstOrNull { it.id == sourceCategoryId }
+                    ?: throw IllegalArgumentException("Category not found.")
+                if (CategoryValidator.isProtectedNotFound(source)) {
+                    throw IllegalArgumentException("System fallback category cannot be deleted.")
+                }
+
+                val target = if (targetCategoryId != null) {
+                    val chosen = allCats.firstOrNull { it.id == targetCategoryId }
+                        ?: throw IllegalArgumentException("Destination category not found.")
+                    require(chosen.id != source.id) { "Destination category must be different." }
+                    require(chosen.type == source.type) { "Destination category type must match." }
+                    chosen
+                } else {
+                    allCats.firstOrNull {
+                        it.type == source.type &&
+                            it.name.equals(ReasonCategoryClassifier.CATEGORY_NOT_FOUND, ignoreCase = true)
+                    } ?: run {
+                        val def = DefaultCategories.allDefaults.first {
+                            it.type == source.type &&
+                                it.name.equals(ReasonCategoryClassifier.CATEGORY_NOT_FOUND, ignoreCase = true)
+                        }
+                        val insertedId = categoryDao.insertCategory(def)
+                        def.copy(id = insertedId)
+                    }
+                }
+
+                var movedCount = transactionDao.reassignCategoryWithTitleAndPin(
+                    oldCategoryId = source.id,
+                    targetCategoryId = target.id,
+                    targetTitle = target.name
+                )
+
+                // Catch any unpinned rows whose resolved reason matched source name under another categoryId
+                val catById = allCats.associateBy { it.id }
+                val remainingTxs = transactionDao.getAllTransactionsForBackupSnapshot()
+                for (tx in remainingTxs) {
+                    if (tx.type == source.type && !tx.isCategoryPinned && tx.categoryId != target.id) {
+                        val resolved = ReasonCategoryClassifier.resolveForTransaction(
+                            TransactionWithCategory(transaction = tx, category = catById[tx.categoryId])
+                        )
+                        if (resolved.name.equals(source.name, ignoreCase = true)) {
+                            transactionDao.updateTransaction(
+                                tx.copy(
+                                    categoryId = target.id,
+                                    title = target.name,
+                                    isCategoryPinned = true
+                                )
+                            )
+                            movedCount++
+                        }
+                    }
+                }
+
+                // Safely remove budgets referencing deleted category so unique index stays clean
+                budgetDao.deleteBudgetsByCategory(source.id)
+                categoryDao.deleteCategory(source)
+                movedCount
+            }
+        }
+    }
+
+    suspend fun mergeCategories(
+        sourceCategoryId: Long,
+        targetCategoryId: Long
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        if (sourceCategoryId == targetCategoryId) {
+            return@withContext Result.failure(IllegalArgumentException("Cannot merge a category into itself."))
+        }
+        runCatching {
+            ensureDefaultCategories()
+            database.withTransaction {
+                val allCats = categoryDao.getAllCategoriesSnapshot()
+                val source = allCats.firstOrNull { it.id == sourceCategoryId }
+                    ?: throw IllegalArgumentException("Source category not found.")
+                if (CategoryValidator.isProtectedNotFound(source)) {
+                    throw IllegalArgumentException("System fallback category cannot be merged away.")
+                }
+                val target = allCats.firstOrNull { it.id == targetCategoryId }
+                    ?: throw IllegalArgumentException("Target category not found.")
+                require(target.type == source.type) { "Target category type must match." }
+
+                // Transfer non-conflicting budgets to target before deleting source
+                val allBudgets = budgetDao.getAllBudgetsSnapshot()
+                val targetMonths = allBudgets.filter { it.categoryId == target.id }.map { it.yearMonth }.toSet()
+                allBudgets
+                    .filter { it.categoryId == source.id && it.yearMonth !in targetMonths }
+                    .forEach { b ->
+                        budgetDao.upsertBudget(b.copy(id = 0L, categoryId = target.id))
+                    }
+                budgetDao.deleteBudgetsByCategory(source.id)
+
+                var movedCount = transactionDao.reassignCategoryWithTitleAndPin(
+                    oldCategoryId = source.id,
+                    targetCategoryId = target.id,
+                    targetTitle = target.name
+                )
+
+                val catById = allCats.associateBy { it.id }
+                val remainingTxs = transactionDao.getAllTransactionsForBackupSnapshot()
+                for (tx in remainingTxs) {
+                    if (tx.type == source.type && !tx.isCategoryPinned && tx.categoryId != target.id) {
+                        val resolved = ReasonCategoryClassifier.resolveForTransaction(
+                            TransactionWithCategory(transaction = tx, category = catById[tx.categoryId])
+                        )
+                        if (resolved.name.equals(source.name, ignoreCase = true)) {
+                            transactionDao.updateTransaction(
+                                tx.copy(
+                                    categoryId = target.id,
+                                    title = target.name,
+                                    isCategoryPinned = true
+                                )
+                            )
+                            movedCount++
+                        }
+                    }
+                }
+
+                categoryDao.deleteCategory(source)
+                movedCount
+            }
+        }
+    }
+
     suspend fun saveCategory(category: CategoryEntity): Long = withContext(Dispatchers.IO) {
         if (category.id == 0L) {
             categoryDao.insertCategory(category)
         } else {
-            categoryDao.updateCategory(category)
-            category.id
+            val result = updateCategoryAndTransactions(
+                categoryId = category.id,
+                newName = category.name,
+                iconKey = category.iconKey,
+                colorHex = category.colorHex
+            )
+            when (result) {
+                is CategoryMutationResult.Success -> result.categoryId
+                is CategoryMutationResult.ValidationError -> category.id
+            }
         }
     }
 
     suspend fun deleteCustomCategory(category: CategoryEntity) = withContext(Dispatchers.IO) {
         if (category.isDefault) return@withContext
-        database.withTransaction {
-            val fallback = categoryDao.findCategoryByNameAndType("Other", category.type)
-            if (fallback != null && fallback.id != category.id) {
-                transactionDao.reassignCategory(category.id, fallback.id)
-            }
-            budgetDao.deleteBudgetsByCategory(category.id)
-            categoryDao.deleteCategory(category)
-        }
+        val otherFallbackId = categoryDao.findCategoryByNameAndType(
+            if (category.type == TransactionType.INCOME) "Other income" else "Other",
+            category.type
+        )?.id
+        deleteCategoryAndMoveTransactions(category.id, otherFallbackId)
     }
 
     /**
@@ -157,36 +413,70 @@ class FinanceRepository(
             }
             val accountToSave = party.maskedAccount ?: transaction.counterpartyAccountMasked
 
-            val resolvedTx = if (cleanNote.isNotEmpty()) {
-                val fallbackCatName = categories.firstOrNull { it.id == transaction.categoryId }?.name
-                    ?: transaction.title
-                val classified = ReasonCategoryClassifier.classify(
-                    reason = cleanNote,
-                    type = transaction.type,
-                    fallbackCategoryName = fallbackCatName,
-                    source = transaction.source
-                )
-                val targetCat = findOrCreateReasonCategoryInTx(classified, categories)
-                transaction.copy(
-                    categoryId = targetCat.id,
-                    title = targetCat.name,
-                    note = noteToSave,
-                    counterpartyAccountMasked = accountToSave
-                )
+            val exactCategoryMatch = if (cleanNote.isNotEmpty()) {
+                categories.firstOrNull {
+                    it.type == transaction.type && it.name.equals(cleanNote, ignoreCase = true)
+                }
             } else {
-                val chosenCat = categories.firstOrNull { it.id == transaction.categoryId }
-                if (chosenCat != null && ReasonCategoryClassifier.isLegacyPaymentNatureCategory(chosenCat.name)) {
-                    val notFound = findOrCreateReasonCategoryInTx(
-                        ReasonCategoryClassifier.defaultMeta(ReasonCategoryClassifier.CATEGORY_NOT_FOUND, transaction.type),
-                        categories
-                    )
+                null
+            }
+            val chosenCat = categories.firstOrNull { it.id == transaction.categoryId }
+
+            val resolvedTx = when {
+                transaction.isCategoryPinned && chosenCat != null -> {
                     transaction.copy(
-                        categoryId = notFound.id,
-                        title = notFound.name,
+                        categoryId = chosenCat.id,
+                        title = chosenCat.name,
+                        note = noteToSave,
+                        counterpartyAccountMasked = accountToSave,
+                        isCategoryPinned = true
+                    )
+                }
+                exactCategoryMatch != null -> {
+                    transaction.copy(
+                        categoryId = exactCategoryMatch.id,
+                        title = exactCategoryMatch.name,
+                        note = noteToSave,
+                        counterpartyAccountMasked = accountToSave,
+                        isCategoryPinned = !exactCategoryMatch.isDefault
+                    )
+                }
+                cleanNote.isNotEmpty() -> {
+                    val fallbackCatName = chosenCat?.name ?: transaction.title
+                    val classified = ReasonCategoryClassifier.classify(
+                        reason = cleanNote,
+                        type = transaction.type,
+                        fallbackCategoryName = fallbackCatName,
+                        source = transaction.source
+                    )
+                    val targetCat = findOrCreateReasonCategoryInTx(classified, categories)
+                    transaction.copy(
+                        categoryId = targetCat.id,
+                        title = targetCat.name,
+                        note = noteToSave,
                         counterpartyAccountMasked = accountToSave
                     )
-                } else {
-                    transaction.copy(counterpartyAccountMasked = accountToSave)
+                }
+                else -> {
+                    if (chosenCat != null && ReasonCategoryClassifier.isLegacyPaymentNatureCategory(chosenCat.name)) {
+                        val notFound = findOrCreateReasonCategoryInTx(
+                            ReasonCategoryClassifier.defaultMeta(ReasonCategoryClassifier.CATEGORY_NOT_FOUND, transaction.type),
+                            categories
+                        )
+                        transaction.copy(
+                            categoryId = notFound.id,
+                            title = notFound.name,
+                            counterpartyAccountMasked = accountToSave
+                        )
+                    } else if (chosenCat != null) {
+                        transaction.copy(
+                            categoryId = chosenCat.id,
+                            title = chosenCat.name,
+                            counterpartyAccountMasked = accountToSave
+                        )
+                    } else {
+                        transaction.copy(counterpartyAccountMasked = accountToSave)
+                    }
                 }
             }
 

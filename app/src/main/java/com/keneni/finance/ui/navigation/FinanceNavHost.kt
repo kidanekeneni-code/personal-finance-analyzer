@@ -58,11 +58,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.ui.components.GlowingIndicatorDot
 import com.keneni.finance.ui.components.PaynoBackground
 import com.keneni.finance.ui.components.PaynoBottomBar
 import com.keneni.finance.ui.components.TransactionEditorSheet
 import com.keneni.finance.ui.screens.AnalyticsRoute
+import com.keneni.finance.ui.screens.CategoriesRoute
 import com.keneni.finance.ui.screens.DashboardRoute
 import com.keneni.finance.ui.screens.HowToUseGuideScreen
 import com.keneni.finance.ui.screens.SettingsRoute
@@ -74,6 +76,7 @@ import com.keneni.finance.ui.theme.RichPathSurface
 import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.viewmodel.AnalyticsViewModel
 import com.keneni.finance.ui.viewmodel.AppSettingsViewModel
+import com.keneni.finance.ui.viewmodel.CategoriesViewModel
 import com.keneni.finance.ui.viewmodel.DashboardViewModel
 import com.keneni.finance.ui.viewmodel.FinanceViewModelFactory
 import com.keneni.finance.ui.viewmodel.TransactionsViewModel
@@ -127,6 +130,7 @@ class FinanceNavigationState(
     initialTab: FinanceTab = FinanceTab.HOME,
     initialSettingsOpen: Boolean = false,
     initialGuideOpen: Boolean = false,
+    initialCategoriesOpen: Boolean = false,
     initialNotificationsOpen: Boolean = false,
     initialPreviousTab: FinanceTab = FinanceTab.HOME,
     initialDetail: DetailDestination? = null
@@ -134,23 +138,30 @@ class FinanceNavigationState(
     var selectedTab by mutableStateOf(initialTab)
     var isSettingsOpen by mutableStateOf(initialSettingsOpen)
     var isGuideOpen by mutableStateOf(initialGuideOpen)
+    var isCategoriesOpen by mutableStateOf(initialCategoriesOpen)
     var isNotificationsOpen by mutableStateOf(initialNotificationsOpen)
     var previousTabBeforeSettings by mutableStateOf(initialPreviousTab)
     var currentDetail by mutableStateOf<DetailDestination?>(initialDetail)
     var pendingStatisticsCategoryId by mutableStateOf<Long?>(null)
     var pendingStatisticsReasonLabel by mutableStateOf<String?>(null)
+    var pendingEditCategoryName by mutableStateOf<String?>(null)
+    var pendingEditCategoryType by mutableStateOf<TransactionType?>(null)
 
     fun selectTab(tab: FinanceTab) {
         currentDetail = null
         isGuideOpen = false
+        isCategoriesOpen = false
         isSettingsOpen = false
         isNotificationsOpen = false
+        pendingEditCategoryName = null
+        pendingEditCategoryType = null
         selectedTab = tab
     }
 
     fun openStatisticsForCategory(categoryId: Long?) {
         currentDetail = null
         isGuideOpen = false
+        isCategoriesOpen = false
         isSettingsOpen = false
         isNotificationsOpen = false
         pendingStatisticsReasonLabel = null
@@ -161,6 +172,7 @@ class FinanceNavigationState(
     fun openStatisticsForReason(reasonLabel: String) {
         currentDetail = null
         isGuideOpen = false
+        isCategoriesOpen = false
         isSettingsOpen = false
         isNotificationsOpen = false
         pendingStatisticsCategoryId = null
@@ -176,6 +188,7 @@ class FinanceNavigationState(
     fun openSettings() {
         currentDetail = null
         isGuideOpen = false
+        isCategoriesOpen = false
         isNotificationsOpen = false
         previousTabBeforeSettings = selectedTab
         isSettingsOpen = true
@@ -183,12 +196,14 @@ class FinanceNavigationState(
 
     fun closeSettings() {
         isGuideOpen = false
+        isCategoriesOpen = false
         isSettingsOpen = false
         selectedTab = previousTabBeforeSettings
     }
 
     fun openHowToUseGuide() {
         currentDetail = null
+        isCategoriesOpen = false
         isGuideOpen = true
     }
 
@@ -196,9 +211,27 @@ class FinanceNavigationState(
         isGuideOpen = false
     }
 
+    fun openCategories(
+        editCategoryName: String? = null,
+        editCategoryType: TransactionType? = null
+    ) {
+        pendingEditCategoryName = editCategoryName
+        pendingEditCategoryType = editCategoryType
+        isGuideOpen = false
+        isNotificationsOpen = false
+        isCategoriesOpen = true
+    }
+
+    fun closeCategories() {
+        isCategoriesOpen = false
+        pendingEditCategoryName = null
+        pendingEditCategoryType = null
+    }
+
     fun openNotifications() {
         currentDetail = null
         isGuideOpen = false
+        isCategoriesOpen = false
         isSettingsOpen = false
         isNotificationsOpen = true
     }
@@ -221,6 +254,10 @@ class FinanceNavigationState(
      */
     fun handleBack(): Boolean {
         return when {
+            isCategoriesOpen -> {
+                closeCategories()
+                true
+            }
             currentDetail != null -> {
                 currentDetail = null
                 true
@@ -247,14 +284,24 @@ class FinanceNavigationState(
 
     companion object {
         val Saver: Saver<FinanceNavigationState, Any> = listSaver(
-            save = { listOf(it.selectedTab.name, it.isSettingsOpen, it.isNotificationsOpen, it.previousTabBeforeSettings.name, it.isGuideOpen) },
+            save = {
+                listOf(
+                    it.selectedTab.name,
+                    it.isSettingsOpen,
+                    it.isNotificationsOpen,
+                    it.previousTabBeforeSettings.name,
+                    it.isGuideOpen,
+                    it.isCategoriesOpen
+                )
+            },
             restore = { saved ->
                 FinanceNavigationState(
                     initialTab = runCatching { FinanceTab.valueOf(saved[0] as String) }.getOrDefault(FinanceTab.HOME),
                     initialSettingsOpen = saved[1] as? Boolean ?: false,
                     initialNotificationsOpen = saved[2] as? Boolean ?: false,
                     initialPreviousTab = runCatching { FinanceTab.valueOf(saved[3] as String) }.getOrDefault(FinanceTab.HOME),
-                    initialGuideOpen = saved.getOrNull(4) as? Boolean ?: false
+                    initialGuideOpen = saved.getOrNull(4) as? Boolean ?: false,
+                    initialCategoriesOpen = saved.getOrNull(5) as? Boolean ?: false
                 )
             }
         )
@@ -269,14 +316,15 @@ fun FinanceAppShell(
         FinanceNavigationState()
     }
 ) {
-    // Intercept back button when detail open, guide open, settings open, notifications open, or not on Home
-    BackHandler(enabled = navState.currentDetail != null || navState.isGuideOpen || navState.isSettingsOpen || navState.isNotificationsOpen || navState.selectedTab != FinanceTab.HOME) {
+    // Intercept back button when categories, detail, guide, settings, notifications open, or not on Home
+    BackHandler(enabled = navState.isCategoriesOpen || navState.currentDetail != null || navState.isGuideOpen || navState.isSettingsOpen || navState.isNotificationsOpen || navState.selectedTab != FinanceTab.HOME) {
         navState.handleBack()
     }
 
     val dashboardViewModel: DashboardViewModel = viewModel(factory = viewModelFactory)
     val transactionsViewModel: TransactionsViewModel = viewModel(factory = viewModelFactory)
     val analyticsViewModel: AnalyticsViewModel = viewModel(factory = viewModelFactory)
+    val categoriesViewModel: CategoriesViewModel = viewModel(factory = viewModelFactory)
     val notificationsViewModel: com.keneni.finance.ui.viewmodel.NotificationsViewModel = viewModel(factory = viewModelFactory)
 
     val dashboardUiState by dashboardViewModel.uiState.collectAsStateWithLifecycle()
@@ -309,7 +357,7 @@ fun FinanceAppShell(
                         .fillMaxSize()
                         .statusBarsPadding()
                 ) {
-                    if (!navState.isGuideOpen && !navState.isSettingsOpen && !navState.isNotificationsOpen && navState.currentDetail == null) {
+                    if (!navState.isCategoriesOpen && !navState.isGuideOpen && !navState.isSettingsOpen && !navState.isNotificationsOpen && navState.currentDetail == null) {
                         NavigationRail(
                             containerColor = MaterialTheme.colorScheme.surface,
                             modifier = Modifier.fillMaxHeight()
@@ -355,6 +403,7 @@ fun FinanceAppShell(
                             dashboardViewModel = dashboardViewModel,
                             transactionsViewModel = transactionsViewModel,
                             analyticsViewModel = analyticsViewModel,
+                            categoriesViewModel = categoriesViewModel,
                             settingsViewModel = settingsViewModel,
                             notificationsViewModel = notificationsViewModel,
                             fadeMs = fadeMs
@@ -366,7 +415,7 @@ fun FinanceAppShell(
                     containerColor = Color.Transparent,
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     bottomBar = {
-                        if (!navState.isGuideOpen && !navState.isSettingsOpen && !navState.isNotificationsOpen && navState.currentDetail == null) {
+                        if (!navState.isCategoriesOpen && !navState.isGuideOpen && !navState.isSettingsOpen && !navState.isNotificationsOpen && navState.currentDetail == null) {
                             PaynoBottomBar(
                                 selectedTab = navState.selectedTab,
                                 onSelectTab = { navState.selectTab(it) },
@@ -387,6 +436,7 @@ fun FinanceAppShell(
                             dashboardViewModel = dashboardViewModel,
                             transactionsViewModel = transactionsViewModel,
                             analyticsViewModel = analyticsViewModel,
+                            categoriesViewModel = categoriesViewModel,
                             settingsViewModel = settingsViewModel,
                             notificationsViewModel = notificationsViewModel,
                             fadeMs = fadeMs
@@ -404,6 +454,7 @@ private fun FinanceContentArea(
     dashboardViewModel: DashboardViewModel,
     transactionsViewModel: TransactionsViewModel,
     analyticsViewModel: AnalyticsViewModel,
+    categoriesViewModel: CategoriesViewModel,
     settingsViewModel: AppSettingsViewModel,
     notificationsViewModel: com.keneni.finance.ui.viewmodel.NotificationsViewModel,
     fadeMs: Int
@@ -413,7 +464,14 @@ private fun FinanceContentArea(
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     val unreadNotifCount by notificationsViewModel.unreadCount.collectAsStateWithLifecycle()
 
-    if (currentDetail != null) {
+    if (navState.isCategoriesOpen) {
+        CategoriesRoute(
+            viewModel = categoriesViewModel,
+            onNavigateBack = { navState.closeCategories() },
+            initialEditCategoryName = navState.pendingEditCategoryName,
+            initialEditCategoryType = navState.pendingEditCategoryType
+        )
+    } else if (currentDetail != null) {
         val uiState by dashboardViewModel.uiState.collectAsStateWithLifecycle()
         val history by dashboardViewModel.accountHistory.collectAsStateWithLifecycle()
         when (currentDetail) {
@@ -470,7 +528,10 @@ private fun FinanceContentArea(
                     initialFilter = currentDetail.initialFilter,
                     onNavigateBack = { navState.closeDetail() },
                     onSaveTransaction = dashboardViewModel::saveTransaction,
-                    onDeleteTransaction = dashboardViewModel::deleteTransaction
+                    onDeleteTransaction = dashboardViewModel::deleteTransaction,
+                    onEditCategory = { catName, txType ->
+                        navState.openCategories(editCategoryName = catName, editCategoryType = txType)
+                    }
                 )
             }
             is DetailDestination.TrendingList -> {
@@ -483,7 +544,10 @@ private fun FinanceContentArea(
                     initialFilter = currentDetail.initialFilter,
                     onNavigateBack = { navState.closeDetail() },
                     onSaveTransaction = dashboardViewModel::saveTransaction,
-                    onDeleteTransaction = dashboardViewModel::deleteTransaction
+                    onDeleteTransaction = dashboardViewModel::deleteTransaction,
+                    onEditCategory = { catName, txType ->
+                        navState.openCategories(editCategoryName = catName, editCategoryType = txType)
+                    }
                 )
             }
         }
@@ -504,7 +568,8 @@ private fun FinanceContentArea(
         SettingsRoute(
             viewModel = settingsViewModel,
             onNavigateBack = { navState.closeSettings() },
-            onOpenHowToUseGuide = { navState.openHowToUseGuide() }
+            onOpenHowToUseGuide = { navState.openHowToUseGuide() },
+            onOpenCategories = { navState.openCategories() }
         )
     } else {
         Crossfade(
@@ -538,6 +603,9 @@ private fun FinanceContentArea(
                                 initialFilter = filter
                             )
                         )
+                    },
+                    onEditCategory = { catName, txType ->
+                        navState.openCategories(editCategoryName = catName, editCategoryType = txType)
                     }
                 )
                 FinanceTab.ACTIVITY -> TransactionsRoute(viewModel = transactionsViewModel)
@@ -545,7 +613,10 @@ private fun FinanceContentArea(
                     viewModel = analyticsViewModel,
                     initialSelectedCategoryId = navState.pendingStatisticsCategoryId,
                     initialSelectedReasonLabel = navState.pendingStatisticsReasonLabel,
-                    onConsumeInitialCategory = { navState.consumePendingStatisticsCategory() }
+                    onConsumeInitialCategory = { navState.consumePendingStatisticsCategory() },
+                    onEditCategory = { catName, txType ->
+                        navState.openCategories(editCategoryName = catName, editCategoryType = txType)
+                    }
                 )
             }
         }

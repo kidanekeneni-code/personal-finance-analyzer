@@ -262,21 +262,33 @@ object StatisticsAnalyticsCalculator {
                     compareByDescending<TransactionWithCategory> { it.transaction.dateEpochMillis }
                         .thenByDescending { it.transaction.createdAt }
                 )
-                Triple(label, sum, Triple(provider, sortedTxs, rep.category?.colorHex))
+                val resolvedRep = sortedTxs.firstOrNull()?.let { ReasonCategoryClassifier.resolveForTransaction(it) }
+                val hasCustomColor = rep.category?.let { cat ->
+                    val defaultColor = com.keneni.finance.data.local.DefaultCategories.incomeDefaults
+                        .firstOrNull { it.name.equals(cat.name, ignoreCase = true) }
+                        ?.colorHex
+                    !cat.isDefault || rep.transaction.isCategoryPinned || (defaultColor != null && cat.colorHex != defaultColor)
+                } == true
+                val chosenColor = if (hasCustomColor && resolvedRep != null) {
+                    resolvedRep.colorHex
+                } else {
+                    null
+                }
+                Triple(label, sum, Triple(provider, sortedTxs, chosenColor))
             }
             .sortedWith(
                 compareByDescending<Triple<String, Double, Triple<SmsBankSender?, List<TransactionWithCategory>, Long?>>> { it.second }
                     .thenBy { it.first.lowercase(Locale.US) }
             )
             .mapIndexed { idx, (label, sum, meta) ->
-                val (provider, sortedTxs, _) = meta
+                val (provider, sortedTxs, customColorHex) = meta
                 IncomeSourceSlice(
                     id = (idx + 1).toLong(),
                     label = label,
                     amount = sum,
                     percentage = ((sum / total) * 100.0).toFloat(),
                     transactionCount = sortedTxs.size,
-                    colorHex = incomePalette[idx % incomePalette.size],
+                    colorHex = customColorHex ?: incomePalette[idx % incomePalette.size],
                     providerSender = provider,
                     transactions = sortedTxs
                 )

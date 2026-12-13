@@ -62,7 +62,6 @@ import com.keneni.finance.ui.theme.RichPathCardPrimary
 import com.keneni.finance.ui.util.AccountBalanceCalculator
 import com.keneni.finance.ui.util.AccountMovementsTimeline
 import com.keneni.finance.ui.util.FinanceFormatters
-import com.keneni.finance.ui.util.LocalHideAmounts
 import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.MovementFilterMode
 import com.keneni.finance.ui.util.TimelineMovementItem
@@ -87,7 +86,6 @@ fun TotalDetailScreen(
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
     val strings = LocalStrings.current
-    val hideAmounts = LocalHideAmounts.current
     val totalDetected = detectedBalances.sumOf { it.balance }
 
     var activeFilterMode by remember { mutableStateOf<MovementFilterMode?>(null) }
@@ -218,26 +216,16 @@ fun TotalDetailScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = FinanceFormatters.formatMoney(totalBalance, currencyCode, hideAmounts = hideAmounts),
+                            text = FinanceFormatters.formatMoney(totalBalance, currencyCode),
                             style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.primary
                         )
                         HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.5f))
-                        val displayBreakdown = if (hideAmounts && detectedBalances.isNotEmpty()) {
-                            AccountBalanceCalculator.formatBreakdownText(
-                                latestBalances = detectedBalances,
-                                unbackedAccounts = emptyList(),
-                                hasManualEntries = allTransactions.isNotEmpty(),
-                                currencyCode = currencyCode,
-                                hideAmounts = true
-                            )
-                        } else {
-                            balanceBreakdownText.ifBlank {
-                                if (detectedBalances.isNotEmpty()) {
-                                    "Latest true balances across ${detectedBalances.size} SMS accounts."
-                                } else {
-                                    "Net balance from manual entries."
-                                }
+                        val displayBreakdown = balanceBreakdownText.ifBlank {
+                            if (detectedBalances.isNotEmpty()) {
+                                "Latest true balances across ${detectedBalances.size} SMS accounts."
+                            } else {
+                                "Net balance from manual entries."
                             }
                         }
                         Text(
@@ -290,7 +278,7 @@ fun TotalDetailScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = FinanceFormatters.formatMoney(displayTotalIn, currencyCode, hideAmounts = hideAmounts),
+                                        text = FinanceFormatters.formatMoney(displayTotalIn, currencyCode),
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                         color = financeColors.income,
                                         maxLines = 1,
@@ -337,7 +325,7 @@ fun TotalDetailScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = FinanceFormatters.formatMoney(displayTotalOut, currencyCode, hideAmounts = hideAmounts),
+                                        text = FinanceFormatters.formatMoney(displayTotalOut, currencyCode),
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                         color = financeColors.expense,
                                         maxLines = 1,
@@ -440,7 +428,7 @@ fun TotalDetailScreen(
                                         }
                                         Column(horizontalAlignment = Alignment.End) {
                                             Text(
-                                                text = FinanceFormatters.formatMoney(account.balance, currencyCode, hideAmounts = hideAmounts),
+                                                text = FinanceFormatters.formatMoney(account.balance, currencyCode),
                                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                                 color = MaterialTheme.colorScheme.primary
                                             )

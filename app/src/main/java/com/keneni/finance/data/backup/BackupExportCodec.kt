@@ -136,6 +136,7 @@ object BackupExportCodec {
             sb.append("      \"paymentMethod\": ").append(jsonString(tx.paymentMethod)).append(",\n")
             sb.append("      \"source\": ").append(jsonString(tx.source.name)).append(",\n")
             sb.append("      \"isApproved\": ").append(tx.isApproved).append(",\n")
+            sb.append("      \"isCategoryPinned\": ").append(tx.isCategoryPinned).append(",\n")
             sb.append("      \"createdAt\": ").append(tx.createdAt)
             if (tx.counterpartyAccountMasked != null) {
                 sb.append(",\n      \"counterpartyAccountMasked\": ").append(jsonString(tx.counterpartyAccountMasked))
@@ -258,6 +259,7 @@ object BackupExportCodec {
                 ?: throw IllegalArgumentException("Transaction #$index has invalid source: $sourceRaw")
 
             val isApproved = obj.requireBoolean("isApproved")
+            val isCategoryPinned = obj.optionalBoolean("isCategoryPinned", false)
             val createdAt = obj.optionalLong("createdAt", dateEpochMillis)
             val counterpartyAccountMasked = obj.optionalNullableString("counterpartyAccountMasked")
 
@@ -274,7 +276,8 @@ object BackupExportCodec {
                     source = source,
                     isApproved = isApproved,
                     createdAt = createdAt,
-                    counterpartyAccountMasked = counterpartyAccountMasked
+                    counterpartyAccountMasked = counterpartyAccountMasked,
+                    isCategoryPinned = isCategoryPinned
                 )
             )
         }

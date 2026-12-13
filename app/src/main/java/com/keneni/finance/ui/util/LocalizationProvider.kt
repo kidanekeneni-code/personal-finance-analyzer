@@ -12,6 +12,36 @@ val LocalStrings = staticCompositionLocalOf { LocalizationProvider.get("en") }
  */
 object LocalizationProvider {
 
+    data class CategoryManagerStrings(
+        val homeTabDaily: String,
+        val homeTabTrending: String,
+        val settingsCategories: String,
+        val settingsCategoriesDesc: String,
+        val categoriesTitle: String,
+        val categoriesSubtitle: String,
+        val newCategoryTitle: String,
+        val editCategoryTitle: String,
+        val categoryNameLabel: String,
+        val categoryNamePlaceholder: String,
+        val categoryCustomBadge: String,
+        val colorLabel: String,
+        val iconLabel: String,
+        val addCategoryButton: String,
+        val saveChangesButton: String,
+        val deleteCategoryTitle: String,
+        val moveTransactionsToLabel: String,
+        val mergeCategoryLabel: String,
+        val mergeIntoTitle: String,
+        val mergeButton: String,
+        val errCategoryNameEmpty: String,
+        val errCategoryDuplicate: String,
+        val errCategoryProtected: String,
+        val editCategoryCd: String,
+        val addCategoryCd: String,
+        val deleteCategoryCd: String,
+        val notFoundCategoryProtectedHint: String
+    )
+
     data class Strings(
         // Navigation & Common
         val navHome: String,
@@ -209,11 +239,12 @@ object LocalizationProvider {
         val settingsPrivacyTitle: String,
         val settingsPrivacyBody: String,
         val settingsVersionPrefix: String,
-        val settingsHideAmounts: String,
+        val settingsBalanceVisibility: String,
+        val settingsBalanceVisibilityDesc: String,
+        val settingsShowAllBalances: String,
+        val settingsAllBalancesShown: String,
         val hideAmountsCd: String,
         val showAmountsCd: String,
-        val settingsHideAmountsDescOn: String,
-        val settingsHideAmountsDescOff: String,
         val settingsExportCsvSuccess: String,
         val settingsJsonBackupSuccess: String,
         val statsExpenseVsIncome: String,
@@ -251,8 +282,39 @@ object LocalizationProvider {
         val countLabel: String,
         val averageLabel: String,
         val mostExpensiveLabel: String,
-        val leastExpensiveLabel: String
+        val leastExpensiveLabel: String,
+
+        // Home short tabs & Category Manager (v1.1.1) grouped to stay under JVM parameter limits
+        private val categoryManager: CategoryManagerStrings
     ) {
+        val homeTabDaily: String get() = categoryManager.homeTabDaily
+        val homeTabTrending: String get() = categoryManager.homeTabTrending
+        val settingsCategories: String get() = categoryManager.settingsCategories
+        val settingsCategoriesDesc: String get() = categoryManager.settingsCategoriesDesc
+        val categoriesTitle: String get() = categoryManager.categoriesTitle
+        val categoriesSubtitle: String get() = categoryManager.categoriesSubtitle
+        val newCategoryTitle: String get() = categoryManager.newCategoryTitle
+        val editCategoryTitle: String get() = categoryManager.editCategoryTitle
+        val categoryNameLabel: String get() = categoryManager.categoryNameLabel
+        val categoryNamePlaceholder: String get() = categoryManager.categoryNamePlaceholder
+        val categoryCustomBadge: String get() = categoryManager.categoryCustomBadge
+        val colorLabel: String get() = categoryManager.colorLabel
+        val iconLabel: String get() = categoryManager.iconLabel
+        val addCategoryButton: String get() = categoryManager.addCategoryButton
+        val saveChangesButton: String get() = categoryManager.saveChangesButton
+        val deleteCategoryTitle: String get() = categoryManager.deleteCategoryTitle
+        val moveTransactionsToLabel: String get() = categoryManager.moveTransactionsToLabel
+        val mergeCategoryLabel: String get() = categoryManager.mergeCategoryLabel
+        val mergeIntoTitle: String get() = categoryManager.mergeIntoTitle
+        val mergeButton: String get() = categoryManager.mergeButton
+        val errCategoryNameEmpty: String get() = categoryManager.errCategoryNameEmpty
+        val errCategoryDuplicate: String get() = categoryManager.errCategoryDuplicate
+        val errCategoryProtected: String get() = categoryManager.errCategoryProtected
+        val editCategoryCd: String get() = categoryManager.editCategoryCd
+        val addCategoryCd: String get() = categoryManager.addCategoryCd
+        val deleteCategoryCd: String get() = categoryManager.deleteCategoryCd
+        val notFoundCategoryProtectedHint: String get() = categoryManager.notFoundCategoryProtectedHint
+
         fun pendingSmsCountText(count: Int): String = when {
             this === am -> "$count በመጠባበቅ ላይ ያሉ የSMS ግብይቶች"
             this === om -> "Ergaa SMS $count eegamaa jiru"
@@ -579,7 +641,7 @@ object LocalizationProvider {
             currencyCode: String,
             biggestReason: String?,
             percentChange: Int?,
-            hideAmounts: Boolean
+            hideAmounts: Boolean = false
         ): String {
             if (thisWeekSpent <= 0.0 && thisWeekReceived <= 0.0) {
                 return when {
@@ -630,7 +692,7 @@ object LocalizationProvider {
             currencyCode: String,
             biggestReason: String?,
             percentChange: Int?,
-            hideAmounts: Boolean
+            hideAmounts: Boolean = false
         ): String {
             val dateShort = selectedDate.format(java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.US))
             if (daySpent <= 0.0 && dayReceived <= 0.0) {
@@ -686,6 +748,52 @@ object LocalizationProvider {
                     else -> "$base That is the same as ${if (isToday) "yesterday" else "the day before"}."
                 }
             }
+        }
+
+        fun categoryTypeSubtitle(isIncome: Boolean): String = when {
+            this === am -> if (isIncome) "የገቢ ምድብ" else "የወጪ ምድብ"
+            this === om -> if (isIncome) "Gosa galii" else "Gosa baasii"
+            else -> if (isIncome) "Income category" else "Expense category"
+        }
+
+        fun expenseTabCount(count: Int): String = "$expenses ($count)"
+
+        fun incomeTabCount(count: Int): String = "$incomes ($count)"
+
+        fun categoryTxCountText(count: Int): String = when {
+            this === am -> "$count ግብይት"
+            this === om -> "Galmee $count"
+            else -> "$count ${if (count == 1) "transaction" else "transactions"}"
+        }
+
+        fun deleteCategoryMoveBody(categoryName: String, txCount: Int, formattedTotal: String): String = when {
+            this === am -> if (txCount > 0) {
+                "\"$categoryName\" ($txCount ግብይቶች፣ $formattedTotal) ይጥፋ? የግብይቶቹ መጠን፣ ቀን እና አካውንት ሳይነካ ወደ ሚመርጡት ምድብ ይዘዋወራሉ።"
+            } else {
+                "\"$categoryName\" ይጥፋ? ምንም ግብይት የለውም።"
+            }
+            this === om -> if (txCount > 0) {
+                "\"$categoryName\" (galmee $txCount, $formattedTotal) haquu? Hangi qarshii, guyyaan fi herregni osoo hin jijjiiramin gosa filattanitti ni dabarfama."
+            } else {
+                "\"$categoryName\" haquu? Galmeen keessa jiru hin jiru."
+            }
+            else -> if (txCount > 0) {
+                "Delete \"$categoryName\" ($txCount ${if (txCount == 1) "entry" else "entries"}, $formattedTotal)? Amounts, dates, and accounts stay untouched — only their category moves."
+            } else {
+                "Delete \"$categoryName\"? This category has no transactions."
+            }
+        }
+
+        fun mergeCategoryBody(sourceName: String, targetName: String, txCount: Int): String = when {
+            this === am -> "ሁሉንም ($txCount) የ\"$sourceName\" ግብይቶች ወደ \"$targetName\" ያዋህዱ? የግብይቶቹ መጠንና ቀን አይቀየርም።"
+            this === om -> "Galmeewwan \"$sourceName\" ($txCount) hunda gara \"$targetName\"tti makuu? Hangi qarshii fi guyyaan hin jijjiiramu."
+            else -> "Move all $txCount ${if (txCount == 1) "entry" else "entries"} from \"$sourceName\" into \"$targetName\" and remove \"$sourceName\"?"
+        }
+
+        fun categoryValidationErrorText(error: CategoryValidationError): String = when (error) {
+            CategoryValidationError.EMPTY_NAME -> errCategoryNameEmpty
+            CategoryValidationError.DUPLICATE_NAME -> errCategoryDuplicate
+            CategoryValidationError.PROTECTED_CATEGORY_NAME -> errCategoryProtected
         }
     }
 
@@ -879,11 +987,12 @@ object LocalizationProvider {
         settingsPrivacyTitle = "Privacy & offline storage",
         settingsPrivacyBody = "All transactions, categories, balances, reasons, and pending alerts stay strictly on your device in local storage. This app has no internet permission and works 100% offline with no cloud upload, no AI/cloud scanning, no analytics, and no bank login.",
         settingsVersionPrefix = "Version",
-        settingsHideAmounts = "Hide amounts",
+        settingsBalanceVisibility = "Balance visibility",
+        settingsBalanceVisibilityDesc = "Each balance card (Total & My accounts) has its own eye icon.",
+        settingsShowAllBalances = "Show all balances",
+        settingsAllBalancesShown = "All visible",
         hideAmountsCd = "Hide amounts",
         showAmountsCd = "Show amounts",
-        settingsHideAmountsDescOn = "Amounts are masked as •••• ETB across the app.",
-        settingsHideAmountsDescOff = "Mask all amounts across Home, Activity, Statistics, and Details.",
         settingsExportCsvSuccess = "Transactions exported to CSV.",
         settingsJsonBackupSuccess = "Local backup saved as JSON.",
         statsExpenseVsIncome = "Money In vs Money Out",
@@ -919,7 +1028,37 @@ object LocalizationProvider {
         countLabel = "Count",
         averageLabel = "Average",
         mostExpensiveLabel = "Most expensive",
-        leastExpensiveLabel = "Least expensive"
+        leastExpensiveLabel = "Least expensive",
+
+        categoryManager = CategoryManagerStrings(
+            homeTabDaily = "Daily",
+            homeTabTrending = "Trending",
+            settingsCategories = "Categories",
+            settingsCategoriesDesc = "Rename, customize icons & colors, or add categories",
+            categoriesTitle = "Categories",
+            categoriesSubtitle = "Customize names, icons, and colors for your reasons",
+            newCategoryTitle = "New Category",
+            editCategoryTitle = "Edit Category",
+            categoryNameLabel = "Category Name",
+            categoryNamePlaceholder = "e.g. Buna, Books, Transport",
+            categoryCustomBadge = "Custom",
+            colorLabel = "Color",
+            iconLabel = "Icon",
+            addCategoryButton = "Add Category",
+            saveChangesButton = "Save Changes",
+            deleteCategoryTitle = "Delete Category?",
+            moveTransactionsToLabel = "Move its transactions to",
+            mergeCategoryLabel = "Merge with another category",
+            mergeIntoTitle = "Merge into...",
+            mergeButton = "Merge",
+            errCategoryNameEmpty = "Please enter a category name.",
+            errCategoryDuplicate = "A category with this name already exists.",
+            errCategoryProtected = "\"Not found\" is a system fallback and cannot be renamed or duplicated.",
+            editCategoryCd = "Edit category",
+            addCategoryCd = "Add category",
+            deleteCategoryCd = "Delete category",
+            notFoundCategoryProtectedHint = "System fallback category for uncategorized entries."
+        )
     )
 
     private val am = Strings(
@@ -1112,11 +1251,12 @@ object LocalizationProvider {
         settingsPrivacyTitle = "ግላዊነት እና ከመስመር ውጭ ማከማቻ",
         settingsPrivacyBody = "ሁሉም ግብይቶች፣ ምድቦች፣ ቀሪ ሂሳቦች እና ምክንያቶች በስልክዎ ላይ ብቻ ይቀመጣሉ። መተግበሪያው የበይነመረብ ፈቃድ የለውም እና 100% ከመስመር ውጭ ይሰራል።",
         settingsVersionPrefix = "ስሪት",
-        settingsHideAmounts = "መጠኖችን ደብቅ",
+        settingsBalanceVisibility = "የቀሪ ሂሳብ እይታ",
+        settingsBalanceVisibilityDesc = "እያንዳንዱ የቀሪ ሂሳብ ካርድ (ጠቅላላ እና ሂሳቦቼ) የራሱ የዓይን ምልክት አለው።",
+        settingsShowAllBalances = "ሁሉንም ቀሪ ሂሳቦች አሳይ",
+        settingsAllBalancesShown = "ሁሉም ይታያሉ",
         hideAmountsCd = "መጠኖችን ደብቅ",
         showAmountsCd = "መጠኖችን አሳይ",
-        settingsHideAmountsDescOn = "በመተግበሪያው ውስጥ መጠኖች እንደ •••• ETB ተደብቀዋል።",
-        settingsHideAmountsDescOff = "በመነሻ፣ እንቅስቃሴ፣ ስታቲስቲክስ እና ዝርዝሮች ውስጥ ያሉትን መጠኖች ይደብቁ።",
         settingsExportCsvSuccess = "ግብይቶች ወደ CSV ተልከዋል።",
         settingsJsonBackupSuccess = "የስልክ ምትኬ እንደ JSON ተቀምጧል።",
         statsExpenseVsIncome = "ገቢ ከ ወጪ",
@@ -1152,7 +1292,37 @@ object LocalizationProvider {
         countLabel = "ብዛት",
         averageLabel = "አማካይ",
         mostExpensiveLabel = "ከፍተኛው ወጪ",
-        leastExpensiveLabel = "ዝቅተኛው ወጪ"
+        leastExpensiveLabel = "ዝቅተኛው ወጪ",
+
+        categoryManager = CategoryManagerStrings(
+            homeTabDaily = "ዕለታዊ",
+            homeTabTrending = "ታዋቂ",
+            settingsCategories = "ምድቦች",
+            settingsCategoriesDesc = "ስም ይቀይሩ፣ አዶ እና ቀለም ያብጁ ወይም አዲስ ይጨምሩ",
+            categoriesTitle = "ምድቦች",
+            categoriesSubtitle = "የምክንያት ምድቦችን ስም፣ አዶ እና ቀለም ያስተካክሉ",
+            newCategoryTitle = "አዲስ ምድብ",
+            editCategoryTitle = "ምድብ አርትዕ",
+            categoryNameLabel = "የምድብ ስም",
+            categoryNamePlaceholder = "ለምሳሌ፦ ቡና፣ መጽሐፍ፣ ትራንስፖርት",
+            categoryCustomBadge = "ብጁ",
+            colorLabel = "ቀለም",
+            iconLabel = "አዶ",
+            addCategoryButton = "ምድብ ጨምር",
+            saveChangesButton = "ለውጦችን አስቀምጥ",
+            deleteCategoryTitle = "ምድቡ ይጥፋ?",
+            moveTransactionsToLabel = "ግብይቶቹን ወደዚህ አዛውር",
+            mergeCategoryLabel = "ከሌላ ምድብ ጋር አዋህድ",
+            mergeIntoTitle = "ወደዚህ አዋህድ...",
+            mergeButton = "አዋህድ",
+            errCategoryNameEmpty = "እባክዎ የምድብ ስም ያስገቡ።",
+            errCategoryDuplicate = "በዚህ ስም ሌላ ምድብ አስቀድሞ አለ።",
+            errCategoryProtected = "\"Not found\" የስርዓት መጠባበቂያ ምድብ ስለሆነ መቀየር አይቻልም።",
+            editCategoryCd = "ምድብ አርትዕ",
+            addCategoryCd = "አዲስ ምድብ ጨምር",
+            deleteCategoryCd = "ምድብ አጥፋ",
+            notFoundCategoryProtectedHint = "ምድብ ያልተገኘላቸው ግብይቶች መጠባበቂያ።"
+        )
     )
 
     // Natural Wellega / Wallagga Afaan Oromoo — polite and respectful tone
@@ -1346,11 +1516,12 @@ object LocalizationProvider {
         settingsPrivacyTitle = "Iccitii fi Kuusaa Ofdanda'aa",
         settingsPrivacyBody = "Galmeen, gosoonni, qarshiin hafee fi sababoonni hundi bilbila keessan qofa irratti olkaa'amu. Appiin kun eeyyama interneetii hin qabu; 100% ofdanda'aadha.",
         settingsVersionPrefix = "Gosa",
-        settingsHideAmounts = "Qarshii dhoksi",
+        settingsBalanceVisibility = "Mul'ina baalaansii",
+        settingsBalanceVisibilityDesc = "Kaardiin baalaansii tokkoon tokkoon isaa (Waliigalaa fi Herrega koo) mallattoo ijaa ofii isaa qaba.",
+        settingsShowAllBalances = "Baalaansii hunda agarsiisi",
+        settingsAllBalancesShown = "Hundi ni mul'atu",
         hideAmountsCd = "Qarshii dhoksi",
         showAmountsCd = "Qarshii agarsiisi",
-        settingsHideAmountsDescOn = "Appii keessatti qarshiin akka •••• ETBtti dhokfameera.",
-        settingsHideAmountsDescOff = "Qarshii Mana, Sochii, Istaatistiksii fi bal'ina keessatti dhoksaa.",
         settingsExportCsvSuccess = "Galmeen gara CSVtti baheera.",
         settingsJsonBackupSuccess = "Kuufamni akka JSONtti olkaa'ameera.",
         statsExpenseVsIncome = "Galii fi Baasii",
@@ -1386,7 +1557,37 @@ object LocalizationProvider {
         countLabel = "Lakkoofsa",
         averageLabel = "Giddugaleessa",
         mostExpensiveLabel = "Isa guddaa",
-        leastExpensiveLabel = "Isa xiqqaa"
+        leastExpensiveLabel = "Isa xiqqaa",
+
+        categoryManager = CategoryManagerStrings(
+            homeTabDaily = "Guyyaa",
+            homeTabTrending = "Gurguddoo",
+            settingsCategories = "Gosoota",
+            settingsCategoriesDesc = "Maqaa, mallattoo fi bifa sirreessaa ykn haaraa dabalaa",
+            categoriesTitle = "Gosoota",
+            categoriesSubtitle = "Maqaa, mallattoo fi bifa sababoota keessanii to'adhaa",
+            newCategoryTitle = "Gosa Haaraa",
+            editCategoryTitle = "Gosa Sirreessaa",
+            categoryNameLabel = "Maqaa Gosa",
+            categoryNamePlaceholder = "fkn. Buna, Kitaaba, Geejjiba",
+            categoryCustomBadge = "Kan mataa",
+            colorLabel = "Bifa",
+            iconLabel = "Mallattoo",
+            addCategoryButton = "Gosa Dabalaa",
+            saveChangesButton = "Jijjiirama Olkaa'aa",
+            deleteCategoryTitle = "Gosa kana haquu?",
+            moveTransactionsToLabel = "Galmeewwan isaa gara kanaatti dabarsi",
+            mergeCategoryLabel = "Gosa biraa waliin maki",
+            mergeIntoTitle = "Gara kanaatti maki...",
+            mergeButton = "Maki",
+            errCategoryNameEmpty = "Maaloo maqaa gosaa galchaa.",
+            errCategoryDuplicate = "Gosti maqaa kana qabu duraan jira.",
+            errCategoryProtected = "\"Not found\" gosa eegduu sirnaa waan ta'eef jijjiiramuu hin danda'u.",
+            editCategoryCd = "Gosa sirreessaa",
+            addCategoryCd = "Gosa haaraa dabalaa",
+            deleteCategoryCd = "Gosa haqaa",
+            notFoundCategoryProtectedHint = "Gosa eegduu galmee sababa hin qabneef."
+        )
     )
 
     fun get(languageCode: String): Strings = when (languageCode.lowercase()) {

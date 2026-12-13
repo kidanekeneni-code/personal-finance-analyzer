@@ -30,10 +30,11 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Info
@@ -103,7 +104,8 @@ import java.time.LocalDate
 fun SettingsRoute(
     viewModel: AppSettingsViewModel,
     onNavigateBack: (() -> Unit)? = null,
-    onOpenHowToUseGuide: () -> Unit = {}
+    onOpenHowToUseGuide: () -> Unit = {},
+    onOpenCategories: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val strings = LocalStrings.current
@@ -277,9 +279,10 @@ fun SettingsRoute(
         snackbarHostState = snackbarHostState,
         onNavigateBack = onNavigateBack,
         onToggleTheme = viewModel::setDarkTheme,
-        onToggleHideAmounts = viewModel::setHideAmounts,
+        onShowAllBalances = viewModel::showAllBalances,
         onSelectLanguage = viewModel::setLanguageCode,
         onOpenHowToUseGuide = onOpenHowToUseGuide,
+        onOpenCategories = onOpenCategories,
         onToggleSmsDetection = { desiredEnabled ->
             if (!desiredEnabled) {
                 smsStatusNotice = null
@@ -317,9 +320,10 @@ fun SettingsScreen(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onNavigateBack: (() -> Unit)? = null,
     onToggleTheme: (Boolean) -> Unit = {},
-    onToggleHideAmounts: (Boolean) -> Unit = {},
+    onShowAllBalances: () -> Unit = {},
     onSelectLanguage: (String) -> Unit = {},
     onOpenHowToUseGuide: () -> Unit = {},
+    onOpenCategories: () -> Unit = {},
     onToggleSmsDetection: (Boolean) -> Unit,
     onExportCsv: () -> Unit = {},
     onBackupJson: () -> Unit = {},
@@ -682,6 +686,49 @@ fun SettingsScreen(
                     }
                 }
 
+                // Categories Manager card
+                item(key = "settings_categories") {
+                    FinanceCard(contentPadding = 16.dp) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(onClick = onOpenCategories)
+                                .padding(vertical = 4.dp)
+                                .testTag("settings_categories_row"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Category,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.settingsCategories,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = strings.settingsCategoriesDesc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+
                 // Theme Toggle Switch card
                 item(key = "settings_theme_switch") {
                     FinanceCard(contentPadding = 16.dp) {
@@ -724,44 +771,56 @@ fun SettingsScreen(
                     }
                 }
 
-                // Hide Amounts Toggle Switch card
-                item(key = "settings_hide_amounts_switch") {
+                // Per-card Balance Visibility info & Show-all reset
+                item(key = "settings_balance_visibility") {
                     FinanceCard(contentPadding = 16.dp) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onToggleHideAmounts(!uiState.hideAmounts) }
                                 .padding(vertical = 4.dp)
-                                .testTag("settings_hide_amounts_row"),
+                                .testTag("settings_balance_visibility_row"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = if (uiState.hideAmounts) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                contentDescription = if (uiState.hideAmounts) strings.showAmountsCd else strings.hideAmountsCd,
+                                imageVector = Icons.Outlined.Visibility,
+                                contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(22.dp)
                             )
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = strings.settingsHideAmounts,
+                                    text = strings.settingsBalanceVisibility,
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = if (uiState.hideAmounts) strings.settingsHideAmountsDescOn else strings.settingsHideAmountsDescOff,
+                                    text = strings.settingsBalanceVisibilityDesc,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Spacer(modifier = Modifier.width(12.dp))
-                            Switch(
-                                checked = uiState.hideAmounts,
-                                onCheckedChange = onToggleHideAmounts,
-                                modifier = Modifier.testTag("settings_hide_amounts_switch")
-                            )
+                            if (uiState.hasAnyHiddenBalance) {
+                                TextButton(
+                                    onClick = onShowAllBalances,
+                                    modifier = Modifier.testTag("settings_show_all_balances_button")
+                                ) {
+                                    Text(
+                                        text = strings.settingsShowAllBalances,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = strings.settingsAllBalancesShown,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("settings_all_balances_shown_label")
+                                )
+                            }
                         }
                     }
                 }

@@ -77,7 +77,6 @@ import com.keneni.finance.ui.theme.RichPathCardElevated
 import com.keneni.finance.ui.theme.RichPathCardPrimary
 import com.keneni.finance.ui.util.CategoryIcons
 import com.keneni.finance.ui.util.FinanceFormatters
-import com.keneni.finance.ui.util.LocalHideAmounts
 import com.keneni.finance.ui.viewmodel.BudgetsUiState
 import com.keneni.finance.ui.viewmodel.BudgetsViewModel
 import com.keneni.finance.ui.viewmodel.CategoryBudgetProgress
@@ -307,7 +306,7 @@ private fun OverallBudgetCard(
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = if (hasOverall) {
-                        FinanceFormatters.formatMoney(uiState.overallLimit, uiState.currencyCode, hideAmounts = LocalHideAmounts.current)
+                        FinanceFormatters.formatMoney(uiState.overallLimit, uiState.currencyCode)
                     } else {
                         "Not Set"
                     },
@@ -357,7 +356,7 @@ private fun OverallBudgetCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = FinanceFormatters.formatMoney(uiState.totalSpentThisMonth, uiState.currencyCode, hideAmounts = LocalHideAmounts.current),
+                    text = FinanceFormatters.formatMoney(uiState.totalSpentThisMonth, uiState.currencyCode),
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = financeColors.expense
                 )
@@ -382,7 +381,7 @@ private fun OverallBudgetCard(
                 )
                 Text(
                     text = if (hasOverall) {
-                        FinanceFormatters.formatMoney(abs(uiState.overallRemaining), uiState.currencyCode, hideAmounts = LocalHideAmounts.current)
+                        FinanceFormatters.formatMoney(abs(uiState.overallRemaining), uiState.currencyCode)
                     } else {
                         "—"
                     },
@@ -426,9 +425,9 @@ private fun CategoryBudgetCard(
                 )
                 Text(
                     text = if (item.isOverBudget) {
-                        "Over by ${FinanceFormatters.formatMoney(abs(item.remainingAmount), currencyCode, hideAmounts = LocalHideAmounts.current)}"
+                        "Over by ${FinanceFormatters.formatMoney(abs(item.remainingAmount), currencyCode)}"
                     } else {
-                        "${FinanceFormatters.formatMoney(item.remainingAmount, currencyCode, hideAmounts = LocalHideAmounts.current)} left"
+                        "${FinanceFormatters.formatMoney(item.remainingAmount, currencyCode)} left"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (item.isOverBudget) financeColors.expense else MaterialTheme.colorScheme.onSurfaceVariant
@@ -470,12 +469,12 @@ private fun CategoryBudgetCard(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "${FinanceFormatters.formatMoney(item.spentAmount, currencyCode, hideAmounts = LocalHideAmounts.current)} spent",
+                text = "${FinanceFormatters.formatMoney(item.spentAmount, currencyCode)} spent",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = "${item.percentageInt}% of ${FinanceFormatters.formatMoney(item.limitAmount, currencyCode, hideAmounts = LocalHideAmounts.current)}",
+                text = "${item.percentageInt}% of ${FinanceFormatters.formatMoney(item.limitAmount, currencyCode)}",
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = barColor
             )

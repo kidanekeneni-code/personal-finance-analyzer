@@ -64,7 +64,8 @@ data class TransactionEntity(
     val source: TransactionSource = TransactionSource.MANUAL,
     val isApproved: Boolean = true,
     val createdAt: Long = System.currentTimeMillis(),
-    val counterpartyAccountMasked: String? = null
+    val counterpartyAccountMasked: String? = null,
+    val isCategoryPinned: Boolean = false
 )
 
 data class TransactionWithCategory(

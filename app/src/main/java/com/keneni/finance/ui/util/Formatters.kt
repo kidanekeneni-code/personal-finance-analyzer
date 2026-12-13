@@ -1,6 +1,5 @@
 package com.keneni.finance.ui.util
 
-import androidx.compose.runtime.staticCompositionLocalOf
 import com.keneni.finance.data.preferences.SupportedCurrencies
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -11,8 +10,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
-
-val LocalHideAmounts = staticCompositionLocalOf { false }
 
 object FinanceFormatters {
     private val decimalSymbols = DecimalFormatSymbols(Locale.US)

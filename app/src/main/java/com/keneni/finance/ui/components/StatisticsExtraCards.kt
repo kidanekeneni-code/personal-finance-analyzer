@@ -60,7 +60,6 @@ import com.keneni.finance.ui.util.DailyReviewSummary
 import com.keneni.finance.ui.util.ExpenseExtremesSummary
 import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.util.IncomeSourceSlice
-import com.keneni.finance.ui.util.LocalHideAmounts
 import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.SpendingReasonSlice
 import com.keneni.finance.ui.util.StatisticsAnalyticsCalculator
@@ -151,7 +150,7 @@ fun SpendingReasonsSubSection(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "${FinanceFormatters.formatMoney(slice.amount, currencyCode, hideAmounts = LocalHideAmounts.current)} (${String.format(Locale.US, "%.1f%%", slice.percentage)})",
+                            text = "${FinanceFormatters.formatMoney(slice.amount, currencyCode)} (${String.format(Locale.US, "%.1f%%", slice.percentage)})",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -319,7 +318,7 @@ fun IncomeSourcesCard(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "${FinanceFormatters.formatMoney(slice.amount, currencyCode, hideAmounts = LocalHideAmounts.current)} (${String.format(Locale.US, "%.1f%%", slice.percentage)})",
+                                    text = "${FinanceFormatters.formatMoney(slice.amount, currencyCode)} (${String.format(Locale.US, "%.1f%%", slice.percentage)})",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = LocalFinanceColors.current.income
                                 )
@@ -430,7 +429,7 @@ fun ExpenseExtremesCard(
                             )
                         }
                         Text(
-                            text = FinanceFormatters.formatMoney(reasonTotal.amount, currencyCode, hideAmounts = LocalHideAmounts.current),
+                            text = FinanceFormatters.formatMoney(reasonTotal.amount, currencyCode),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = financeColors.expense
                         )
@@ -520,8 +519,7 @@ private fun ExtremeTransactionRow(
             text = FinanceFormatters.formatSignedMoney(
                 amount = tx.amount,
                 currencyCode = currencyCode,
-                isPositive = false,
-                hideAmounts = LocalHideAmounts.current
+                isPositive = false
             ),
             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
             color = amountColor
@@ -611,8 +609,7 @@ fun DailyReviewCard(
                 dayReceived = review.dayReceived,
                 currencyCode = currencyCode,
                 biggestReason = review.biggestReason,
-                percentChange = review.percentChangeVsPreviousDay,
-                hideAmounts = LocalHideAmounts.current
+                percentChange = review.percentChangeVsPreviousDay
             ),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface
@@ -703,8 +700,7 @@ fun WeeklyReviewCard(
                 thisWeekReceived = review.thisWeekReceived,
                 currencyCode = currencyCode,
                 biggestReason = review.biggestReasonThisWeek,
-                percentChange = review.percentChangeVsLastWeek,
-                hideAmounts = LocalHideAmounts.current
+                percentChange = review.percentChangeVsLastWeek
             ),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface
@@ -767,26 +763,25 @@ private fun ReviewMetricsStrip(
 ) {
     val financeColors = LocalFinanceColors.current
     val strings = LocalStrings.current
-    val hideAmounts = LocalHideAmounts.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         CompactMetricBox(
             label = strings.spentLabel,
-            value = FinanceFormatters.formatCompactMoney(spent, currencyCode, hideAmounts = hideAmounts),
+            value = FinanceFormatters.formatCompactMoney(spent, currencyCode),
             valueColor = financeColors.expense,
             modifier = Modifier.weight(1f)
         )
         CompactMetricBox(
             label = strings.receivedLabel,
-            value = FinanceFormatters.formatCompactMoney(received, currencyCode, hideAmounts = hideAmounts),
+            value = FinanceFormatters.formatCompactMoney(received, currencyCode),
             valueColor = financeColors.income,
             modifier = Modifier.weight(1f)
         )
         CompactMetricBox(
             label = strings.netLabel,
-            value = FinanceFormatters.formatCompactMoney(net, currencyCode, hideAmounts = hideAmounts),
+            value = FinanceFormatters.formatCompactMoney(net, currencyCode),
             valueColor = if (net >= 0.0) financeColors.income else financeColors.expense,
             modifier = Modifier.weight(1f)
         )
@@ -1012,7 +1007,7 @@ fun IncomeSourceTransactionsSheet(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "$periodLabel • ${FinanceFormatters.formatMoney(slice.amount, currencyCode, hideAmounts = LocalHideAmounts.current)} (${String.format(Locale.US, "%.1f%%", slice.percentage)})",
+                        text = "$periodLabel • ${FinanceFormatters.formatMoney(slice.amount, currencyCode)} (${String.format(Locale.US, "%.1f%%", slice.percentage)})",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

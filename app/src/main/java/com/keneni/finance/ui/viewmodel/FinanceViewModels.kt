@@ -13,6 +13,7 @@ import com.keneni.finance.data.local.entity.TransactionWithCategory
 import com.keneni.finance.data.preferences.UserPreferences
 import com.keneni.finance.data.preferences.UserPreferencesRepository
 import com.keneni.finance.data.repository.FinanceRepository
+import com.keneni.finance.data.repository.FinanceRepository.CategoryMutationResult
 import com.keneni.finance.data.local.ReasonCategoryClassifier
 import com.keneni.finance.sms.DetectedAccountBalance
 import com.keneni.finance.sms.SmsBankSender
@@ -24,6 +25,7 @@ import com.keneni.finance.ui.util.ActivityFilterEngine
 import com.keneni.finance.ui.util.ActivityFilterResult
 import com.keneni.finance.ui.util.ActivityFilterState
 import com.keneni.finance.ui.util.ActivitySortOption
+import com.keneni.finance.ui.util.CategoryValidationError
 import com.keneni.finance.ui.util.DailyReviewSummary
 import com.keneni.finance.ui.util.ExpenseExtremesSummary
 import com.keneni.finance.ui.util.FinanceFormatters
@@ -59,8 +61,12 @@ data class SettingsUiState(
     val languageCode: String = "en",
     val hasChosenLanguage: Boolean = false,
     val hasCompletedHowToUseGuide: Boolean = false,
-    val hideAmounts: Boolean = false
-)
+    val isTotalBalanceHidden: Boolean = false,
+    val hiddenAccountIds: Set<String> = emptySet()
+) {
+    val hasAnyHiddenBalance: Boolean
+        get() = isTotalBalanceHidden || hiddenAccountIds.isNotEmpty()
+}
 
 class AppSettingsViewModel(
     private val repository: FinanceRepository,
@@ -79,7 +85,8 @@ class AppSettingsViewModel(
                 languageCode = prefs.languageCode,
                 hasChosenLanguage = prefs.hasChosenLanguage,
                 hasCompletedHowToUseGuide = prefs.hasCompletedHowToUseGuide,
-                hideAmounts = prefs.hideAmounts
+                isTotalBalanceHidden = prefs.isTotalBalanceHidden,
+                hiddenAccountIds = prefs.hiddenAccountIds
             )
         }.stateIn(
         scope = viewModelScope,
@@ -123,16 +130,9 @@ class AppSettingsViewModel(
         }
     }
 
-    fun setHideAmounts(hide: Boolean) {
+    fun showAllBalances() {
         viewModelScope.launch {
-            preferencesRepository.setHideAmounts(hide)
-        }
-    }
-
-    fun toggleHideAmounts() {
-        viewModelScope.launch {
-            val current = preferencesRepository.userPreferences.first().hideAmounts
-            preferencesRepository.setHideAmounts(!current)
+            preferencesRepository.showAllBalances()
         }
     }
 
@@ -218,11 +218,15 @@ data class DashboardUiState(
     val languageCode: String = "en",
     val hasChosenLanguage: Boolean = false,
     val hasCompletedHowToUseGuide: Boolean = false,
-    val hideAmounts: Boolean = false,
+    val isTotalBalanceHidden: Boolean = false,
+    val hiddenAccountIds: Set<String> = emptySet(),
     val trendingExpenditure: TrendingExpenditureSummary = TrendingExpenditureSummary(),
     val homeDailySummary: com.keneni.finance.ui.util.HomeDailySummary = com.keneni.finance.ui.util.HomeDailySummary(),
     val allApprovedTransactions: List<TransactionWithCategory> = emptyList()
-)
+) {
+    fun isAccountHidden(sender: SmsBankSender): Boolean =
+        UserPreferences.accountVisibilityKey(sender) in hiddenAccountIds
+}
 
 class DashboardViewModel(
     private val repository: FinanceRepository,
@@ -262,7 +266,8 @@ class DashboardViewModel(
             languageCode = prefs.languageCode,
             hasChosenLanguage = prefs.hasChosenLanguage,
             hasCompletedHowToUseGuide = prefs.hasCompletedHowToUseGuide,
-            hideAmounts = prefs.hideAmounts
+            isTotalBalanceHidden = prefs.isTotalBalanceHidden,
+            hiddenAccountIds = prefs.hiddenAccountIds
         )
     }.stateIn(
         scope = viewModelScope,
@@ -270,10 +275,15 @@ class DashboardViewModel(
         initialValue = DashboardUiState(isPreferencesLoaded = false)
     )
 
-    fun toggleHideAmounts() {
+    fun toggleTotalBalanceHidden() {
         viewModelScope.launch {
-            val current = preferencesRepository.userPreferences.first().hideAmounts
-            preferencesRepository.setHideAmounts(!current)
+            preferencesRepository.toggleTotalBalanceHidden()
+        }
+    }
+
+    fun toggleAccountBalanceHidden(sender: SmsBankSender) {
+        viewModelScope.launch {
+            preferencesRepository.toggleAccountBalanceHidden(sender)
         }
     }
 
@@ -379,7 +389,8 @@ class DashboardViewModel(
             languageCode: String = "en",
             hasChosenLanguage: Boolean = false,
             hasCompletedHowToUseGuide: Boolean = false,
-            hideAmounts: Boolean = false
+            isTotalBalanceHidden: Boolean = false,
+            hiddenAccountIds: Set<String> = emptySet()
         ): DashboardUiState {
             val allTxs = rawAllTxs.filter { it.transaction.isApproved }
 
@@ -468,7 +479,8 @@ class DashboardViewModel(
                 languageCode = languageCode,
                 hasChosenLanguage = hasChosenLanguage,
                 hasCompletedHowToUseGuide = hasCompletedHowToUseGuide,
-                hideAmounts = hideAmounts,
+                isTotalBalanceHidden = isTotalBalanceHidden,
+                hiddenAccountIds = hiddenAccountIds,
                 trendingExpenditure = trendingExpenditure,
                 homeDailySummary = homeDailySummary,
                 allApprovedTransactions = allTxs
@@ -952,31 +964,54 @@ class BudgetsViewModel(
 // ---------------- Categories ----------------
 
 data class CategoriesUiState(
+    val currencyCode: String = UserPreferences.DEFAULT_CURRENCY,
     val selectedType: TransactionType = TransactionType.EXPENSE,
     val incomeCategories: List<CategoryEntity> = emptyList(),
     val expenseCategories: List<CategoryEntity> = emptyList(),
-    val transactionCounts: Map<Long, Int> = emptyMap()
+    val transactionCounts: Map<Long, Int> = emptyMap(),
+    val categoryTotals: Map<Long, Double> = emptyMap(),
+    val pendingEditError: CategoryValidationError? = null
 ) {
     val activeCategories: List<CategoryEntity>
         get() = if (selectedType == TransactionType.INCOME) incomeCategories else expenseCategories
 }
 
 class CategoriesViewModel(
-    private val repository: FinanceRepository
+    private val repository: FinanceRepository,
+    private val preferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
     private val selectedTypeFlow = MutableStateFlow(TransactionType.EXPENSE)
+    private val pendingErrorFlow = MutableStateFlow<CategoryValidationError?>(null)
 
     val uiState: StateFlow<CategoriesUiState> = combine(
         selectedTypeFlow,
         repository.allCategories,
-        repository.allTransactions
-    ) { selectedType, allCats, allTxs ->
-        val counts = allTxs.groupingBy { it.transaction.categoryId }.eachCount()
+        repository.allTransactions,
+        preferencesRepository.userPreferences,
+        pendingErrorFlow
+    ) { selectedType, allCats, allTxs, prefs, editError ->
+        val catIdByKey = allCats.associate { (it.name.trim().lowercase() to it.type) to it.id }
+        val counts = mutableMapOf<Long, Int>()
+        val totals = mutableMapOf<Long, Double>()
+        for (item in allTxs) {
+            val tx = item.transaction
+            val targetCatId = if (tx.isCategoryPinned) {
+                tx.categoryId
+            } else {
+                val resolved = ReasonCategoryClassifier.resolveForTransaction(item)
+                catIdByKey[resolved.name.trim().lowercase() to tx.type] ?: tx.categoryId
+            }
+            counts[targetCatId] = (counts[targetCatId] ?: 0) + 1
+            totals[targetCatId] = (totals[targetCatId] ?: 0.0) + tx.amount
+        }
         CategoriesUiState(
+            currencyCode = prefs.currencyCode,
             selectedType = selectedType,
             incomeCategories = allCats.filter { it.type == TransactionType.INCOME },
             expenseCategories = allCats.filter { it.type == TransactionType.EXPENSE },
-            transactionCounts = counts
+            transactionCounts = counts,
+            categoryTotals = totals,
+            pendingEditError = editError
         )
     }.stateIn(
         scope = viewModelScope,
@@ -988,15 +1023,70 @@ class CategoriesViewModel(
         selectedTypeFlow.value = type
     }
 
-    fun saveCategory(category: CategoryEntity) {
+    fun clearError() {
+        pendingErrorFlow.value = null
+    }
+
+    fun createCategory(
+        name: String,
+        type: TransactionType,
+        iconKey: String,
+        colorHex: Long,
+        onSuccess: () -> Unit = {}
+    ) {
         viewModelScope.launch {
-            repository.saveCategory(category)
+            when (val result = repository.createCustomCategory(name, type, iconKey, colorHex)) {
+                is CategoryMutationResult.Success -> {
+                    pendingErrorFlow.value = null
+                    selectedTypeFlow.value = type
+                    onSuccess()
+                }
+                is CategoryMutationResult.ValidationError -> {
+                    pendingErrorFlow.value = result.error
+                }
+            }
         }
     }
 
-    fun deleteCustomCategory(category: CategoryEntity) {
+    fun updateCategory(
+        categoryId: Long,
+        newName: String,
+        iconKey: String,
+        colorHex: Long,
+        onSuccess: () -> Unit = {}
+    ) {
         viewModelScope.launch {
-            repository.deleteCustomCategory(category)
+            when (val result = repository.updateCategoryAndTransactions(categoryId, newName, iconKey, colorHex)) {
+                is CategoryMutationResult.Success -> {
+                    pendingErrorFlow.value = null
+                    onSuccess()
+                }
+                is CategoryMutationResult.ValidationError -> {
+                    pendingErrorFlow.value = result.error
+                }
+            }
+        }
+    }
+
+    fun deleteCategoryAndMove(
+        sourceCategoryId: Long,
+        targetCategoryId: Long?,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repository.deleteCategoryAndMoveTransactions(sourceCategoryId, targetCategoryId)
+            onDone()
+        }
+    }
+
+    fun mergeCategories(
+        sourceCategoryId: Long,
+        targetCategoryId: Long,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repository.mergeCategories(sourceCategoryId, targetCategoryId)
+            onDone()
         }
     }
 }

@@ -348,12 +348,38 @@ object ReasonCategoryClassifier {
      */
     fun resolveForTransaction(item: TransactionWithCategory): ReasonCategoryResult {
         val tx = item.transaction
-        return classify(
+        val cat = item.category
+        val party = if (tx.note.isNotBlank()) extractPartyAndAccount(tx.note, tx.type) else null
+        val masked = tx.counterpartyAccountMasked ?: party?.maskedAccount
+
+        if (tx.isCategoryPinned && cat != null) {
+            return ReasonCategoryResult(
+                name = cat.name,
+                type = cat.type,
+                iconKey = cat.iconKey,
+                colorHex = cat.colorHex,
+                isCustom = !cat.isDefault,
+                personName = party?.takeIf { it.isPersonTransfer }?.personName,
+                fullDetailWording = party?.takeIf { it.isPersonTransfer }?.cleanReason,
+                maskedAccount = masked
+            )
+        }
+
+        val classified = classify(
             reason = tx.note,
             type = tx.type,
-            fallbackCategoryName = item.category?.name ?: tx.title,
+            fallbackCategoryName = cat?.name ?: tx.title,
             source = tx.source
         )
+        return if (cat != null && cat.name.equals(classified.name, ignoreCase = true)) {
+            classified.copy(
+                iconKey = cat.iconKey,
+                colorHex = cat.colorHex,
+                isCustom = !cat.isDefault
+            )
+        } else {
+            classified
+        }
     }
 
     /**
@@ -367,6 +393,7 @@ object ReasonCategoryClassifier {
         val updates = mutableListOf<Pair<TransactionEntity, ReasonCategoryResult>>()
         for (item in transactions) {
             val tx = item.transaction
+            if (tx.isCategoryPinned) continue
             val currentCatName = item.category?.name?.trim().orEmpty()
             val shouldInspect = tx.source == TransactionSource.SMS ||
                 isLegacyPaymentNatureCategory(currentCatName) ||

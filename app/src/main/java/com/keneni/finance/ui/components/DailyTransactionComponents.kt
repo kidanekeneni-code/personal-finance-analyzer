@@ -54,7 +54,6 @@ import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.util.CategoryIcons
 import com.keneni.finance.ui.util.DailyRankBadge
 import com.keneni.finance.ui.util.FinanceFormatters
-import com.keneni.finance.ui.util.LocalHideAmounts
 import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.RankedDailyTransactionItem
 import com.keneni.finance.ui.util.StatisticsAnalyticsCalculator
@@ -408,7 +407,7 @@ fun DailyRankedTransactionRow(
         }
 
         Text(
-            text = FinanceFormatters.formatMoney(signedAmount, currencyCode, showSign = true, hideAmounts = LocalHideAmounts.current),
+            text = FinanceFormatters.formatMoney(signedAmount, currencyCode, showSign = true),
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
             color = amountColor,
             maxLines = 1
@@ -500,7 +499,7 @@ fun TrendingRankedReasonRow(
         }
 
         Text(
-            text = FinanceFormatters.formatMoney(signedTotal, currencyCode, showSign = true, hideAmounts = LocalHideAmounts.current),
+            text = FinanceFormatters.formatMoney(signedTotal, currencyCode, showSign = true),
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
             color = amountColor,
             maxLines = 1

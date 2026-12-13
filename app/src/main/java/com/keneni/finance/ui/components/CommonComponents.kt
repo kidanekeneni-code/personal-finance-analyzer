@@ -71,7 +71,6 @@ import com.keneni.finance.ui.theme.RichPathOrangeSecondary
 import com.keneni.finance.ui.theme.RichPathSurface
 import com.keneni.finance.ui.util.CategoryIcons
 import com.keneni.finance.ui.util.FinanceFormatters
-import com.keneni.finance.ui.util.LocalHideAmounts
 import com.keneni.finance.ui.util.StatisticsAnalyticsCalculator
 import java.time.YearMonth
 
@@ -376,9 +375,8 @@ fun GlowingHeroBalanceCard(
                             color = financeColors.heroTextSecondary
                         )
                     }
-                    val hideAmounts = LocalHideAmounts.current
                     Text(
-                        text = FinanceFormatters.formatMoney(totalBalance, currencyCode, hideAmounts = hideAmounts),
+                        text = FinanceFormatters.formatMoney(totalBalance, currencyCode),
                         style = MaterialTheme.typography.displaySmall,
                         color = financeColors.heroTextPrimary,
                         maxLines = 1,
@@ -390,17 +388,16 @@ fun GlowingHeroBalanceCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    val hideAmounts = LocalHideAmounts.current
                     HeroMetricMicroCard(
                         label = stringResource(R.string.label_income_this_month),
-                        amount = FinanceFormatters.formatMoney(monthlyIncome, currencyCode, hideAmounts = hideAmounts),
+                        amount = FinanceFormatters.formatMoney(monthlyIncome, currencyCode),
                         accentColor = financeColors.income,
                         icon = Icons.Rounded.ArrowDownward,
                         modifier = Modifier.weight(1f)
                     )
                     HeroMetricMicroCard(
                         label = stringResource(R.string.label_expenses_this_month),
-                        amount = FinanceFormatters.formatMoney(monthlyExpense, currencyCode, hideAmounts = hideAmounts),
+                        amount = FinanceFormatters.formatMoney(monthlyExpense, currencyCode),
                         accentColor = financeColors.expense,
                         icon = Icons.Rounded.ArrowUpward,
                         modifier = Modifier.weight(1f)
@@ -799,8 +796,7 @@ fun TransactionRowItem(
                     text = FinanceFormatters.formatMoney(
                         amount = signedAmount,
                         currencyCode = currencyCode,
-                        showSign = true,
-                        hideAmounts = LocalHideAmounts.current
+                        showSign = true
                     ),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = amountColor,

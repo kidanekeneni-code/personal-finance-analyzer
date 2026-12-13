@@ -1,4 +1,4 @@
-# Personal Finance Analyzer (v1.1.0)
+# Personal Finance Analyzer (v1.1.1)
 
 > **Understand your money. Control your spending.**  
 > A lightweight, offline-first personal finance tracker built specifically for Ethiopian Birr (ETB) with Jetpack Compose, Material 3, and the Payno App clean light/dark design system.
@@ -10,10 +10,31 @@
 Personal Finance Analyzer is designed to deliver crystal-clear visibility into your personal cashflow without complexity, account logins, subscriptions, or cloud tracking. All financial records and settings reside exclusively on your physical device.
 
 - **Application ID**: `com.keneni.finance`
-- **Version**: `1.1.0` (versionCode `11`)
+- **Version**: `1.1.1` (versionCode `12`)
 - **Target OS**: Android 8.0+ (API level 26+)
 - **Primary Currency**: Ethiopian Birr (ETB)
 - **Demo Asset**: [`docs/demo/intro-video.mp4`](docs/demo/intro-video.mp4) *(Demo animation preview; trim to 4–5s if converting to GIF)*
+
+---
+
+## What's New in v1.1.1
+
+1. **Per-Card Eye Icon (Total & Each Account Card Only)**:
+   - Removed the old global hide-all switch so amounts across **Daily/Trending leaderboards**, **Activity**, **Statistics** (charts, labels, tooltips, and reviews), **Budgets**, and **Transaction / Account Detail** screens always remain clearly visible.
+   - **Total / Available Balance Hero Card**: Features its own eye toggle (`Icons.Outlined.Visibility` / `VisibilityOff`) that masks **only** the total balance (`•••• ETB`) and the account breakdown directly beneath it, leaving monthly Income/Expenses visible.
+   - **My Accounts Credit Cards**: Each individual bank/mobile money card (`Telebirr`, `CBE`, `Awash`, `Abyssinia`) now has its own independent eye icon on the card that toggles **only that account's balance** (`•••• ETB`) without triggering card navigation.
+2. **Independent Per-Card Persistence & Settings Reset**:
+   - Each card's hidden state is persisted separately in local `DataStore` (total card independently + per-account key set), surviving app restarts.
+   - Replaced the global Hide amounts switch in **Settings** with a localized **Balance visibility** card noting that each balance card has its own eye icon, plus a **Show all balances** reset when any card is currently hidden.
+3. **Editable Categories Manager**:
+   - Reachable from **Settings → Categories** and directly from any **Category Detail** header (edit icon or long-press on the category title).
+   - Lists Expense and Income categories with icon, transaction count, and ETB total.
+   - **Edit & Rename**: Rename categories (all matching transactions move cleanly with zero orphans while keeping totals, rankings, Activity, Home, and Statistics in sync), pick custom icons/colors, or merge two categories safely (even preserving non-conflicting budgets).
+   - **Add Custom Categories & Quick Suggestions**: Create custom categories with icon + color that appear immediately in Add/Edit Transaction chips and reason suggestions.
+   - **Safe Delete**: Confirmation dialog lets users move transactions to another existing category or `"Not found"` with zero loss of amounts, dates, or accounts (`"Not found"` itself is protected).
+   - **Schema v8 & Backup Round-Trip**: Adds `isCategoryPinned` (`MIGRATION_7_8`) and exports/restores custom categories, icons, colors, and pinned category links cleanly in JSON backups with full backward compatibility.
+4. **Cleaner Home Daily & Trending Controls**:
+   - Replaced the stacked oval toggle bars inside Home's unified Daily/Trending card with clean text underline tabs (**Daily | Trending**) + **View all** on the header row, a compact **Expenses | Incomes** toggle tucked quietly beside the period total, and subtle **Daily | Weekly | Monthly** underline text links at the bottom.
 
 ---
 

@@ -17,6 +17,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -39,7 +44,6 @@ import com.keneni.finance.sms.DetectedAccountBalance
 import com.keneni.finance.sms.SmsBankSender
 import com.keneni.finance.sms.accountDisplayName
 import com.keneni.finance.ui.util.FinanceFormatters
-import com.keneni.finance.ui.util.LocalHideAmounts
 import com.keneni.finance.ui.util.LocalStrings
 import java.time.Instant
 import java.time.ZoneId
@@ -103,7 +107,9 @@ fun AccountCreditCard(
     currencyCode: String,
     isDarkTheme: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isBalanceHidden: Boolean = false,
+    onToggleBalanceHidden: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val providerAccent = remember(account.sender) { providerSmallAccentColor(account.sender) }
@@ -171,10 +177,30 @@ fun AccountCreditCard(
                     )
                 }
             }
-            ContactlessWavesIcon(
-                color = secondaryText.copy(alpha = 0.72f),
-                modifier = Modifier.size(19.dp)
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                IconButton(
+                    onClick = onToggleBalanceHidden,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(if (isDarkTheme) Color(0xFF26262A) else Color(0xFFF1F5F9))
+                        .testTag("account_card_eye_${account.sender.name.lowercase()}")
+                ) {
+                    Icon(
+                        imageVector = if (isBalanceHidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                        contentDescription = if (isBalanceHidden) strings.showAmountsCd else strings.hideAmountsCd,
+                        tint = secondaryText,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+                ContactlessWavesIcon(
+                    color = secondaryText.copy(alpha = 0.72f),
+                    modifier = Modifier.size(19.dp)
+                )
+            }
         }
 
         // Middle: "Total Balance" small + big ETB balance + small reason line
@@ -186,14 +212,15 @@ fun AccountCreditCard(
                 maxLines = 1
             )
             Text(
-                text = FinanceFormatters.formatMoney(account.balance, currencyCode, hideAmounts = LocalHideAmounts.current),
+                text = FinanceFormatters.formatMoney(account.balance, currencyCode, hideAmounts = isBalanceHidden),
                 style = MaterialTheme.typography.headlineSmall.copy(
                     fontWeight = FontWeight.Bold,
                     fontSize = 23.sp
                 ),
                 color = primaryText,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("account_card_balance_${account.sender.name.lowercase()}")
             )
             Text(
                 text = reasonText,

@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.sp
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.util.CashflowBucketBar
 import com.keneni.finance.ui.util.FinanceFormatters
-import com.keneni.finance.ui.util.LocalHideAmounts
 import com.keneni.finance.ui.util.LocalStrings
 import java.time.YearMonth
 import kotlin.math.atan2
@@ -521,7 +520,7 @@ fun CategoryDonutChart(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = FinanceFormatters.formatCompactMoney(safeTotal, currencyCode, hideAmounts = LocalHideAmounts.current),
+                text = FinanceFormatters.formatCompactMoney(safeTotal, currencyCode),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface
             )

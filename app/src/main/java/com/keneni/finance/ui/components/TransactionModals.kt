@@ -2,6 +2,8 @@ package com.keneni.finance.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,7 +73,6 @@ import com.keneni.finance.ui.theme.RichPathCardElevated
 import com.keneni.finance.ui.theme.RichPathCardPrimary
 import com.keneni.finance.ui.util.CategoryIcons
 import com.keneni.finance.ui.util.FinanceFormatters
-import com.keneni.finance.ui.util.LocalHideAmounts
 import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.TransactionValidator
 import java.time.Instant
@@ -106,6 +107,9 @@ fun TransactionEditorSheet(
             ?.takeIf { id -> typeCategories.any { it.id == id } }
         val initial = existingMatches ?: typeCategories.firstOrNull()?.id ?: 0L
         mutableLongStateOf(initial)
+    }
+    var userPickedCategoryManually by remember(existingTransaction) {
+        mutableStateOf(existingTransaction?.isCategoryPinned ?: false)
     }
     var amountText by remember(existingTransaction) {
         mutableStateOf(
@@ -219,6 +223,7 @@ fun TransactionEditorSheet(
                     onClick = {
                         selectedType = TransactionType.EXPENSE
                         categoryError = null
+                        userPickedCategoryManually = false
                         DefaultCategories.builtInForType(categories, TransactionType.EXPENSE)
                             .firstOrNull()?.let { selectedCategoryId = it.id }
                     },
@@ -234,6 +239,7 @@ fun TransactionEditorSheet(
                     onClick = {
                         selectedType = TransactionType.INCOME
                         categoryError = null
+                        userPickedCategoryManually = false
                         DefaultCategories.builtInForType(categories, TransactionType.INCOME)
                             .firstOrNull()?.let { selectedCategoryId = it.id }
                     },
@@ -285,6 +291,7 @@ fun TransactionEditorSheet(
                             onClick = {
                                 selectedCategoryId = cat.id
                                 categoryError = null
+                                userPickedCategoryManually = true
                             },
                             accentColor = catColor,
                             icon = CategoryIcons.iconFor(cat.iconKey)
@@ -353,14 +360,35 @@ fun TransactionEditorSheet(
                 }
             }
 
-            // 5. Optional Reason / Note Field (typing a reason auto-categorizes or creates a custom reason category)
+            // 5. Optional Reason / Note Field (typing a reason auto-categorizes or matches custom categories)
             val isSmsTransaction = existingTransaction?.source == TransactionSource.SMS
-            val autoCategoryPreview = remember(noteText, selectedType) {
+            val autoCategoryPreview = remember(noteText, selectedType, typeCategories, userPickedCategoryManually, selectedCategoryId) {
                 val trimmed = noteText.trim()
-                if (trimmed.isNotBlank()) {
-                    ReasonCategoryClassifier.classify(trimmed, selectedType).name
+                when {
+                    userPickedCategoryManually -> {
+                        typeCategories.firstOrNull { it.id == selectedCategoryId }?.name
+                    }
+                    trimmed.isNotBlank() -> {
+                        typeCategories.firstOrNull { it.name.equals(trimmed, ignoreCase = true) }?.name
+                            ?: ReasonCategoryClassifier.classify(trimmed, selectedType).name
+                    }
+                    else -> null
+                }
+            }
+            val reasonSuggestions = remember(noteText, typeCategories) {
+                val query = noteText.trim().lowercase()
+                val eligible = typeCategories.filter {
+                    !com.keneni.finance.ui.util.CategoryValidator.isProtectedNotFound(it)
+                }
+                val prioritized = eligible.sortedWith(
+                    compareBy<CategoryEntity> { it.isDefault }.thenBy { it.name.lowercase() }
+                )
+                if (query.isEmpty()) {
+                    prioritized.take(6)
                 } else {
-                    null
+                    prioritized.filter {
+                        it.name.lowercase().contains(query) && !it.name.equals(query, ignoreCase = true)
+                    }.take(6)
                 }
             }
             OutlinedTextField(
@@ -398,6 +426,38 @@ fun TransactionEditorSheet(
                     .fillMaxWidth()
                     .testTag("tx_note_input")
             )
+            if (reasonSuggestions.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    reasonSuggestions.forEach { cat ->
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (financeColors.isDark) RichPathCardElevated else MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, financeColors.cardBorder),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable {
+                                    noteText = cat.name
+                                    selectedCategoryId = cat.id
+                                    categoryError = null
+                                    userPickedCategoryManually = !cat.isDefault
+                                }
+                                .testTag("tx_reason_suggestion_${cat.id}")
+                        ) {
+                            Text(
+                                text = cat.name,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
 
             // Primary Action: 1 Save button (plus 1 Delete button when editing)
             Button(
@@ -437,7 +497,8 @@ fun TransactionEditorSheet(
                             source = existingTransaction?.source ?: TransactionSource.MANUAL,
                             isApproved = existingTransaction?.isApproved ?: true,
                             createdAt = existingTransaction?.createdAt ?: System.currentTimeMillis(),
-                            counterpartyAccountMasked = accountToSave
+                            counterpartyAccountMasked = accountToSave,
+                            isCategoryPinned = userPickedCategoryManually
                         )
                     )
                 },
@@ -560,7 +621,7 @@ fun TransactionDetailSheet(
             text = {
                 Text(
                     text = strings.deleteAmountConfirmText(
-                        FinanceFormatters.formatMoney(tx.amount, currencyCode, hideAmounts = LocalHideAmounts.current)
+                        FinanceFormatters.formatMoney(tx.amount, currencyCode)
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -657,8 +718,7 @@ fun TransactionDetailSheet(
                     text = FinanceFormatters.formatSignedMoney(
                         amount = tx.amount,
                         currencyCode = currencyCode,
-                        isPositive = isIncome,
-                        hideAmounts = LocalHideAmounts.current
+                        isPositive = isIncome
                     ),
                     style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
                     color = amountColor
@@ -711,7 +771,7 @@ fun TransactionDetailSheet(
                     DetailRow(
                         icon = Icons.Rounded.Tag,
                         label = strings.balanceAfterLabel,
-                        value = FinanceFormatters.formatMoney(balanceAfter, currencyCode, hideAmounts = LocalHideAmounts.current)
+                        value = FinanceFormatters.formatMoney(balanceAfter, currencyCode)
                     )
                 }
                 if (!maskedReference.isNullOrBlank()) {
@@ -802,7 +862,7 @@ fun TransactionDetailSheet(
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
-                                text = "${detailContext.sameReasonCount}× • ${FinanceFormatters.formatMoney(detailContext.sameReasonTotal, currencyCode, hideAmounts = LocalHideAmounts.current)}",
+                                text = "${detailContext.sameReasonCount}× • ${FinanceFormatters.formatMoney(detailContext.sameReasonTotal, currencyCode)}",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )

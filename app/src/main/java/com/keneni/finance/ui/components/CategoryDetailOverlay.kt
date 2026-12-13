@@ -3,7 +3,9 @@ package com.keneni.finance.ui.components
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,8 +55,8 @@ import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.util.CategoryOrReasonDetailSummary
 import com.keneni.finance.ui.util.CategoryTimePoint
+import com.keneni.finance.ui.util.CategoryValidator
 import com.keneni.finance.ui.util.FinanceFormatters
-import com.keneni.finance.ui.util.LocalHideAmounts
 import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.StatisticsAnalyticsCalculator
 import java.time.Instant
@@ -66,20 +69,21 @@ import java.util.Locale
  * Shows total, share %, count, average, most/least expensive (tappable), chart over time,
  * and every matching transaction ONE BY ONE (newest first, tappable to Transaction Detail).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CategoryDetailOverlay(
     detail: CategoryOrReasonDetailSummary,
     periodLabel: String,
     currencyCode: String,
     onNavigateBack: () -> Unit,
-    onTransactionClick: (TransactionWithCategory) -> Unit
+    onTransactionClick: (TransactionWithCategory) -> Unit,
+    onEditCategory: (() -> Unit)? = null
 ) {
     BackHandler(onBack = onNavigateBack)
 
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
     val strings = LocalStrings.current
-    val hideAmounts = LocalHideAmounts.current
     val accentColor = Color(detail.colorHex)
     val dateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy • HH:mm", Locale.US)
 
@@ -131,7 +135,24 @@ fun CategoryDetailOverlay(
                                 iconSize = 20.dp
                             )
                         }
-                        Column(modifier = Modifier.weight(1f)) {
+                        val editHandler = onEditCategory
+                        val isEditableCategory = editHandler != null && !CategoryValidator.isProtectedNotFoundName(detail.title)
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(
+                                    if (isEditableCategory) {
+                                        Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .combinedClickable(
+                                                onClick = {},
+                                                onLongClick = editHandler
+                                            )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                        ) {
                             Text(
                                 text = detail.title,
                                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
@@ -144,6 +165,20 @@ fun CategoryDetailOverlay(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                        if (isEditableCategory) {
+                            IconButton(
+                                onClick = editHandler,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("category_detail_edit_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = strings.editCategoryCd,
+                                    tint = MaterialTheme.colorScheme.onBackground
+                                )
+                            }
                         }
                     }
                 }
@@ -163,7 +198,7 @@ fun CategoryDetailOverlay(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = FinanceFormatters.formatMoney(detail.totalAmount, currencyCode, hideAmounts = hideAmounts),
+                                    text = FinanceFormatters.formatMoney(detail.totalAmount, currencyCode),
                                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                                     color = financeColors.expense
                                 )
@@ -196,7 +231,7 @@ fun CategoryDetailOverlay(
                             )
                             DetailMetricColumn(
                                 label = strings.averageLabel,
-                                value = FinanceFormatters.formatMoney(detail.averageAmount, currencyCode, hideAmounts = hideAmounts),
+                                value = FinanceFormatters.formatMoney(detail.averageAmount, currencyCode),
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -231,7 +266,7 @@ fun CategoryDetailOverlay(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(
-                                            text = FinanceFormatters.formatMoney(maxItem.transaction.amount, currencyCode, hideAmounts = hideAmounts),
+                                            text = FinanceFormatters.formatMoney(maxItem.transaction.amount, currencyCode),
                                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                             color = financeColors.expense,
                                             maxLines = 1,
@@ -266,7 +301,7 @@ fun CategoryDetailOverlay(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(
-                                            text = FinanceFormatters.formatMoney(minItem.transaction.amount, currencyCode, hideAmounts = hideAmounts),
+                                            text = FinanceFormatters.formatMoney(minItem.transaction.amount, currencyCode),
                                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
@@ -381,8 +416,7 @@ fun CategoryDetailOverlay(
                                             text = FinanceFormatters.formatSignedMoney(
                                                 amount = tx.amount,
                                                 currencyCode = currencyCode,
-                                                isPositive = false,
-                                                hideAmounts = hideAmounts
+                                                isPositive = false
                                             ),
                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                             color = financeColors.expense
