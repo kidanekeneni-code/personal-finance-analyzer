@@ -112,9 +112,17 @@ fun AccountCreditCard(
     onToggleBalanceHidden: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
-    val providerAccent = remember(account.sender) { providerSmallAccentColor(account.sender) }
-    val maskedNumber = remember(account.snippet) {
-        AccountCardFormatter.formatMaskedAccountNumber(account.snippet)
+    val isCustom = account.isCustomAccount
+    val providerAccent = remember(account.sender, account.customColorHex, isCustom) {
+        if (isCustom) Color(account.customColorHex ?: 0xFF0EA5E9L) else providerSmallAccentColor(account.sender)
+    }
+    val displayTitle = account.accountDisplayName
+    val cardKeyTag = remember(account.canonicalAccountKey, account.sender, isCustom) {
+        if (isCustom) account.canonicalAccountKey.lowercase(Locale.US) else account.sender.name.lowercase(Locale.US)
+    }
+    val maskedNumber = remember(account.snippet, account.simFingerprintMasked) {
+        account.simFingerprintMasked?.takeIf { it.isNotBlank() }
+            ?: AccountCardFormatter.formatMaskedAccountNumber(account.snippet)
     }
     val cardDate = remember(account.dateEpochMillis) {
         AccountCardFormatter.formatCardDateMmYy(account.dateEpochMillis)
@@ -130,7 +138,7 @@ fun AccountCreditCard(
     MatteAccountCardShell(
         isDarkTheme = isDarkTheme,
         onClick = onClick,
-        modifier = modifier.testTag("account_card_${account.sender.name.lowercase()}")
+        modifier = modifier.testTag("account_card_$cardKeyTag")
     ) {
         // Top row: Provider icon chip + name + small accent dot (left) & contactless icon (right)
         Row(
@@ -140,7 +148,8 @@ fun AccountCreditCard(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
             ) {
                 Surface(
                     shape = CircleShape,
@@ -148,19 +157,30 @@ fun AccountCreditCard(
                     border = BorderStroke(1.dp, providerAccent.copy(alpha = if (isDarkTheme) 0.35f else 0.25f))
                 ) {
                     Box(modifier = Modifier.padding(2.dp)) {
-                        ProviderIcon(
-                            sender = account.sender,
-                            size = 26.dp,
-                            showInitialBadge = false
-                        )
+                        if (isCustom) {
+                            CustomProviderIcon(
+                                displayName = displayTitle,
+                                iconKey = account.customIconKey ?: "bank",
+                                colorHex = account.customColorHex ?: 0xFF0EA5E9L,
+                                size = 26.dp,
+                                showInitialBadge = false
+                            )
+                        } else {
+                            ProviderIcon(
+                                sender = account.sender,
+                                size = 26.dp,
+                                showInitialBadge = false
+                            )
+                        }
                     }
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.weight(1f, fill = false)
                 ) {
                     Text(
-                        text = account.sender.accountDisplayName(),
+                        text = displayTitle,
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.2.sp
@@ -187,7 +207,7 @@ fun AccountCreditCard(
                         .size(34.dp)
                         .clip(CircleShape)
                         .background(if (isDarkTheme) Color(0xFF26262A) else Color(0xFFF1F5F9))
-                        .testTag("account_card_eye_${account.sender.name.lowercase()}")
+                        .testTag("account_card_eye_$cardKeyTag")
                 ) {
                     Icon(
                         imageVector = if (isBalanceHidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
@@ -220,7 +240,7 @@ fun AccountCreditCard(
                 color = primaryText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag("account_card_balance_${account.sender.name.lowercase()}")
+                modifier = Modifier.testTag("account_card_balance_$cardKeyTag")
             )
             Text(
                 text = reasonText,

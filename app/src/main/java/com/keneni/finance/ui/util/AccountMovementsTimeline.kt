@@ -25,7 +25,9 @@ data class TimelineMovementItem(
     val dateEpochMillis: Long,
     val reason: String,
     val categoryName: String,
-    val runningBalanceAfter: Double? = null
+    val runningBalanceAfter: Double? = null,
+    val accountKey: String = sender?.name.orEmpty(),
+    val accountDisplayName: String = sender?.accountDisplayName().orEmpty()
 )
 
 data class AccountTimelineSummary(
@@ -69,27 +71,45 @@ object AccountMovementsTimeline {
         transactions: List<TransactionWithCategory>,
         smsMovements: List<AccountMovement> = emptyList(),
         balanceHistory: List<AccountBalancePoint> = emptyList(),
-        senderFilter: SmsBankSender? = null
+        senderFilter: SmsBankSender? = null,
+        accountKeyFilter: String? = null,
+        accountDisplayNameFilter: String? = null
     ): AccountTimelineSummary {
         val approved = transactions.filter { it.transaction.isApproved }
-        val matchingTxs = if (senderFilter != null) {
-            approved.filter { item ->
-                inferSender(item.transaction.paymentMethod, item.transaction.source) == senderFilter
+        val isCustomFilter = accountKeyFilter != null && accountKeyFilter.startsWith("CUSTOM_")
+
+        val matchingTxs = when {
+            isCustomFilter -> {
+                val targetName = accountDisplayNameFilter?.trim().orEmpty()
+                approved.filter { item ->
+                    val pm = item.transaction.paymentMethod.trim()
+                    (targetName.isNotEmpty() && pm.equals(targetName, ignoreCase = true)) ||
+                        pm.equals(accountKeyFilter, ignoreCase = true)
+                }
             }
-        } else {
-            approved
+            senderFilter != null -> {
+                approved.filter { item ->
+                    inferSender(item.transaction.paymentMethod, item.transaction.source) == senderFilter
+                }
+            }
+            else -> approved
         }
 
-        val matchingSms = if (senderFilter != null) {
-            smsMovements.filter { it.sender == senderFilter }
-        } else {
-            smsMovements
+        val matchingSms = when {
+            isCustomFilter -> smsMovements.filter { it.canonicalAccountKey == accountKeyFilter }
+            senderFilter != null -> smsMovements.filter { it.sender == senderFilter && it.customAccountKey == null }
+            else -> smsMovements
         }
 
         val txItems = matchingTxs.map { item ->
             val tx = item.transaction
             val isIncoming = tx.type == TransactionType.INCOME
-            val sender = inferSender(tx.paymentMethod, tx.source)
+            val sender = if (isCustomFilter) null else inferSender(tx.paymentMethod, tx.source)
+            val resolvedKey = when {
+                isCustomFilter -> accountKeyFilter.orEmpty()
+                sender != null -> sender.name
+                else -> tx.paymentMethod
+            }
             val cleanReason = tx.note.trim().takeIf { it.isNotEmpty() }
                 ?: if (tx.source == TransactionSource.SMS) "Reason: Not found" else (item.category?.name ?: tx.title)
             val catName = item.category?.name ?: tx.title.ifBlank { if (isIncoming) "Income" else "Expense" }
@@ -102,7 +122,9 @@ object AccountMovementsTimeline {
                 dateEpochMillis = tx.dateEpochMillis,
                 reason = cleanReason,
                 categoryName = catName,
-                runningBalanceAfter = findRunningBalance(sender, tx.dateEpochMillis, balanceHistory)
+                runningBalanceAfter = findRunningBalance(sender, resolvedKey, tx.dateEpochMillis, balanceHistory),
+                accountKey = resolvedKey,
+                accountDisplayName = accountDisplayNameFilter ?: sender?.accountDisplayName() ?: tx.paymentMethod
             )
         }
 
@@ -120,16 +142,24 @@ object AccountMovementsTimeline {
             }
             .mapIndexed { idx, movement ->
                 val cleanReason = movement.reason.trim().ifBlank { "Reason: Not found" }
+                val effectiveSender = if (movement.customAccountKey != null) null else movement.sender
                 TimelineMovementItem(
-                    id = "sms_${movement.sender.name}_${movement.dateEpochMillis}_$idx",
+                    id = "sms_${movement.canonicalAccountKey}_${movement.dateEpochMillis}_$idx",
                     transaction = null,
-                    sender = movement.sender,
+                    sender = effectiveSender,
                     isIncoming = movement.isIncoming,
                     amount = movement.amount,
                     dateEpochMillis = movement.dateEpochMillis,
                     reason = cleanReason,
-                    categoryName = movement.sender.accountDisplayName(),
-                    runningBalanceAfter = findRunningBalance(movement.sender, movement.dateEpochMillis, balanceHistory)
+                    categoryName = movement.accountDisplayName,
+                    runningBalanceAfter = findRunningBalance(
+                        sender = effectiveSender,
+                        accountKey = movement.canonicalAccountKey,
+                        dateEpochMillis = movement.dateEpochMillis,
+                        balanceHistory = balanceHistory
+                    ),
+                    accountKey = movement.canonicalAccountKey,
+                    accountDisplayName = movement.accountDisplayName
                 )
             }
 
@@ -152,14 +182,19 @@ object AccountMovementsTimeline {
 
     private fun findRunningBalance(
         sender: SmsBankSender?,
+        accountKey: String,
         dateEpochMillis: Long,
         balanceHistory: List<AccountBalancePoint>
     ): Double? {
         if (balanceHistory.isEmpty()) return null
         return balanceHistory
             .filter { point ->
-                (sender == null || point.sender == sender) &&
-                    abs(point.dateEpochMillis - dateEpochMillis) <= BALANCE_MATCH_WINDOW_MILLIS
+                val accountMatches = when {
+                    accountKey.startsWith("CUSTOM_") -> point.canonicalAccountKey == accountKey
+                    sender != null -> point.sender == sender && point.customAccountKey == null
+                    else -> true
+                }
+                accountMatches && abs(point.dateEpochMillis - dateEpochMillis) <= BALANCE_MATCH_WINDOW_MILLIS
             }
             .minByOrNull { abs(it.dateEpochMillis - dateEpochMillis) }
             ?.balance

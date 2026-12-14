@@ -1,19 +1,38 @@
-# Personal Finance Analyzer (v1.1.2)
+# PocketNest (v1.1.3)
 
-> **Understand your money. Control your spending.**  
-> A lightweight, offline-first personal finance tracker built specifically for Ethiopian Birr (ETB) with Jetpack Compose, Material 3, and the Payno App clean light/dark design system.
+*(formerly Personal Finance Analyzer)*
+
+> **Your money nest in your pocket.**  
+> EN: *Your money nest in your pocket* · አማርኛ: *የገንዘብዎ ጎጆ በኪስዎ* · Afaan Oromoo (Wallagga): *Man'ee maallaqa keessanii kiisii keessan keessa*  
+> A lightweight, offline-first personal finance tracker built for Ethiopian Birr (ETB) with Jetpack Compose, Material 3, and the Payno App clean light/dark design system.
 
 ---
 
 ## Overview
 
-Personal Finance Analyzer is designed to deliver crystal-clear visibility into your personal cashflow without complexity, account logins, subscriptions, or cloud tracking. All financial records and settings reside exclusively on your physical device.
+**PocketNest** is designed to deliver crystal-clear visibility into your personal cashflow without complexity, account logins, subscriptions, or cloud tracking. All financial records and settings reside exclusively on your physical device.
 
-- **Application ID**: `com.keneni.finance`
-- **Version**: `1.1.2` (versionCode `13`)
+- **Application ID**: `com.keneni.finance` *(kept unchanged so v1.1.3 updates seamlessly over v1.1.2 with all local data preserved)*
+- **Version**: `1.1.3` (versionCode `14`)
 - **Target OS**: Android 8.0+ (API level 26+)
 - **Primary Currency**: Ethiopian Birr (ETB)
 - **Demo Asset**: [`docs/demo/intro-video.mp4`](docs/demo/intro-video.mp4) *(Demo animation preview; trim to 4–5s if converting to GIF)*
+
+---
+
+## What's New in v1.1.3
+
+1. **Renamed to PocketNest**:
+   - Updated the launcher label, in-app branding, About screen, How-to-Use guide, and bank/detection notifications to **PocketNest**, with the localized tagline in **English**, **አማርኛ**, and **Afaan Oromoo (Wellega)**.
+   - Preserved `applicationId = "com.keneni.finance"` so existing installs upgrade cleanly without losing any data.
+2. **Smart Unknown-Bank Account Detection (`UnknownBankDetector`)**:
+   - Inspects incoming live SMS and local inbox scans for non-allowlisted financial alerts in **English**, **Amharic**, and **Afaan Oromoo** using a transparent weighted confidence scorer (balance/movement signals, currency, masked account digits, reference ID, bank keywords) with strict hard exclusions for **OTPs/verification codes**, **promotions/lotteries**, **airtime/data-bundle marketing**, **informal personal chats**, **reversals/failed notices**, and **amount-only messages**.
+   - **Foreground Prompt & System Notification**: Live background qualifying messages raise a clean **PocketNest · New account detected** notification; opening or resuming the app displays a non-blocking **New account detected** dialog asking whether to add it.
+   - **Add as my account**: Lets you customize the account name, icon, and accent color, imports matching past inbox SMS cleanly onto the right SIM profile without duplicates, creates a dedicated **My accounts** card (with its own per-card eye toggle), parses future SMS automatically, and adds an Account Scope chip in **Statistics**.
+   - **Not mine & Later**: **Not mine** adds the sender to `ignored_senders` (manageable and reversible anytime under **Settings → Ignored senders** via **Allow again**); **Later** dismisses for the current session and asks again on your next app enter.
+3. **"Dear" & Greeting Stripping Fix + Startup DB Cleanup**:
+   - Strips leading/inline greetings (`Dear`, `Dear Keneni`, `Dear Customer`, `Selam`, `Akkam`, `ሰላም`, etc.) across `LocalSmsTransactionParser`, `ReasonCategoryClassifier`, and `SmsCategorizer` so greetings are never classified as a category, reason, or counterparty.
+   - Runs a safe, targeted startup cleanup (`cleanGreetingDerivedData()`, Room `MIGRATION_9_10`) to repair any pre-existing greeting-derived entries while keeping all user-edited categories and custom notes untouched.
 
 ---
 

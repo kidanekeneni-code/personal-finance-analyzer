@@ -110,7 +110,13 @@ enum class FinanceTab(
 const val ROUTE_SETTINGS = "settings"
 
 sealed class DetailDestination {
-    data class Account(val sender: com.keneni.finance.sms.SmsBankSender) : DetailDestination()
+    data class Account(
+        val sender: com.keneni.finance.sms.SmsBankSender,
+        val accountKey: String = sender.name,
+        val displayName: String = sender.displayName,
+        val iconKey: String? = null,
+        val colorHex: Long? = null
+    ) : DetailDestination()
     object Total : DetailDestination()
     data class DailyTransactions(
         val initialDateEpochDay: Long,
@@ -478,9 +484,20 @@ private fun FinanceContentArea(
         val history by dashboardViewModel.accountHistory.collectAsStateWithLifecycle()
         when (currentDetail) {
             is DetailDestination.Account -> {
-                val accBalance = uiState.detectedBalances.firstOrNull { it.sender == currentDetail.sender }
-                val historyPoints = history?.balanceHistory?.get(currentDetail.sender) ?: emptyList()
-                val movements = history?.recentMovements?.get(currentDetail.sender) ?: emptyList()
+                val isCustom = currentDetail.accountKey.startsWith("CUSTOM_", ignoreCase = true)
+                val accBalance = uiState.detectedBalances.firstOrNull {
+                    it.canonicalAccountKey.equals(currentDetail.accountKey, ignoreCase = true)
+                }
+                val historyPoints = if (isCustom) {
+                    history?.customBalanceHistory?.get(currentDetail.accountKey) ?: emptyList()
+                } else {
+                    history?.balanceHistory?.get(currentDetail.sender) ?: emptyList()
+                }
+                val movements = if (isCustom) {
+                    history?.customRecentMovements?.get(currentDetail.accountKey) ?: emptyList()
+                } else {
+                    history?.recentMovements?.get(currentDetail.sender) ?: emptyList()
+                }
                 com.keneni.finance.ui.screens.AccountDetailScreen(
                     sender = currentDetail.sender,
                     currencyCode = uiState.currencyCode,
@@ -491,24 +508,31 @@ private fun FinanceContentArea(
                     categories = uiState.categories,
                     onNavigateBack = { navState.closeDetail() },
                     onUpdateReason = { newReason ->
-                        dashboardViewModel.updateAccountReason(currentDetail.sender, newReason, context)
+                        dashboardViewModel.updateAccountReasonByKey(currentDetail.accountKey, newReason, context)
                     },
                     onSaveTransaction = dashboardViewModel::saveTransaction,
                     onDeleteTransaction = dashboardViewModel::deleteTransaction,
                     allSimProfiles = uiState.allSimProfiles,
                     activeSimProfile = uiState.activeSimProfile,
                     onMoveAccountToSim = { targetSimId ->
-                        dashboardViewModel.moveAccountToSim(
+                        dashboardViewModel.moveAccountKeyToSim(
                             sourceSimProfileId = uiState.activeSimProfileId,
-                            sender = currentDetail.sender,
+                            accountKey = currentDetail.accountKey,
+                            displayName = currentDetail.displayName,
                             targetSimProfileId = targetSimId
                         )
-                    }
+                    },
+                    accountKey = currentDetail.accountKey,
+                    accountDisplayName = currentDetail.displayName,
+                    customIconKey = currentDetail.iconKey,
+                    customColorHex = currentDetail.colorHex
                 )
             }
             DetailDestination.Total -> {
-                val allSmsMovements = history?.recentMovements?.values?.flatten().orEmpty()
-                val allBalanceHistory = history?.balanceHistory?.values?.flatten().orEmpty()
+                val allSmsMovements = history?.recentMovements?.values?.flatten().orEmpty() +
+                    history?.customRecentMovements?.values?.flatten().orEmpty()
+                val allBalanceHistory = history?.balanceHistory?.values?.flatten().orEmpty() +
+                    history?.customBalanceHistory?.values?.flatten().orEmpty()
                 com.keneni.finance.ui.screens.TotalDetailScreen(
                     totalBalance = uiState.totalBalance,
                     monthlyIncome = uiState.incomeThisMonth,
@@ -521,8 +545,16 @@ private fun FinanceContentArea(
                     allSmsMovements = allSmsMovements,
                     allBalanceHistory = allBalanceHistory,
                     onNavigateBack = { navState.closeDetail() },
-                    onSelectAccount = { sender ->
-                        navState.openDetail(DetailDestination.Account(sender))
+                    onSelectAccount = { account ->
+                        navState.openDetail(
+                            DetailDestination.Account(
+                                sender = account.sender,
+                                accountKey = account.canonicalAccountKey,
+                                displayName = account.accountDisplayName,
+                                iconKey = account.customIconKey,
+                                colorHex = account.customColorHex
+                            )
+                        )
                     },
                     onSaveTransaction = dashboardViewModel::saveTransaction,
                     onDeleteTransaction = dashboardViewModel::deleteTransaction
@@ -596,7 +628,17 @@ private fun FinanceContentArea(
                     onNavigateToActivity = { navState.selectTab(FinanceTab.ACTIVITY) },
                     onNavigateToNotifications = { navState.openNotifications() },
                     onToggleTheme = { settingsViewModel.setDarkTheme(!settingsState.isDarkTheme) },
-                    onSelectAccount = { sender -> navState.openDetail(DetailDestination.Account(sender)) },
+                    onSelectAccount = { sender, accountKey, displayName, iconKey, colorHex ->
+                        navState.openDetail(
+                            DetailDestination.Account(
+                                sender = sender,
+                                accountKey = accountKey,
+                                displayName = displayName,
+                                iconKey = iconKey,
+                                colorHex = colorHex
+                            )
+                        )
+                    },
                     onSelectTotal = { navState.openDetail(DetailDestination.Total) },
                     onOpenDailyTransactions = { date, period, filter ->
                         navState.openDetail(

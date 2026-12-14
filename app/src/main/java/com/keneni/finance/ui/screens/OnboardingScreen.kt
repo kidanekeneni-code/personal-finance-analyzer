@@ -145,10 +145,26 @@ fun OnboardingScreen(
 
                     // Titles
                     Text(
+                        text = strings.detection.appName,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.testTag("onboarding_app_name")
+                    )
+
+                    Text(
                         text = strings.onboardingTitle,
                         style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onBackground,
                         textAlign = TextAlign.Center
+                    )
+
+                    Text(
+                        text = strings.detection.appTagline,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.testTag("onboarding_app_tagline")
                     )
 
                     Text(

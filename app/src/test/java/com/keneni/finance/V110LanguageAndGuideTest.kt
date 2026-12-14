@@ -270,7 +270,7 @@ class V110LanguageAndGuideTest {
         assertEquals("Mana", om.navHome)
         assertEquals("Afaan filadhaa", om.welcomeLangTitle)
         assertEquals("Baga nagaan dhuftan! Maqaan keessan eenyu?", om.welcomeNameTitle)
-        assertEquals("Akkaataa itti fayyadaman", om.guideTitle)
+        assertEquals("Akkaataa PocketNest itti fayyadaman", om.guideTitle)
 
         // Ensure no corrupted earlier draft tokens remain in Wellega Afaan Oromoo strings
         val allOmFields = listOf(

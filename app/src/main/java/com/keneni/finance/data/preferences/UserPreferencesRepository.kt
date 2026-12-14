@@ -36,8 +36,9 @@ data class UserPreferences(
     fun isAccountHidden(sender: SmsBankSender, simProfileId: Long = 1L): Boolean =
         accountVisibilityKey(sender, simProfileId) in hiddenAccountIds
 
-    fun isAccountHidden(accountKey: String): Boolean =
-        normalizeAccountKey(accountKey) in hiddenAccountIds
+    fun isAccountHidden(accountKey: String, simProfileId: Long = 1L): Boolean =
+        accountVisibilityKey(accountKey, simProfileId) in hiddenAccountIds ||
+            normalizeAccountKey(accountKey) in hiddenAccountIds
 
     val hasAnyHiddenBalance: Boolean
         get() = isTotalBalanceHidden || hiddenAccountIds.isNotEmpty()
@@ -47,6 +48,11 @@ data class UserPreferences(
 
         fun accountVisibilityKey(sender: SmsBankSender, simProfileId: Long = 1L): String =
             if (simProfileId == 1L) sender.name else "SIM_${simProfileId}_${sender.name}"
+
+        fun accountVisibilityKey(accountKey: String, simProfileId: Long = 1L): String {
+            val normalized = normalizeAccountKey(accountKey)
+            return if (simProfileId == 1L) normalized else "SIM_${simProfileId}_$normalized"
+        }
 
         fun normalizeAccountKey(accountKey: String): String =
             accountKey.trim().uppercase(Locale.US)

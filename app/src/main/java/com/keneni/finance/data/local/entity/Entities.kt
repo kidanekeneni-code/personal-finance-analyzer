@@ -193,3 +193,82 @@ data class NotificationEntity(
     val dedupeKey: String,
     val simProfileId: Long = SimProfileEntity.MAIN_SIM_ID
 )
+
+@Entity(
+    tableName = "registered_accounts",
+    indices = [
+        Index(value = ["accountKey"], unique = true)
+    ]
+)
+data class RegisteredAccountEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val accountKey: String,
+    val displayName: String,
+    val senderPatterns: String,
+    val iconKey: String = "bank",
+    val colorHex: Long = 0xFF0EA5E9L,
+    val createdAt: Long = System.currentTimeMillis()
+) {
+    fun patternsList(): List<String> =
+        senderPatterns.split('|', ',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .ifEmpty { listOf(displayName) }
+
+    fun toMatchSpec(): com.keneni.finance.sms.CustomAccountMatchSpec =
+        com.keneni.finance.sms.CustomAccountMatchSpec(
+            accountKey = accountKey,
+            displayName = displayName,
+            senderPatterns = patternsList(),
+            iconKey = iconKey,
+            colorHex = colorHex
+        )
+}
+
+@Entity(
+    tableName = "detected_account_candidates",
+    indices = [
+        Index(value = ["senderKey", "maskedAccountTail", "simProfileId"], unique = true),
+        Index(value = ["simProfileId"]),
+        Index(value = ["status"])
+    ]
+)
+data class DetectedAccountCandidateEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val senderKey: String,
+    val rawSender: String,
+    val suggestedName: String,
+    val maskedAccountTail: String = "",
+    val sampleSnippet: String = "",
+    val detectedBalance: Double? = null,
+    val detectedAmount: Double? = null,
+    val isIncoming: Boolean? = null,
+    val confidenceScore: Int = 0,
+    val latestSmsDateMillis: Long = System.currentTimeMillis(),
+    val simProfileId: Long = SimProfileEntity.MAIN_SIM_ID,
+    val status: String = STATUS_PENDING,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+) {
+    companion object {
+        const val STATUS_PENDING = "PENDING"
+        const val STATUS_ADDED = "ADDED"
+        const val STATUS_IGNORED = "IGNORED"
+    }
+}
+
+@Entity(
+    tableName = "ignored_senders",
+    indices = [
+        Index(value = ["senderKey"], unique = true)
+    ]
+)
+data class IgnoredSenderEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val senderKey: String,
+    val rawSender: String,
+    val displayLabel: String,
+    val maskedAccountTail: String = "",
+    val simProfileId: Long = SimProfileEntity.MAIN_SIM_ID,
+    val createdAt: Long = System.currentTimeMillis()
+)

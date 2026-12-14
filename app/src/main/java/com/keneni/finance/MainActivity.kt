@@ -32,11 +32,29 @@ private enum class AppRootRoute {
 }
 
 class MainActivity : ComponentActivity() {
+    private var wasStoppedInBackground = false
+
+    override fun onStart() {
+        super.onStart()
+        if (wasStoppedInBackground) {
+            wasStoppedInBackground = false
+            (application as? FinanceApplication)?.container?.financeRepository?.resetSessionDismissedCandidates()
+        }
+    }
+
+    override fun onStop() {
+        wasStoppedInBackground = true
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
         val appContainer = (application as FinanceApplication).container
+        if (savedInstanceState == null) {
+            appContainer.financeRepository.resetSessionDismissedCandidates()
+        }
         val viewModelFactory = FinanceViewModelFactory(appContainer)
 
         setContent {

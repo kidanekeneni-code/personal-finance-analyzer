@@ -14,6 +14,14 @@ enum class SmsBankSender(val displayName: String) {
 
 fun SmsBankSender.accountDisplayName(): String = displayName
 
+data class CustomAccountMatchSpec(
+    val accountKey: String,
+    val displayName: String,
+    val senderPatterns: List<String>,
+    val iconKey: String = "bank",
+    val colorHex: Long = 0xFF0EA5E9L
+)
+
 data class ParsedSmsIncome(
     val sender: SmsBankSender,
     val rawSender: String,
@@ -23,8 +31,16 @@ data class ParsedSmsIncome(
     val dedupeKey: String,
     val bodyPreview: String,
     val reason: String = "",
-    val counterpartyAccountMasked: String? = null
-)
+    val counterpartyAccountMasked: String? = null,
+    val customAccountKey: String? = null,
+    val customDisplayName: String? = null,
+    val customIconKey: String? = null,
+    val customColorHex: Long? = null
+) {
+    val canonicalAccountKey: String get() = customAccountKey ?: sender.name
+    val accountDisplayName: String get() = customDisplayName ?: sender.displayName
+    val isCustomAccount: Boolean get() = customAccountKey != null
+}
 
 data class DetectedAccountBalance(
     val sender: SmsBankSender,
@@ -35,8 +51,16 @@ data class DetectedAccountBalance(
     val subscriptionId: Int? = null,
     val simSlotIndex: Int? = null,
     val simFingerprintMasked: String? = null,
-    val simProfileId: Long = 1L
-)
+    val simProfileId: Long = 1L,
+    val customAccountKey: String? = null,
+    val customDisplayName: String? = null,
+    val customIconKey: String? = null,
+    val customColorHex: Long? = null
+) {
+    val canonicalAccountKey: String get() = customAccountKey ?: sender.name
+    val accountDisplayName: String get() = customDisplayName ?: sender.displayName
+    val isCustomAccount: Boolean get() = customAccountKey != null
+}
 
 data class AccountBalancePoint(
     val sender: SmsBankSender,
@@ -45,8 +69,12 @@ data class AccountBalancePoint(
     val reason: String = "",
     val subscriptionId: Int? = null,
     val simSlotIndex: Int? = null,
-    val simFingerprintMasked: String? = null
-)
+    val simFingerprintMasked: String? = null,
+    val customAccountKey: String? = null,
+    val customDisplayName: String? = null
+) {
+    val canonicalAccountKey: String get() = customAccountKey ?: sender.name
+}
 
 data class ParsedSmsMovement(
     val sender: SmsBankSender,
@@ -61,8 +89,16 @@ data class ParsedSmsMovement(
     val counterpartyAccountMasked: String? = null,
     val subscriptionId: Int? = null,
     val simSlotIndex: Int? = null,
-    val simFingerprintMasked: String? = null
-)
+    val simFingerprintMasked: String? = null,
+    val customAccountKey: String? = null,
+    val customDisplayName: String? = null,
+    val customIconKey: String? = null,
+    val customColorHex: Long? = null
+) {
+    val canonicalAccountKey: String get() = customAccountKey ?: sender.name
+    val accountDisplayName: String get() = customDisplayName ?: sender.displayName
+    val isCustomAccount: Boolean get() = customAccountKey != null
+}
 
 data class AccountMovement(
     val sender: SmsBankSender,
@@ -74,8 +110,13 @@ data class AccountMovement(
     val dedupeKey: String = "",
     val subscriptionId: Int? = null,
     val simSlotIndex: Int? = null,
-    val simFingerprintMasked: String? = null
-)
+    val simFingerprintMasked: String? = null,
+    val customAccountKey: String? = null,
+    val customDisplayName: String? = null
+) {
+    val canonicalAccountKey: String get() = customAccountKey ?: sender.name
+    val accountDisplayName: String get() = customDisplayName ?: sender.displayName
+}
 
 data class RawSmsMessage(
     val address: String?,
@@ -90,11 +131,13 @@ data class ParsedAccountHistory(
     val latestBalances: List<DetectedAccountBalance>,
     val balanceHistory: Map<SmsBankSender, List<AccountBalancePoint>>,
     val recentMovements: Map<SmsBankSender, List<AccountMovement>>,
-    val allMovements: List<ParsedSmsMovement> = emptyList()
+    val allMovements: List<ParsedSmsMovement> = emptyList(),
+    val customBalanceHistory: Map<String, List<AccountBalancePoint>> = emptyMap(),
+    val customRecentMovements: Map<String, List<AccountMovement>> = emptyMap()
 )
 
 /**
- * Pure Kotlin local SMS alert parser for allowlisted Ethiopian bank & mobile money senders.
+ * Pure Kotlin local SMS alert parser for allowlisted + user-registered Ethiopian bank & mobile money senders.
  * Zero network calls, zero AI/cloud APIs, and zero Android framework dependencies.
  */
 object LocalSmsTransactionParser {
@@ -109,7 +152,12 @@ object LocalSmsTransactionParser {
         "deposit of",
         "transferred to your",
         "transferred to you",
-        "inward"
+        "inward",
+        "ገብቷል",
+        "ተቀምጧል",
+        "galii",
+        "kuufame",
+        "fudhatame"
     )
 
     private val failureOrReversalKeywords = listOf(
@@ -134,6 +182,9 @@ object LocalSmsTransactionParser {
         "one time password",
         "one-time password",
         "do not share this code",
+        "do not share",
+        "don't share",
+        "never share",
         "pin is",
         "promo",
         "promotion",
@@ -141,7 +192,9 @@ object LocalSmsTransactionParser {
         "win ",
         "dial *",
         "subscribe",
-        "bonus"
+        "bonus",
+        "ማረጋገጫ ኮድ",
+        "koodii mirkaneessaa"
     )
 
     private val outgoingKeywords = listOf(
@@ -151,6 +204,7 @@ object LocalSmsTransactionParser {
         "withdrew",
         "transferred from your",
         "you transferred",
+        "you have transferred",
         "you have sent",
         "you sent",
         "sent etb",
@@ -171,7 +225,13 @@ object LocalSmsTransactionParser {
         "internet",
         "package",
         "service charge",
-        "recharged"
+        "recharged",
+        "ተወስዷል",
+        "ተላልፏል",
+        "ተከፍሏል",
+        "baasii",
+        "ergame",
+        "kaffalame"
     )
 
     private val verbAmountRegex = Regex(
@@ -242,7 +302,9 @@ object LocalSmsTransactionParser {
 
     private val genericPartyStopWords = setOf(
         "you", "your", "your account", "account", "acc", "acct", "bank", "customer",
-        "dear customer", "etb", "birr", "br", "mobile", "branch", "wallet",
+        "dear", "dear customer", "dear valued customer", "dear sir", "dear madam",
+        "selam", "ሰላም", "akkam", "akkam jirtu", "hello", "hi", "greetings",
+        "etb", "birr", "br", "qarshii", "ብር", "mobile", "branch", "wallet",
         "telebirr", "cbe", "awash", "awashbank", "boa", "abyssinia",
         "cbe account", "awash account", "telebirr account", "your wallet",
         "your telebirr", "your telebirr account", "your cbe account", "your bank account",
@@ -280,6 +342,23 @@ object LocalSmsTransactionParser {
         }
     }
 
+    fun matchRegisteredCustomSender(
+        rawSender: String?,
+        customAccounts: List<CustomAccountMatchSpec>
+    ): CustomAccountMatchSpec? {
+        if (customAccounts.isEmpty()) return null
+        val cleaned = UnknownBankDetector.normalizeRawSenderPattern(rawSender)
+        if (cleaned.isEmpty()) return null
+        val normalizedKey = UnknownBankDetector.normalizeSenderKey(rawSender)
+        return customAccounts.firstOrNull { spec ->
+            spec.accountKey.equals(normalizedKey, ignoreCase = true) ||
+                spec.senderPatterns.any { pat ->
+                    val normPat = UnknownBankDetector.normalizeRawSenderPattern(pat)
+                    normPat.isNotEmpty() && (cleaned == normPat || cleaned.contains(normPat) || normPat.contains(cleaned))
+                }
+        }
+    }
+
     /**
      * Extracts a short, clean human-readable reason from an allowlisted bank/mobile-money SMS.
      * Supports both incoming and outgoing messages for inbox display, pending review, and tests.
@@ -288,6 +367,21 @@ object LocalSmsTransactionParser {
      */
     fun extractReason(rawSender: String?, body: String?): String {
         matchAllowlistedSender(rawSender) ?: return ""
+        return extractReasonUnchecked(body)
+    }
+
+    fun extractRegisteredReason(
+        rawSender: String?,
+        body: String?,
+        customAccounts: List<CustomAccountMatchSpec>
+    ): String {
+        if (matchAllowlistedSender(rawSender) == null && matchRegisteredCustomSender(rawSender, customAccounts) == null) {
+            return ""
+        }
+        return extractReasonUnchecked(body)
+    }
+
+    private fun extractReasonUnchecked(body: String?): String {
         val normalizedBody = body?.trim()?.replace(Regex("\\s+"), " ") ?: return ""
         if (normalizedBody.isEmpty()) return ""
 
@@ -300,8 +394,12 @@ object LocalSmsTransactionParser {
     private fun extractReasonFromNormalized(normalizedBody: String, lower: String): String {
         if (otpOrPromoKeywords.any { lower.contains(it) }) return ""
 
+        val greetingStripped = com.keneni.finance.data.local.ReasonCategoryClassifier
+            .stripLeadingGreetings(normalizedBody)
+        if (greetingStripped.isEmpty()) return ""
+
         // Strip URLs, balance clauses, and reference IDs so they can never leak into a reason
-        val cleanedText = normalizedBody
+        val cleanedText = greetingStripped
             .replace(urlRegex, " ")
             .replace(balanceClauseRegex, ". ")
             .replace(refClauseRegex, " ")
@@ -458,13 +556,17 @@ object LocalSmsTransactionParser {
     private fun sanitizePartyName(raw: String): String {
         val cleaned = sanitizeCandidate(raw)
         if (cleaned.isEmpty()) return ""
-        val lower = cleaned.lowercase(Locale.US)
+        val greetingStripped = com.keneni.finance.data.local.ReasonCategoryClassifier.stripLeadingGreetings(cleaned)
+        if (greetingStripped.isEmpty()) return ""
+        if (com.keneni.finance.data.local.ReasonCategoryClassifier.isGreetingCategoryOrReason(greetingStripped)) return ""
+        val lower = greetingStripped.lowercase(Locale.US)
         if (lower in genericPartyStopWords) return ""
         if (lower.startsWith("your ") || lower.startsWith("account ")) return ""
         if (lower.startsWith("ac ") || lower.startsWith("a/c")) return ""
         // Strip any residual numbers/asterisks so reasons show NAME ONLY
-        val nameOnly = cleaned.replace(Regex("""[\d*]+"""), " ").replace(Regex("""\s+"""), " ").trim()
+        val nameOnly = greetingStripped.replace(Regex("""[\d*]+"""), " ").replace(Regex("""\s+"""), " ").trim()
         if (nameOnly.isEmpty() || !nameOnly.any { it.isLetter() }) return ""
+        if (com.keneni.finance.data.local.ReasonCategoryClassifier.isGreetingCategoryOrReason(nameOnly)) return ""
         return nameOnly
     }
 
@@ -528,61 +630,13 @@ object LocalSmsTransactionParser {
         body: String?,
         timestampMillis: Long,
         zoneId: ZoneId = ZoneId.systemDefault()
-    ): ParsedSmsIncome? {
-        val sender = matchAllowlistedSender(rawSender) ?: return null
-        val normalizedBody = body?.trim()?.replace(Regex("\\s+"), " ") ?: return null
-        if (normalizedBody.isEmpty()) return null
-
-        val lower = normalizedBody.lowercase(Locale.US)
-
-        if (failureOrReversalKeywords.any { lower.contains(it) }) return null
-        if (otpOrPromoKeywords.any { lower.contains(it) }) return null
-        if (outgoingKeywords.any { lower.contains(it) }) return null
-        if (lower.contains("transferred to ") &&
-            !lower.contains("transferred to your") &&
-            !lower.contains("transferred to you")
-        ) return null
-        if (incomingKeywords.none { lower.contains(it) }) return null
-
-        val amount = extractTransactionAmount(normalizedBody, lower) ?: return null
-        if (!amount.isFinite() || amount <= 0.0) return null
-
-        val referenceId = extractReferenceId(normalizedBody)
-        val dedupeKey = buildDedupeKey(
-            sender = sender,
-            amount = amount,
-            timestampMillis = timestampMillis,
-            referenceId = referenceId,
-            zoneId = zoneId
-        )
-
-        val rawReason = extractReasonFromNormalized(normalizedBody, lower)
-        val preview = normalizedBody.take(180)
-        val bodyAccount = com.keneni.finance.data.local.ReasonCategoryClassifier.extractPartyAndAccount(
-            normalizedBody,
-            com.keneni.finance.data.local.entity.TransactionType.INCOME
-        ).maskedAccount
-        val party = com.keneni.finance.data.local.ReasonCategoryClassifier.extractPartyAndAccount(
-            rawReason,
-            com.keneni.finance.data.local.entity.TransactionType.INCOME
-        )
-        val cleanReason = if (party.isPersonTransfer && party.personName != null) {
-            party.cleanReason
-        } else {
-            rawReason
-        }
-        return ParsedSmsIncome(
-            sender = sender,
-            rawSender = rawSender?.trim().orEmpty(),
-            amount = amount,
-            dateEpochMillis = timestampMillis,
-            referenceId = referenceId,
-            dedupeKey = dedupeKey,
-            bodyPreview = preview,
-            reason = cleanReason,
-            counterpartyAccountMasked = party.maskedAccount ?: bodyAccount
-        )
-    }
+    ): ParsedSmsIncome? = parseRegisteredIncomingAlert(
+        rawSender = rawSender,
+        body = body,
+        timestampMillis = timestampMillis,
+        customAccounts = emptyList(),
+        zoneId = zoneId
+    )
 
     private val balanceAlertRegexes = listOf(
         // "balance is ETB 30.00", "current balance is ETB 40.00", "available balance: 1,500.50"
@@ -598,7 +652,11 @@ object LocalSmsTransactionParser {
         // Amharic "ቀሪ ሂሳብ ETB 500.00" or "ቀሪ ሂሳብ: 500.00 ብር"
         Regex("""(?i)ቀሪ\s*ሂሳብ\s*[:=]?\s*(?:ETB|Birr|Br\.?|ብር)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
         // Amharic "500.00 ብር ቀሪ ሂሳብ"
-        Regex("""([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:ETB|Birr|Br\.?|ብር)?\s*ቀሪ\s*ሂሳብ""")
+        Regex("""([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:ETB|Birr|Br\.?|ብር)?\s*ቀሪ\s*ሂሳብ"""),
+        // Oromo "haftee / balansii: 500.00 ETB"
+        Regex("""(?i)(?:haftee(?:\s+herregaa)?|balansii(?:\s+keessan)?)\s*[:=]?\s*(?:ETB|Birr|Br\.?|Qarshii)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
+        // Oromo "500.00 Qarshii haftee"
+        Regex("""(?i)([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:ETB|Birr|Br\.?|Qarshii)?\s*(?:haftee|balansii)""")
     )
 
     /**
@@ -613,8 +671,31 @@ object LocalSmsTransactionParser {
         timestampMillis: Long,
         subscriptionId: Int? = null,
         simSlotIndex: Int? = null
+    ): DetectedAccountBalance? = parseRegisteredBalanceAlert(
+        rawSender = rawSender,
+        body = body,
+        timestampMillis = timestampMillis,
+        customAccounts = emptyList(),
+        subscriptionId = subscriptionId,
+        simSlotIndex = simSlotIndex
+    )
+
+    fun parseRegisteredBalanceAlert(
+        rawSender: String?,
+        body: String?,
+        timestampMillis: Long,
+        customAccounts: List<CustomAccountMatchSpec>,
+        subscriptionId: Int? = null,
+        simSlotIndex: Int? = null
     ): DetectedAccountBalance? {
-        val sender = matchAllowlistedSender(rawSender) ?: return null
+        val allowlisted = matchAllowlistedSender(rawSender)
+        val customMatch = if (allowlisted == null) {
+            matchRegisteredCustomSender(rawSender, customAccounts)
+        } else {
+            null
+        }
+        if (allowlisted == null && customMatch == null) return null
+
         val normalizedBody = body?.trim()?.replace(Regex("\\s+"), " ") ?: return null
         if (normalizedBody.isEmpty()) return null
 
@@ -627,10 +708,12 @@ object LocalSmsTransactionParser {
         val hasBalanceKeyword = lower.contains("balance") ||
             lower.contains("bal:") ||
             lower.contains("bal ") ||
+            lower.contains("haftee") ||
+            lower.contains("balansii") ||
             normalizedBody.contains("ቀሪ ሂሳብ")
         if (!hasBalanceKeyword) return null
 
-        val fingerprint = SimIdentityUtils.extractMaskedAccountFingerprint(sender, normalizedBody)
+        val fingerprint = SimIdentityUtils.extractMaskedAccountFingerprint(allowlisted, normalizedBody)
         for (regex in balanceAlertRegexes) {
             val match = regex.find(normalizedBody)
             if (match != null) {
@@ -640,14 +723,18 @@ object LocalSmsTransactionParser {
                     if (amount != null && amount.isFinite() && amount >= 0.0) {
                         val reason = extractReasonFromNormalized(normalizedBody, lower)
                         return DetectedAccountBalance(
-                            sender = sender,
+                            sender = allowlisted ?: SmsBankSender.CBE,
                             balance = amount,
                             dateEpochMillis = timestampMillis,
                             snippet = SimIdentityUtils.scrubRawNumbers(normalizedBody.take(160)),
                             reason = reason,
                             subscriptionId = subscriptionId,
                             simSlotIndex = simSlotIndex,
-                            simFingerprintMasked = fingerprint
+                            simFingerprintMasked = fingerprint,
+                            customAccountKey = customMatch?.accountKey,
+                            customDisplayName = customMatch?.displayName,
+                            customIconKey = customMatch?.iconKey,
+                            customColorHex = customMatch?.colorHex
                         )
                     }
                 }
@@ -662,14 +749,28 @@ object LocalSmsTransactionParser {
         timestampMillis: Long,
         referenceId: String?,
         zoneId: ZoneId = ZoneId.systemDefault()
+    ): String = buildAccountDedupeKey(
+        accountKey = sender.name,
+        amount = amount,
+        timestampMillis = timestampMillis,
+        referenceId = referenceId,
+        zoneId = zoneId
+    )
+
+    fun buildAccountDedupeKey(
+        accountKey: String,
+        amount: Double,
+        timestampMillis: Long,
+        referenceId: String?,
+        zoneId: ZoneId = ZoneId.systemDefault()
     ): String {
         val cleanRef = referenceId?.trim()?.uppercase(Locale.US)?.takeIf { it.isNotEmpty() }
         if (cleanRef != null) {
-            return "REF:${sender.name}:$cleanRef"
+            return "REF:$accountKey:$cleanRef"
         }
         val localDate = Instant.ofEpochMilli(timestampMillis).atZone(zoneId).toLocalDate()
         val amountKey = String.format(Locale.US, "%.2f", amount)
-        val payload = "${sender.name}|$amountKey|$localDate"
+        val payload = "$accountKey|$amountKey|$localDate"
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(payload.toByteArray(Charsets.UTF_8))
         val hex = digest.joinToString("") { "%02x".format(it) }
@@ -690,20 +791,112 @@ object LocalSmsTransactionParser {
         timestampMillis: Long,
         referenceId: String?,
         reason: String = ""
+    ): String = buildAccountMovementDedupeKey(
+        accountKey = sender.name,
+        isIncoming = isIncoming,
+        amount = amount,
+        timestampMillis = timestampMillis,
+        referenceId = referenceId,
+        reason = reason
+    )
+
+    fun buildAccountMovementDedupeKey(
+        accountKey: String,
+        isIncoming: Boolean,
+        amount: Double,
+        timestampMillis: Long,
+        referenceId: String?,
+        reason: String = ""
     ): String {
         val cleanRef = referenceId?.trim()?.uppercase(Locale.US)?.takeIf { it.isNotEmpty() }
         if (cleanRef != null) {
-            return "REF:${sender.name}:$cleanRef"
+            return "REF:$accountKey:$cleanRef"
         }
         val dir = if (isIncoming) "IN" else "OUT"
         val amountKey = String.format(Locale.US, "%.2f", amount)
         val epochSecond = timestampMillis / 1000L
         val normReason = reason.trim().replace(Regex("\\s+"), " ").lowercase(Locale.US)
-        val payload = "${sender.name}|$dir|$amountKey|$epochSecond|$normReason"
+        val payload = "$accountKey|$dir|$amountKey|$epochSecond|$normReason"
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(payload.toByteArray(Charsets.UTF_8))
         val hex = digest.joinToString("") { "%02x".format(it) }
         return "MOV:$hex"
+    }
+
+    fun parseRegisteredIncomingAlert(
+        rawSender: String?,
+        body: String?,
+        timestampMillis: Long,
+        customAccounts: List<CustomAccountMatchSpec>,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): ParsedSmsIncome? {
+        val allowlisted = matchAllowlistedSender(rawSender)
+        val customMatch = if (allowlisted == null) {
+            matchRegisteredCustomSender(rawSender, customAccounts)
+        } else {
+            null
+        }
+        if (allowlisted == null && customMatch == null) return null
+
+        val normalizedBody = body?.trim()?.replace(Regex("\\s+"), " ") ?: return null
+        if (normalizedBody.isEmpty()) return null
+
+        val lower = normalizedBody.lowercase(Locale.US)
+
+        if (failureOrReversalKeywords.any { lower.contains(it) }) return null
+        if (otpOrPromoKeywords.any { lower.contains(it) }) return null
+        if (outgoingKeywords.any { lower.contains(it) }) return null
+        if (lower.contains("transferred to ") &&
+            !lower.contains("transferred to your") &&
+            !lower.contains("transferred to you")
+        ) return null
+        if (incomingKeywords.none { lower.contains(it) }) return null
+
+        val amount = extractTransactionAmount(normalizedBody, lower) ?: return null
+        if (!amount.isFinite() || amount <= 0.0) return null
+
+        val accountKey = customMatch?.accountKey ?: allowlisted!!.name
+        val referenceId = extractReferenceId(normalizedBody)
+        val dedupeKey = buildAccountDedupeKey(
+            accountKey = accountKey,
+            amount = amount,
+            timestampMillis = timestampMillis,
+            referenceId = referenceId,
+            zoneId = zoneId
+        )
+
+        val rawReason = extractReasonFromNormalized(normalizedBody, lower)
+        val preview = normalizedBody.take(180)
+        val cleanPreviewForAccount = com.keneni.finance.data.local.ReasonCategoryClassifier
+            .stripLeadingGreetings(normalizedBody)
+        val bodyAccount = com.keneni.finance.data.local.ReasonCategoryClassifier.extractPartyAndAccount(
+            cleanPreviewForAccount,
+            com.keneni.finance.data.local.entity.TransactionType.INCOME
+        ).maskedAccount
+        val party = com.keneni.finance.data.local.ReasonCategoryClassifier.extractPartyAndAccount(
+            rawReason,
+            com.keneni.finance.data.local.entity.TransactionType.INCOME
+        )
+        val cleanReason = if (party.isPersonTransfer && party.personName != null) {
+            party.cleanReason
+        } else {
+            rawReason
+        }
+        return ParsedSmsIncome(
+            sender = allowlisted ?: SmsBankSender.CBE,
+            rawSender = rawSender?.trim().orEmpty(),
+            amount = amount,
+            dateEpochMillis = timestampMillis,
+            referenceId = referenceId,
+            dedupeKey = dedupeKey,
+            bodyPreview = preview,
+            reason = cleanReason,
+            counterpartyAccountMasked = party.maskedAccount ?: bodyAccount,
+            customAccountKey = customMatch?.accountKey,
+            customDisplayName = customMatch?.displayName,
+            customIconKey = customMatch?.iconKey,
+            customColorHex = customMatch?.colorHex
+        )
     }
 
     /**
@@ -715,17 +908,41 @@ object LocalSmsTransactionParser {
         timestampMillis: Long,
         subscriptionId: Int? = null,
         simSlotIndex: Int? = null
+    ): ParsedSmsMovement? = parseRegisteredMovementAlert(
+        rawSender = rawSender,
+        body = body,
+        timestampMillis = timestampMillis,
+        customAccounts = emptyList(),
+        subscriptionId = subscriptionId,
+        simSlotIndex = simSlotIndex
+    )
+
+    fun parseRegisteredMovementAlert(
+        rawSender: String?,
+        body: String?,
+        timestampMillis: Long,
+        customAccounts: List<CustomAccountMatchSpec>,
+        subscriptionId: Int? = null,
+        simSlotIndex: Int? = null
     ): ParsedSmsMovement? {
-        val sender = matchAllowlistedSender(rawSender) ?: return null
+        val allowlisted = matchAllowlistedSender(rawSender)
+        val customMatch = if (allowlisted == null) {
+            matchRegisteredCustomSender(rawSender, customAccounts)
+        } else {
+            null
+        }
+        if (allowlisted == null && customMatch == null) return null
+
         val normalizedBody = body?.trim()?.replace(Regex("\\s+"), " ") ?: return null
         if (normalizedBody.isEmpty()) return null
 
-        val smsFingerprint = SimIdentityUtils.extractMaskedAccountFingerprint(sender, normalizedBody)
+        val accountKey = customMatch?.accountKey ?: allowlisted!!.name
+        val smsFingerprint = SimIdentityUtils.extractMaskedAccountFingerprint(allowlisted, normalizedBody)
 
-        val incoming = parseIncomingAlert(rawSender, body, timestampMillis)
+        val incoming = parseRegisteredIncomingAlert(rawSender, body, timestampMillis, customAccounts)
         if (incoming != null) {
-            val key = buildMovementDedupeKey(
-                sender = sender,
+            val key = buildAccountMovementDedupeKey(
+                accountKey = accountKey,
                 isIncoming = true,
                 amount = incoming.amount,
                 timestampMillis = timestampMillis,
@@ -733,7 +950,7 @@ object LocalSmsTransactionParser {
                 reason = incoming.reason
             )
             return ParsedSmsMovement(
-                sender = sender,
+                sender = allowlisted ?: SmsBankSender.CBE,
                 rawSender = rawSender.orEmpty(),
                 amount = incoming.amount,
                 isIncoming = true,
@@ -745,7 +962,11 @@ object LocalSmsTransactionParser {
                 counterpartyAccountMasked = incoming.counterpartyAccountMasked,
                 subscriptionId = subscriptionId,
                 simSlotIndex = simSlotIndex,
-                simFingerprintMasked = incoming.counterpartyAccountMasked ?: smsFingerprint
+                simFingerprintMasked = incoming.counterpartyAccountMasked ?: smsFingerprint,
+                customAccountKey = customMatch?.accountKey,
+                customDisplayName = customMatch?.displayName,
+                customIconKey = customMatch?.iconKey,
+                customColorHex = customMatch?.colorHex
             )
         }
 
@@ -758,9 +979,9 @@ object LocalSmsTransactionParser {
         if (!amount.isFinite() || amount <= 0.0) return null
 
         val refId = extractReferenceId(normalizedBody)
-        val rawReason = extractReason(rawSender, body)
+        val rawReason = extractReasonUnchecked(body)
         val bodyAccount = com.keneni.finance.data.local.ReasonCategoryClassifier.extractPartyAndAccount(
-            normalizedBody,
+            com.keneni.finance.data.local.ReasonCategoryClassifier.stripLeadingGreetings(normalizedBody),
             com.keneni.finance.data.local.entity.TransactionType.EXPENSE
         ).maskedAccount
         val party = com.keneni.finance.data.local.ReasonCategoryClassifier.extractPartyAndAccount(
@@ -772,8 +993,8 @@ object LocalSmsTransactionParser {
         } else {
             rawReason
         }
-        val key = buildMovementDedupeKey(
-            sender = sender,
+        val key = buildAccountMovementDedupeKey(
+            accountKey = accountKey,
             isIncoming = false,
             amount = amount,
             timestampMillis = timestampMillis,
@@ -783,7 +1004,7 @@ object LocalSmsTransactionParser {
         val maskedAcct = party.maskedAccount ?: bodyAccount
 
         return ParsedSmsMovement(
-            sender = sender,
+            sender = allowlisted ?: SmsBankSender.CBE,
             rawSender = rawSender.orEmpty(),
             amount = amount,
             isIncoming = false,
@@ -795,7 +1016,11 @@ object LocalSmsTransactionParser {
             counterpartyAccountMasked = maskedAcct,
             subscriptionId = subscriptionId,
             simSlotIndex = simSlotIndex,
-            simFingerprintMasked = maskedAcct ?: smsFingerprint
+            simFingerprintMasked = maskedAcct ?: smsFingerprint,
+            customAccountKey = customMatch?.accountKey,
+            customDisplayName = customMatch?.displayName,
+            customIconKey = customMatch?.iconKey,
+            customColorHex = customMatch?.colorHex
         )
     }
 
@@ -808,7 +1033,10 @@ object LocalSmsTransactionParser {
         // 2. Otherwise search before any trailing "balance" / "bal" section so balance isn't picked
         val balanceIdx = listOf(
             lower.indexOf("balance"),
-            lower.indexOf("bal:")
+            lower.indexOf("bal:"),
+            lower.indexOf("ቀሪ ሂሳብ"),
+            lower.indexOf("haftee"),
+            lower.indexOf("balansii")
         ).filter { it > 0 }.minOrNull()
         val searchSlice = if (balanceIdx != null) body.substring(0, balanceIdx) else body
 
@@ -830,10 +1058,18 @@ object LocalSmsTransactionParser {
     private fun parseNumber(raw: String): Double? =
         raw.replace(",", "").toDoubleOrNull()
 
-    fun parseAccountHistory(messages: List<RawSmsMessage>): ParsedAccountHistory {
-        val latestPerProvider = linkedMapOf<SmsBankSender, DetectedAccountBalance>()
+    fun parseAccountHistory(messages: List<RawSmsMessage>): ParsedAccountHistory =
+        parseAccountHistory(messages, emptyList())
+
+    fun parseAccountHistory(
+        messages: List<RawSmsMessage>,
+        customAccounts: List<CustomAccountMatchSpec>
+    ): ParsedAccountHistory {
+        val latestPerAccountKey = linkedMapOf<String, DetectedAccountBalance>()
         val historyMap = mutableMapOf<SmsBankSender, MutableList<AccountBalancePoint>>()
+        val customHistoryMap = mutableMapOf<String, MutableList<AccountBalancePoint>>()
         val movementsMap = mutableMapOf<SmsBankSender, MutableList<AccountMovement>>()
+        val customMovementsMap = mutableMapOf<String, MutableList<AccountMovement>>()
         val allMovements = mutableListOf<ParsedSmsMovement>()
         val seenKeys = mutableSetOf<String>()
 
@@ -844,69 +1080,90 @@ object LocalSmsTransactionParser {
             val body = msg.body
             val date = msg.dateEpochMillis
 
-            val detected = parseBalanceAlert(
+            val detected = parseRegisteredBalanceAlert(
                 rawSender = address,
                 body = body,
                 timestampMillis = date,
+                customAccounts = customAccounts,
                 subscriptionId = msg.subscriptionId,
                 simSlotIndex = msg.simSlotIndex
             )
             if (detected != null) {
-                if (!latestPerProvider.containsKey(detected.sender)) {
-                    latestPerProvider[detected.sender] = detected
+                val accountKey = detected.canonicalAccountKey
+                if (!latestPerAccountKey.containsKey(accountKey)) {
+                    latestPerAccountKey[accountKey] = detected
                 }
-                historyMap.getOrPut(detected.sender) { mutableListOf() }.add(
-                    AccountBalancePoint(
-                        sender = detected.sender,
-                        balance = detected.balance,
-                        dateEpochMillis = date,
-                        reason = detected.reason,
-                        subscriptionId = msg.subscriptionId,
-                        simSlotIndex = msg.simSlotIndex,
-                        simFingerprintMasked = detected.simFingerprintMasked ?: msg.simFingerprintMasked
-                    )
+                val point = AccountBalancePoint(
+                    sender = detected.sender,
+                    balance = detected.balance,
+                    dateEpochMillis = date,
+                    reason = detected.reason,
+                    subscriptionId = msg.subscriptionId,
+                    simSlotIndex = msg.simSlotIndex,
+                    simFingerprintMasked = detected.simFingerprintMasked ?: msg.simFingerprintMasked,
+                    customAccountKey = detected.customAccountKey,
+                    customDisplayName = detected.customDisplayName
                 )
+                if (detected.isCustomAccount) {
+                    customHistoryMap.getOrPut(accountKey) { mutableListOf() }.add(point)
+                } else {
+                    historyMap.getOrPut(detected.sender) { mutableListOf() }.add(point)
+                }
             }
 
-            val parsedMovement = parseMovementAlert(
+            val parsedMovement = parseRegisteredMovementAlert(
                 rawSender = address,
                 body = body,
                 timestampMillis = date,
+                customAccounts = customAccounts,
                 subscriptionId = msg.subscriptionId,
                 simSlotIndex = msg.simSlotIndex
             )
             if (parsedMovement != null && seenKeys.add(parsedMovement.dedupeKey)) {
                 allMovements.add(parsedMovement)
-                movementsMap.getOrPut(parsedMovement.sender) { mutableListOf() }.add(
-                    AccountMovement(
-                        sender = parsedMovement.sender,
-                        amount = parsedMovement.amount,
-                        isIncoming = parsedMovement.isIncoming,
-                        dateEpochMillis = parsedMovement.dateEpochMillis,
-                        reason = parsedMovement.reason,
-                        referenceId = parsedMovement.referenceId,
-                        dedupeKey = parsedMovement.dedupeKey,
-                        subscriptionId = parsedMovement.subscriptionId,
-                        simSlotIndex = parsedMovement.simSlotIndex,
-                        simFingerprintMasked = parsedMovement.simFingerprintMasked ?: msg.simFingerprintMasked
-                    )
+                val movementItem = AccountMovement(
+                    sender = parsedMovement.sender,
+                    amount = parsedMovement.amount,
+                    isIncoming = parsedMovement.isIncoming,
+                    dateEpochMillis = parsedMovement.dateEpochMillis,
+                    reason = parsedMovement.reason,
+                    referenceId = parsedMovement.referenceId,
+                    dedupeKey = parsedMovement.dedupeKey,
+                    subscriptionId = parsedMovement.subscriptionId,
+                    simSlotIndex = parsedMovement.simSlotIndex,
+                    simFingerprintMasked = parsedMovement.simFingerprintMasked ?: msg.simFingerprintMasked,
+                    customAccountKey = parsedMovement.customAccountKey,
+                    customDisplayName = parsedMovement.customDisplayName
                 )
+                if (parsedMovement.isCustomAccount) {
+                    customMovementsMap.getOrPut(parsedMovement.canonicalAccountKey) { mutableListOf() }.add(movementItem)
+                } else {
+                    movementsMap.getOrPut(parsedMovement.sender) { mutableListOf() }.add(movementItem)
+                }
             }
         }
 
         val finalHistory = historyMap.mapValues { (_, points) ->
             points.sortedBy { it.dateEpochMillis }.takeLast(30)
         }
+        val finalCustomHistory = customHistoryMap.mapValues { (_, points) ->
+            points.sortedBy { it.dateEpochMillis }.takeLast(30)
+        }
 
         val finalMovements = movementsMap.mapValues { (_, movements) ->
             movements.sortedByDescending { it.dateEpochMillis }
         }
+        val finalCustomMovements = customMovementsMap.mapValues { (_, movements) ->
+            movements.sortedByDescending { it.dateEpochMillis }
+        }
 
         return ParsedAccountHistory(
-            latestBalances = latestPerProvider.values.toList(),
+            latestBalances = latestPerAccountKey.values.toList(),
             balanceHistory = finalHistory,
             recentMovements = finalMovements,
-            allMovements = allMovements.sortedByDescending { it.dateEpochMillis }
+            allMovements = allMovements.sortedByDescending { it.dateEpochMillis },
+            customBalanceHistory = finalCustomHistory,
+            customRecentMovements = finalCustomMovements
         )
     }
 }

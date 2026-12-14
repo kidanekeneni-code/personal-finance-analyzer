@@ -73,6 +73,30 @@ object LocalizationProvider {
         val noTransactionsForThisSim: String
     )
 
+    data class AccountDetectionStrings(
+        val appName: String,
+        val appTagline: String,
+        val aboutAppTitle: String,
+        val newAccountDetectedTitle: String,
+        val newAccountDetectedQuestion: String,
+        val addAsMyAccountButton: String,
+        val notMineButton: String,
+        val laterButton: String,
+        val setupNewAccountTitle: String,
+        val accountNameLabel: String,
+        val accountNamePlaceholder: String,
+        val senderLabel: String,
+        val detectedBalanceLabel: String,
+        val detectedAmountLabel: String,
+        val historyImportHint: String,
+        val saveAndImportButton: String,
+        val ignoredSendersTitle: String,
+        val ignoredSendersDesc: String,
+        val noIgnoredSenders: String,
+        val allowAgainButton: String,
+        val customAccountsTitle: String
+    )
+
     data class Strings(
         // Navigation & Common
         val navHome: String,
@@ -318,8 +342,12 @@ object LocalizationProvider {
         // Home short tabs & Category Manager (v1.1.1) grouped to stay under JVM parameter limits
         private val categoryManager: CategoryManagerStrings,
         // Dual SIM Separation (v1.1.2)
-        val sim: SimStrings
+        val sim: SimStrings,
+        // PocketNest branding & unknown-sender detection (v1.1.3)
+        val detection: AccountDetectionStrings
     ) {
+        val appName: String get() = detection.appName
+        val appTagline: String get() = detection.appTagline
         val homeTabDaily: String get() = categoryManager.homeTabDaily
         val homeTabTrending: String get() = categoryManager.homeTabTrending
         val settingsCategories: String get() = categoryManager.settingsCategories
@@ -863,10 +891,10 @@ object LocalizationProvider {
         namePlaceholder = "Your name (e.g. Amerti)",
         clearNameCd = "Clear name input",
         profileAvatarCd = "Profile avatar",
-        guideTitle = "How to use your app",
-        guideSubtitle = "Simple guide to manage your money with confidence.",
+        guideTitle = "How to use PocketNest",
+        guideSubtitle = "Simple guide to manage your money in PocketNest with confidence.",
         guideStep1Title = "1. SMS Bank Alerts",
-        guideStep1Body = "Please allow SMS permission so the app can see your Telebirr and bank balances automatically.",
+        guideStep1Body = "Please allow SMS permission so PocketNest can see your Telebirr and bank balances automatically.",
         guideStep2Title = "2. Home Balance & Accounts",
         guideStep2Body = "View your available balance and scroll through your matte account credit cards at a glance.",
         guideStep3Title = "3. Daily & Trending Ranking",
@@ -874,7 +902,7 @@ object LocalizationProvider {
         guideStep4Title = "4. Activity & Statistics",
         guideStep4Body = "Use Activity to find transactions quickly and Statistics to view charts and spending highlights.",
         guideStep5Title = "5. Private & Offline",
-        guideStep5Body = "Tap the centre + to add transactions manually. Your data stays 100% on your phone and is completely private.",
+        guideStep5Body = "Tap the centre + to add transactions manually. Your PocketNest data stays 100% on your phone and is completely private.",
 
         welcomeBack = "Welcome back",
         notificationsCd = "Notifications",
@@ -900,7 +928,7 @@ object LocalizationProvider {
         notNowLabel = "Not now",
         noBankBalanceInSmsYet = "No bank balance found in messages yet",
         smsDialogTitle = "Read Bank Messages?",
-        smsDialogIntro = "Personal Finance Analyzer can detect your bank and Telebirr balances automatically from your phone's SMS messages.",
+        smsDialogIntro = "PocketNest can detect your bank and Telebirr balances automatically from your phone's SMS messages.",
         smsDialogBullets = "• Reads CBE, Awash, Bank of Abyssinia, and Telebirr alerts locally\n• 100% offline — zero data uploaded, ever\n• Optional — manual transaction entry always works",
         dailyTransactions = "Daily transactions",
         trendingTransactions = "Trending transactions",
@@ -1016,9 +1044,9 @@ object LocalizationProvider {
         settingsRestoreDialogTitle = "Restore from backup?",
         settingsRestoreConfirm = "Replace & Restore",
         settingsAboutSmsTitle = "About SMS permission",
-        settingsAboutSmsBody = "SMS permissions are optional and used only locally on your phone to show detected balances and transaction reasons from allowlisted senders (Telebirr, CBE, Awash, BOA) and to queue incoming credit alerts for your approval. This direct APK build does not claim Google Play SMS approval. Manual transaction entry always works without SMS permission.",
+        settingsAboutSmsBody = "SMS permissions are optional and used only locally on your phone to show detected balances and transaction reasons from your bank and Telebirr alerts and to queue incoming alerts safely. PocketNest works offline without SMS permission via manual entry.",
         settingsPrivacyTitle = "Privacy & offline storage",
-        settingsPrivacyBody = "All transactions, categories, balances, reasons, and pending alerts stay strictly on your device in local storage. This app has no internet permission and works 100% offline with no cloud upload, no AI/cloud scanning, no analytics, and no bank login.",
+        settingsPrivacyBody = "All transactions, categories, balances, reasons, and alerts in PocketNest stay strictly on your device in local storage. PocketNest has no internet permission and works 100% offline with no cloud upload, no analytics, and no bank login.",
         settingsVersionPrefix = "Version",
         settingsBalanceVisibility = "Balance visibility",
         settingsBalanceVisibilityDesc = "Each balance card (Total & My accounts) has its own eye icon.",
@@ -1121,6 +1149,29 @@ object LocalizationProvider {
             simPermissionHonestyNote = "Dual-SIM limits: Android or phone makers may omit SIM IDs on older inbox SMS. When uncertain, messages stay in Unknown SIM instead of mixing into Main SIM, and full phone numbers are never stored or shown.",
             noAccountsForThisSim = "No bank accounts detected on this SIM yet.",
             noTransactionsForThisSim = "No transactions recorded on this SIM yet."
+        ),
+        detection = AccountDetectionStrings(
+            appName = "PocketNest",
+            appTagline = "Your money nest in your pocket",
+            aboutAppTitle = "About PocketNest",
+            newAccountDetectedTitle = "New account detected",
+            newAccountDetectedQuestion = "A new bank-style SMS arrived from an unregistered sender. Would you like to add it as your account?",
+            addAsMyAccountButton = "Add as my account",
+            notMineButton = "Not mine",
+            laterButton = "Later",
+            setupNewAccountTitle = "Set Up Account",
+            accountNameLabel = "Account name",
+            accountNamePlaceholder = "e.g. Dashen Bank, Nib Bank",
+            senderLabel = "Sender",
+            detectedBalanceLabel = "Detected balance",
+            detectedAmountLabel = "Detected amount",
+            historyImportHint = "Matching past messages from this sender will be imported automatically into this SIM.",
+            saveAndImportButton = "Save & Import",
+            ignoredSendersTitle = "Ignored senders",
+            ignoredSendersDesc = "Senders marked as Not mine stay silent until you allow them again",
+            noIgnoredSenders = "No ignored senders yet.",
+            allowAgainButton = "Allow again",
+            customAccountsTitle = "Added accounts"
         )
     )
 
@@ -1157,10 +1208,10 @@ object LocalizationProvider {
         namePlaceholder = "ስምዎ (ለምሳሌ፦ አምርቲ)",
         clearNameCd = "ስም አጽዳ",
         profileAvatarCd = "የመገለጫ ምስል",
-        guideTitle = "መተግበሪያውን እንዴት እንደሚጠቀሙ",
-        guideSubtitle = "ገንዘብዎን በሰላም ለመምራት ቀላል እና አክብሮታዊ መመሪያ።",
+        guideTitle = "PocketNestን እንዴት እንደሚጠቀሙ",
+        guideSubtitle = "በPocketNest ገንዘብዎን በሰላም ለመምራት ቀላል እና አክብሮታዊ መመሪያ።",
         guideStep1Title = "1. የባንክ አጭር መልዕክት (SMS)",
-        guideStep1Body = "መተግበሪያው የቴሌብር እና የባንክ ቀሪ ሂሳብዎን በራስ-ሰር እንዲያሳይ እባክዎ የSMS ፈቃድ ይስጡ።",
+        guideStep1Body = "PocketNest የቴሌብር እና የባንክ ቀሪ ሂሳብዎን በራስ-ሰር እንዲያሳይ እባክዎ የSMS ፈቃድ ይስጡ።",
         guideStep2Title = "2. ቀሪ ሂሳብ እና አካውንቶች",
         guideStep2Body = "ጠቅላላ ቀሪ ሂሳብዎን እና የባንክ ካርዶችዎን በመነሻ ገጽ ላይ በአንድ እይታ ይመልከቱ።",
         guideStep3Title = "3. የቀን እና ዋና ደረጃዎች",
@@ -1168,7 +1219,7 @@ object LocalizationProvider {
         guideStep4Title = "4. እንቅስቃሴ እና ስታቲስቲክስ",
         guideStep4Body = "ግብይቶችን በፍጥነት ለመፈለግ እንቅስቃሴን፣ ለቻርቶች እና ዝርዝር መግለጫዎች ደግሞ ስታቲስቲክስን ይጠቀሙ።",
         guideStep5Title = "5. የግል እና 100% ከመስመር ውጭ",
-        guideStep5Body = "በእጅ ለመመዝገብ የመሀከለኛውን + ቁልፍ ይጫኑ። መረጃዎ በስልክዎ ላይ ብቻ ይቀመጣል፣ ፍጹምም የተጠበቀ ነው።",
+        guideStep5Body = "በእጅ ለመመዝገብ የመሀከለኛውን + ቁልፍ ይጫኑ። የPocketNest መረጃዎ በስልክዎ ላይ ብቻ ይቀመጣል፣ ፍጹምም የተጠበቀ ነው።",
 
         welcomeBack = "እንኳን ደህና መጡ",
         notificationsCd = "ማሳወቂያዎች",
@@ -1194,7 +1245,7 @@ object LocalizationProvider {
         notNowLabel = "አሁን አይደለም",
         noBankBalanceInSmsYet = "እስካሁን በመልዕክቶች ውስጥ የባንክ ሂሳብ አልተገኘም",
         smsDialogTitle = "የባንክ መልዕክቶች ይነበቡ?",
-        smsDialogIntro = "መተግበሪያው የባንክ እና የቴሌብር ቀሪ ሂሳብዎን ከስልክዎ SMS በራስ-ሰር ማንበብ ይችላል።",
+        smsDialogIntro = "PocketNest የባንክ እና የቴሌብር ቀሪ ሂሳብዎን ከስልክዎ SMS በራስ-ሰር ማንበብ ይችላል።",
         smsDialogBullets = "• የCBE፣ አዋሽ፣ አቢሲኒያ እና ቴሌብር መልዕክቶችን በስልክዎ ላይ ብቻ ያነባል\n• 100% ከመስመር ውጭ — ምንም መረጃ አይላክም\n• አማራጭ ነው — በእጅ መመዝገብ ሁልጊዜ ይሰራል",
         dailyTransactions = "የዕለት ግብይቶች",
         trendingTransactions = "ታዋቂ ግብይቶች",
@@ -1312,7 +1363,7 @@ object LocalizationProvider {
         settingsAboutSmsTitle = "ስለ SMS ፈቃድ",
         settingsAboutSmsBody = "የSMS ፈቃድ አማራጭ ነው፤ ከቴሌብር፣ CBE፣ አዋሽ እና BOA የሚመጡ መልዕክቶችን በስልክዎ ላይ ብቻ ለማሳየት ይጠቅማል። በእጅ መመዝገብ ያለ SMS ፈቃድ ሁልጊዜ ይሰራል።",
         settingsPrivacyTitle = "ግላዊነት እና ከመስመር ውጭ ማከማቻ",
-        settingsPrivacyBody = "ሁሉም ግብይቶች፣ ምድቦች፣ ቀሪ ሂሳቦች እና ምክንያቶች በስልክዎ ላይ ብቻ ይቀመጣሉ። መተግበሪያው የበይነመረብ ፈቃድ የለውም እና 100% ከመስመር ውጭ ይሰራል።",
+        settingsPrivacyBody = "በPocketNest ውስጥ ያሉ ሁሉም ግብይቶች፣ ምድቦች፣ ቀሪ ሂሳቦች እና ምክንያቶች በስልክዎ ላይ ብቻ ይቀመጣሉ። PocketNest የበይነመረብ ፈቃድ የለውም እና 100% ከመስመር ውጭ ይሰራል።",
         settingsVersionPrefix = "ስሪት",
         settingsBalanceVisibility = "የቀሪ ሂሳብ እይታ",
         settingsBalanceVisibilityDesc = "እያንዳንዱ የቀሪ ሂሳብ ካርድ (ጠቅላላ እና ሂሳቦቼ) የራሱ የዓይን ምልክት አለው።",
@@ -1415,6 +1466,29 @@ object LocalizationProvider {
             simPermissionHonestyNote = "የሁለት SIM ገደብ፦ አንድሮይድ ወይም የስልክ አምራቾች በቆዩ SMS ላይ የSIM መለያ ላያሳዩ ይችላሉ። ሲጠራጠር መልዕክቶች ከዋናው SIM እንዳይቀላቀሉ በ«ያልታወቀ SIM» ውስጥ ይቀመጣሉ፤ ሙሉ ስልክ ቁጥርም በፍጹም አይቀመጥም።",
             noAccountsForThisSim = "በዚህ SIM ላይ የተገኘ የባንክ አካውንት ገና የለም።",
             noTransactionsForThisSim = "በዚህ SIM ላይ የተመዘገበ ግብይት ገና የለም።"
+        ),
+        detection = AccountDetectionStrings(
+            appName = "PocketNest",
+            appTagline = "የገንዘብዎ ጎጆ በኪስዎ",
+            aboutAppTitle = "ስለ PocketNest",
+            newAccountDetectedTitle = "አዲስ አካውንት ተገኝቷል",
+            newAccountDetectedQuestion = "እስካሁን ካልተመዘገበ ላኪ የባንክ መልዕክት ደርሷል። እንደ ራስዎ አካውንት ማከል ይፈልጋሉ?",
+            addAsMyAccountButton = "እንደ አካውንቴ ጨምር",
+            notMineButton = "የእኔ አይደለም",
+            laterButton = "በኋላ",
+            setupNewAccountTitle = "አዲስ አካውንት ያክሉ",
+            accountNameLabel = "የአካውንት ስም",
+            accountNamePlaceholder = "ለምሳሌ፦ ዳሸን ባንክ፣ ንብ ባንክ",
+            senderLabel = "ላኪ",
+            detectedBalanceLabel = "የተገኘ ቀሪ ሂሳብ",
+            detectedAmountLabel = "የተገኘ መጠን",
+            historyImportHint = "ከዚህ ላኪ የመጡ የቆዩ የSMS መልዕክቶች በራስ-ሰር ወደዚህ SIM ይገባሉ።",
+            saveAndImportButton = "አስቀምጥና አስገባ",
+            ignoredSendersTitle = "ችላ የተባሉ ላኪዎች",
+            ignoredSendersDesc = "«የእኔ አይደለም» የተባሉ ላኪዎችን መልሰው እስኪፈቅዱ ድረስ አይጠየቁም",
+            noIgnoredSenders = "እስካሁን ችላ የተባለ ላኪ የለም።",
+            allowAgainButton = "እንደገና ፍቀድ",
+            customAccountsTitle = "የተጨመሩ አካውንቶች"
         )
     )
 
@@ -1452,10 +1526,10 @@ object LocalizationProvider {
         namePlaceholder = "Maqaa keessan (fkn. Amartii)",
         clearNameCd = "Maqaa haqaa",
         profileAvatarCd = "Mallattoo maqaa",
-        guideTitle = "Akkaataa itti fayyadaman",
-        guideSubtitle = "Maallaqa keessan salphaatti fi tasgabbiin to'achuuf qajeelfama gabaabaa.",
+        guideTitle = "Akkaataa PocketNest itti fayyadaman",
+        guideSubtitle = "PocketNest keessatti maallaqa keessan salphaatti fi tasgabbiin to'achuuf qajeelfama gabaabaa.",
         guideStep1Title = "1. Ergaa Baankii (SMS)",
-        guideStep1Body = "Appiin kun ergaa Telebirr fi baankota keessanii ofumaan dubbisee herrega keessan akka agarsiisuuf, maaloo eeyyama SMS kennaa.",
+        guideStep1Body = "PocketNest ergaa Telebirr fi baankota keessanii ofumaan dubbisee herrega keessan akka agarsiisuuf, maaloo eeyyama SMS kennaa.",
         guideStep2Title = "2. Qarshii Hafe fi Kaardiiwwan",
         guideStep2Body = "Qarshii harkaa qabdanii fi kaardiiwwan herregaa keessan bakka tokkotti ilaalaa.",
         guideStep3Title = "3. Sadarkaa Guyyaa fi Yeroo",
@@ -1463,7 +1537,7 @@ object LocalizationProvider {
         guideStep4Title = "4. Sochii fi Istaatistiksii",
         guideStep4Body = "Sochii keessatti galmeewwan dafanii barbaadaa; chaartii fi xiinxalaaf immoo Istaatistiksii fayyadamaa.",
         guideStep5Title = "5. Iccitii Guutuu fi Ofdanda'aa",
-        guideStep5Body = "Harkaatiin galchuuf mallattoo + gidduu tuqaa. Odeeffannoon keessan bilbila keessan qofa irra taa'a; iccitiin keessan guutummaatti eegamaadha.",
+        guideStep5Body = "Harkaatiin galchuuf mallattoo + gidduu tuqaa. Odeeffannoon PocketNest keessan bilbila keessan qofa irra taa'a; iccitiin keessan guutummaatti eegamaadha.",
 
         welcomeBack = "Baga nagaan deebitan",
         notificationsCd = "Beeksisa",
@@ -1489,7 +1563,7 @@ object LocalizationProvider {
         notNowLabel = "Amma miti",
         noBankBalanceInSmsYet = "Ammaaf ergaa keessatti herregni baankii hin argamne",
         smsDialogTitle = "Ergaa Baankii Dubbisuu?",
-        smsDialogIntro = "Appiin kun ergaa SMS bilbila keessanii irraa herrega baankii fi Telebirr ofumaan argachuu danda'a.",
+        smsDialogIntro = "PocketNest ergaa SMS bilbila keessanii irraa herrega baankii fi Telebirr ofumaan argachuu danda'a.",
         smsDialogBullets = "• Ergaa CBE, Awash, Abyssinia fi Telebirr bilbila qofa irratti dubbisa\n• 100% ofdanda'aa — odeeffannoon gara alaa hin ergamu\n• Dirqama miti — harkaan galchuun yeroo hunda ni hojjeta",
         dailyTransactions = "Hojii guyyaa",
         trendingTransactions = "Gurguddoo",
@@ -1607,7 +1681,7 @@ object LocalizationProvider {
         settingsAboutSmsTitle = "Waa'ee eeyyama SMS",
         settingsAboutSmsBody = "Eeyyamni SMS dirqama miti; ergaa Telebirr, CBE, Awash fi BOA bilbila keessan qofa irratti agarsiisuuf gargaara. Harkaan galchuun eeyyama SMS malee yeroo hunda ni hojjeta.",
         settingsPrivacyTitle = "Iccitii fi Kuusaa Ofdanda'aa",
-        settingsPrivacyBody = "Galmeen, gosoonni, qarshiin hafee fi sababoonni hundi bilbila keessan qofa irratti olkaa'amu. Appiin kun eeyyama interneetii hin qabu; 100% ofdanda'aadha.",
+        settingsPrivacyBody = "Galmeen, gosoonni, qarshiin hafee fi sababoonni PocketNest hundi bilbila keessan qofa irratti olkaa'amu. PocketNest eeyyama interneetii hin qabu; 100% ofdanda'aadha.",
         settingsVersionPrefix = "Gosa",
         settingsBalanceVisibility = "Mul'ina baalaansii",
         settingsBalanceVisibilityDesc = "Kaardiin baalaansii tokkoon tokkoon isaa (Waliigalaa fi Herrega koo) mallattoo ijaa ofii isaa qaba.",
@@ -1710,6 +1784,29 @@ object LocalizationProvider {
             simPermissionHonestyNote = "Daangaa SIM lamaa: Android ykn hojjettoonni bilbilaa ergaawwan durii irratti ID SIM dhiisuu danda'u. Yoo hin mirkanaa'in, ergaawwan SIM Ijoo waliin akka hin makamne SIM Hin Beekamne keessa taa'u; lakkoofsi bilbilaa guutuun gonkumaa hin olkaa'amu.",
             noAccountsForThisSim = "Ammaaf SIM kana irratti herregni baankii hin argamne.",
             noTransactionsForThisSim = "Ammaaf SIM kana irratti galmeen hin galmaa'in."
+        ),
+        detection = AccountDetectionStrings(
+            appName = "PocketNest",
+            appTagline = "Man'ee maallaqa keessanii kiisii keessan keessa",
+            aboutAppTitle = "Waa'ee PocketNest",
+            newAccountDetectedTitle = "Herregni haaraan argameera",
+            newAccountDetectedQuestion = "Ergaan baankii fakkaatu ergaa galmaa'e ala irraa dhufeera. Akka herrega keessaniitti dabaluu barbaadduu?",
+            addAsMyAccountButton = "Akka herrega kootti dabalaa",
+            notMineButton = "Kan koo miti",
+            laterButton = "Booda",
+            setupNewAccountTitle = "Herrega Haaraa Dabalaa",
+            accountNameLabel = "Maqaa herregaa",
+            accountNamePlaceholder = "fkn. Dashen Bank, Nib Bank",
+            senderLabel = "Ergaa",
+            detectedBalanceLabel = "Baalaansii argame",
+            detectedAmountLabel = "Qarshii argame",
+            historyImportHint = "Ergaawwan SMS duraan ergaa kana irraa dhufan ofumaan gara SIM kanaatti ni galu.",
+            saveAndImportButton = "Olkaa'aa fi Galchaa",
+            ignoredSendersTitle = "Ergitoota dhiifaman",
+            ignoredSendersDesc = "Ergitoota «Kan koo miti» jettan hanga deebistanii eeyyamtanitti hin gaafatamtan",
+            noIgnoredSenders = "Ammaaf ergaan dhiifame hin jiru.",
+            allowAgainButton = "Ammalle eeyyamaa",
+            customAccountsTitle = "Herregawwan dabalame"
         )
     )
 

@@ -28,7 +28,7 @@ class FinanceApplication : Application() {
         container = AppContainer(this)
         appScope.launch {
             container.financeRepository.ensureDefaultCategories()
-            container.financeRepository.migrateLegacyCategoriesToReasonCategories()
+            container.financeRepository.cleanGreetingDerivedData()
             container.financeRepository.ensureMainSimProfile()
             val prefs = container.userPreferencesRepository.userPreferences.first()
             if (prefs.detectedBalances.isNotEmpty()) {

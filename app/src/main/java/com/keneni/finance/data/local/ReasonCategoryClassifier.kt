@@ -86,6 +86,121 @@ object ReasonCategoryClassifier {
         """(?i)^(?:from|to|for|at|with|by|via)\s+"""
     )
 
+    private val standaloneGreetingWords = setOf(
+        "dear",
+        "dear customer",
+        "dear valued customer",
+        "dear sir",
+        "dear madam",
+        "dear sir/madam",
+        "sir/madam",
+        "valued customer",
+        "esteemed customer",
+        "selam",
+        "ሰላም",
+        "ውድ",
+        "ውድ ደንበኛ",
+        "ውድ ደንበኛችን",
+        "akkam",
+        "akkam jirtu",
+        "akkam jirtuu",
+        "kabajamoo",
+        "hello",
+        "hi",
+        "hey",
+        "greetings"
+    )
+
+    private val leadingSenderPrefixRegex = Regex("""^([A-Za-z0-9 &._\-]{2,24}:\s+)""")
+
+    private val leadingDearGreetingRegex = Regex(
+        """(?i)^(?:dear|ውድ|kabajamoo)\b(?:\s+(?!your\b|you\b|we\b|our\b|the\b|this\b|account\b|acct\b|a/c\b|has\b|have\b|is\b|was\b|were\b|balance\b|bal\b|etb\b|birr\b|br\b|herrega\b|baankii\b|qarshii\b|ሂሳብ\b|ባላንስ\b)[A-Za-z\u1200-\u137F.'\-/]{1,24}){0,4}(?:\s*[,:;!\-\n]+|\s+(?=(?:your|you|we|our|the|this|account|acct|a/c|has|have|is|was|were|balance|bal|etb|birr|br|herrega|baankii|qarshii|ሂሳብ|ባላንስ)\b))"""
+    )
+
+    private val leadingOtherGreetingRegex = Regex(
+        """(?i)^(?:selam|hello|hi|hey|greetings|akkam(?:\s+jirtuu?)?|ሰላም)\b(?:\s+(?!your\b|you\b|we\b|our\b|the\b|this\b|account\b|acct\b|a/c\b|has\b|have\b|is\b|was\b|were\b|balance\b|bal\b|etb\b|birr\b|br\b|herrega\b|baankii\b|qarshii\b|ሂሳብ\b|ባላንስ\b)[A-Za-z\u1200-\u137F.'\-/]{1,24}){0,3}(?:\s*[,:;!\-\n]+|\s+(?=(?:your|you|we|our|the|this|account|acct|a/c|has|have|is|was\b|were|balance|bal|etb|birr|br|herrega|baankii|qarshii|ሂሳብ|ባላንስ)\b))"""
+    )
+
+    private val standaloneDearPhraseRegex = Regex(
+        """(?i)^(?:dear|ውድ|kabajamoo|selam|hello|hi|hey|greetings|akkam(?:\s+jirtuu?)?|ሰላም)(?:\s+[A-Za-z\u1200-\u137F.'\-/]{1,24}){0,4}$"""
+    )
+
+    private val inlineGreetingClauseRegex = Regex(
+        """(?i)(?:^|[.!?\n]\s*)(?:dear|ውድ|kabajamoo|selam|hello|hi|greetings|akkam(?:\s+jirtuu?)?|ሰላም)\b[^.!?\n,;]*[,:;!\n]+\s*"""
+    )
+
+    fun stripLeadingGreetings(raw: String?): String {
+        var text = raw?.trim().orEmpty()
+        if (text.isEmpty()) return ""
+
+        // Handle optional "<BankName>: Dear Keneni, ..." prefix cleanly
+        val senderPrefixMatch = leadingSenderPrefixRegex.find(text)
+        val senderPrefix = senderPrefixMatch?.groupValues?.getOrNull(1).orEmpty()
+        var bodyPart = if (senderPrefix.isNotEmpty()) {
+            text.removePrefix(senderPrefix).trimStart()
+        } else {
+            text
+        }
+
+        var changed = true
+        while (changed && bodyPart.isNotEmpty()) {
+            changed = false
+            val afterDear = leadingDearGreetingRegex.replace(bodyPart, "").trimStart()
+            if (afterDear != bodyPart) {
+                bodyPart = afterDear
+                changed = true
+                continue
+            }
+            val afterOther = leadingOtherGreetingRegex.replace(bodyPart, "").trimStart()
+            if (afterOther != bodyPart) {
+                bodyPart = afterOther
+                changed = true
+            }
+        }
+
+        // If the entire remaining text is just a standalone greeting ("Dear Keneni"), strip it completely.
+        val bodyPunctTrimmed = bodyPart.trim('.', ',', ':', ';', '-', '!', '?', ' ')
+        if (bodyPunctTrimmed.isEmpty() ||
+            bodyPunctTrimmed.lowercase(Locale.US) in standaloneGreetingWords ||
+            standaloneDearPhraseRegex.matches(bodyPunctTrimmed)
+        ) {
+            return ""
+        }
+
+        // Also strip inline sentence-start greetings ("... . Dear Keneni, your balance ...")
+        bodyPart = inlineGreetingClauseRegex.replace(bodyPart) { match ->
+            val rawMatch = match.value
+            if (rawMatch.startsWith(".") || rawMatch.startsWith("!") || rawMatch.startsWith("?") || rawMatch.startsWith("\n")) {
+                ". "
+            } else {
+                ""
+            }
+        }.trim()
+
+        return if (senderPrefix.isNotEmpty() && bodyPart.isNotEmpty()) {
+            "$senderPrefix$bodyPart"
+        } else {
+            bodyPart
+        }
+    }
+
+    fun isGreetingCategoryOrReason(raw: String?): Boolean {
+        val trimmed = raw?.trim()
+            ?.replace(Regex("\\s+"), " ")
+            ?.trim('.', ',', ':', ';', '-', '!', '?', ' ')
+            .orEmpty()
+        if (trimmed.isEmpty()) return false
+        val lower = trimmed.lowercase(Locale.US)
+        if (lower in standaloneGreetingWords) return true
+        if (standaloneDearPhraseRegex.matches(trimmed)) return true
+        val withoutPrefix = trimmed.replace(prefixStripRegex, "").trim()
+            .trim('.', ',', ':', ';', '-', '!', '?', ' ')
+        if (withoutPrefix.isEmpty()) return false
+        val withoutPrefixLower = withoutPrefix.lowercase(Locale.US)
+        return withoutPrefixLower in standaloneGreetingWords ||
+            standaloneDearPhraseRegex.matches(withoutPrefix)
+    }
+
     private val customPalette = listOf(
         0xFFEC4899,
         0xFF8B5CF6,
@@ -99,8 +214,8 @@ object ReasonCategoryClassifier {
     )
 
     fun extractPartyAndAccount(raw: String?, type: TransactionType): PartyAccountResult {
-        val trimmed = raw?.trim().orEmpty()
-        if (trimmed.isEmpty() || trimmed.equals("Not found", ignoreCase = true)) {
+        val trimmed = stripLeadingGreetings(raw?.trim().orEmpty())
+        if (trimmed.isEmpty() || trimmed.equals("Not found", ignoreCase = true) || isGreetingCategoryOrReason(trimmed)) {
             val genericName = if (type == TransactionType.INCOME) CATEGORY_RECEIVED_GENERIC else CATEGORY_TRANSFER_GENERIC
             return PartyAccountResult(
                 cleanReason = genericName,
@@ -146,12 +261,13 @@ object ReasonCategoryClassifier {
             .trim()
             .trim('.', ',', ':', ';', '-', '_', '/', '(', ')', '[', ']')
 
-        // 3. Strip prefixes
+        // 3. Strip prefixes and residual greeting wrappers
         text = text.replace(prefixStripRegex, "").trim()
             .trim('.', ',', ':', ';', '-', '_', '/', '(', ')', '[', ']')
+        text = stripLeadingGreetings(text)
 
         val lower = text.lowercase(Locale.US)
-        if (lower.isEmpty() || lower == "unknown" || lower == "person" || lower == "customer") {
+        if (lower.isEmpty() || lower == "unknown" || lower == "person" || lower == "customer" || isGreetingCategoryOrReason(text)) {
             val genericName = if (type == TransactionType.INCOME) CATEGORY_RECEIVED_GENERIC else CATEGORY_TRANSFER_GENERIC
             return PartyAccountResult(
                 cleanReason = genericName,
@@ -192,13 +308,28 @@ object ReasonCategoryClassifier {
             )
         }
 
-        // 5. Treat as Person Name ONLY if person transfer affordance is present
-        val hasPersonAffordance = prefixStripRegex.containsMatchIn(trimmed) ||
-            transferToRegex.containsMatchIn(trimmed) ||
+        // 5. Treat as Person Name ONLY if person transfer affordance is present and text isn't raw SMS boilerplate
+        val isRawSmsBoilerplate = lower.contains("has been ") ||
+            lower.contains("have been ") ||
+            lower.contains("credited") ||
+            lower.contains("debited") ||
+            lower.contains("withdrawn") ||
+            lower.contains("deposited") ||
+            lower.contains("balance") ||
+            lower.contains("etb") ||
+            lower.contains("birr") ||
+            lower.startsWith("your ") ||
+            lower.startsWith("you ") ||
+            isGreetingCategoryOrReason(text)
+        val hasExplicitToFrom = transferToRegex.containsMatchIn(trimmed) ||
             receivedFromRegex.containsMatchIn(trimmed) ||
             simpleFromRegex.containsMatchIn(trimmed) ||
-            maskedAccount != null ||
-            trimmed.contains(Regex("""(?i)\b(?:from|to|sent|received|transferred|transfer)\b"""))
+            prefixStripRegex.containsMatchIn(trimmed)
+        val hasPersonAffordance = !isRawSmsBoilerplate && (
+            hasExplicitToFrom ||
+                maskedAccount != null ||
+                trimmed.contains(Regex("""(?i)\b(?:from|to|sent|received|transferred|transfer)\b"""))
+            )
 
         if (hasPersonAffordance) {
             val fullPersonName = toTitleCaseReason(text)
@@ -306,28 +437,33 @@ object ReasonCategoryClassifier {
         }
 
         // 2. If reason text was blank, inspect SMS body preview for keywords or party
-        val cleanedBody = bodyPreview.trim()
-        if (cleanedBody.isNotEmpty()) {
-            val partyFromBody = extractPartyAndAccount(cleanedBody, type)
-            if (partyFromBody.isPersonTransfer && partyFromBody.personName != null) {
-                return ReasonCategoryResult(
-                    name = partyFromBody.displayLabel,
-                    type = type,
-                    iconKey = if (type == TransactionType.INCOME) "received" else "transfer",
-                    colorHex = colorForDynamicLabel(partyFromBody.personName, if (type == TransactionType.INCOME) 0xFF10B981 else 0xFFA855F7),
-                    isCustom = true,
-                    personName = partyFromBody.personName,
-                    baseCategoryName = if (type == TransactionType.INCOME) CATEGORY_RECEIVED_GENERIC else CATEGORY_TRANSFER_GENERIC,
-                    fullDetailWording = partyFromBody.cleanReason,
-                    maskedAccount = partyFromBody.maskedAccount
-                )
-            }
+        val cleanedBody = stripLeadingGreetings(bodyPreview.trim())
+        if (cleanedBody.isNotEmpty() && !isGreetingCategoryOrReason(cleanedBody)) {
             classifyFromText(cleanedBody, type)?.let { return it }
+            val explicitTarget = receivedFromRegex.find(cleanedBody)?.groupValues?.getOrNull(1)
+                ?: transferToRegex.find(cleanedBody)?.groupValues?.getOrNull(1)
+            if (explicitTarget != null) {
+                val partyFromBody = extractPartyAndAccount(cleanedBody, type)
+                if (partyFromBody.isPersonTransfer && partyFromBody.personName != null) {
+                    return ReasonCategoryResult(
+                        name = partyFromBody.displayLabel,
+                        type = type,
+                        iconKey = if (type == TransactionType.INCOME) "received" else "transfer",
+                        colorHex = colorForDynamicLabel(partyFromBody.personName, if (type == TransactionType.INCOME) 0xFF10B981 else 0xFFA855F7),
+                        isCustom = true,
+                        personName = partyFromBody.personName,
+                        baseCategoryName = if (type == TransactionType.INCOME) CATEGORY_RECEIVED_GENERIC else CATEGORY_TRANSFER_GENERIC,
+                        fullDetailWording = partyFromBody.cleanReason,
+                        maskedAccount = partyFromBody.maskedAccount
+                    )
+                }
+            }
         }
 
-        // 3. Preserve valid non-legacy category
+        // 3. Preserve valid non-legacy, non-greeting category
         if (cleanedFallback.isNotEmpty() &&
             !isLegacyPaymentNatureCategory(cleanedFallback) &&
+            !isGreetingCategoryOrReason(cleanedFallback) &&
             !cleanedFallback.equals(CATEGORY_NOT_FOUND, ignoreCase = true)
         ) {
             val isGenericOtherFallback = cleanedFallback.equals(CATEGORY_OTHER_EXPENSE, ignoreCase = true) ||
@@ -344,7 +480,7 @@ object ReasonCategoryClassifier {
     /**
      * Resolves the display/grouping Reason Category for any stored [TransactionWithCategory].
      * Guarantees legacy unmigrated rows (e.g. category = "Bills", note = "Paid for internet")
-     * immediately show and group as "Internet" everywhere.
+     * and greeting-polluted rows (e.g. "Dear") cleanly resolve without losing user edits.
      */
     fun resolveForTransaction(item: TransactionWithCategory): ReasonCategoryResult {
         val tx = item.transaction
@@ -352,7 +488,8 @@ object ReasonCategoryClassifier {
         val party = if (tx.note.isNotBlank()) extractPartyAndAccount(tx.note, tx.type) else null
         val masked = tx.counterpartyAccountMasked ?: party?.maskedAccount
 
-        if (tx.isCategoryPinned && cat != null) {
+        val hasGreetingCategory = isGreetingCategoryOrReason(cat?.name) || isGreetingCategoryOrReason(tx.title)
+        if (tx.isCategoryPinned && cat != null && !hasGreetingCategory) {
             return ReasonCategoryResult(
                 name = cat.name,
                 type = cat.type,
@@ -368,10 +505,10 @@ object ReasonCategoryClassifier {
         val classified = classify(
             reason = tx.note,
             type = tx.type,
-            fallbackCategoryName = cat?.name ?: tx.title,
+            fallbackCategoryName = (cat?.name ?: tx.title).takeUnless { isGreetingCategoryOrReason(it) },
             source = tx.source
         )
-        return if (cat != null && cat.name.equals(classified.name, ignoreCase = true)) {
+        return if (cat != null && !hasGreetingCategory && cat.name.equals(classified.name, ignoreCase = true)) {
             classified.copy(
                 iconKey = cat.iconKey,
                 colorHex = cat.colorHex,
@@ -393,9 +530,14 @@ object ReasonCategoryClassifier {
         val updates = mutableListOf<Pair<TransactionEntity, ReasonCategoryResult>>()
         for (item in transactions) {
             val tx = item.transaction
-            if (tx.isCategoryPinned) continue
             val currentCatName = item.category?.name?.trim().orEmpty()
-            val shouldInspect = tx.source == TransactionSource.SMS ||
+            val hasGreetingPollutedFields = isGreetingCategoryOrReason(currentCatName) ||
+                isGreetingCategoryOrReason(tx.title) ||
+                isGreetingCategoryOrReason(tx.note)
+            if (tx.isCategoryPinned && !hasGreetingPollutedFields) continue
+
+            val shouldInspect = hasGreetingPollutedFields ||
+                tx.source == TransactionSource.SMS ||
                 isLegacyPaymentNatureCategory(currentCatName) ||
                 tx.note.isNotBlank() ||
                 tx.counterpartyAccountMasked == null
@@ -404,17 +546,23 @@ object ReasonCategoryClassifier {
             val resolved = resolveForTransaction(item)
             val party = extractPartyAndAccount(tx.note, tx.type)
             val noteHasDigits = tx.note.any { it.isDigit() }
-            val cleanNote = if (noteHasDigits && party.isPersonTransfer) party.cleanReason else tx.note
-            val needsNoteClean = noteHasDigits && cleanNote != tx.note
+            val cleanNote = when {
+                isGreetingCategoryOrReason(tx.note) -> ""
+                noteHasDigits && party.isPersonTransfer -> party.cleanReason
+                else -> sanitizeReasonInput(tx.note).ifEmpty { tx.note }
+            }
+            val needsNoteClean = cleanNote != tx.note && (noteHasDigits || isGreetingCategoryOrReason(tx.note))
             val needsAccountUpdate = party.maskedAccount != null && tx.counterpartyAccountMasked != party.maskedAccount
 
             val alreadyMatches = currentCatName.equals(resolved.name, ignoreCase = true) &&
                 tx.title.equals(resolved.name, ignoreCase = true) &&
                 !needsNoteClean &&
-                !needsAccountUpdate
+                !needsAccountUpdate &&
+                !hasGreetingPollutedFields
             if (!alreadyMatches) {
                 val updatedTx = tx.copy(
                     note = if (needsNoteClean) cleanNote else tx.note,
+                    isCategoryPinned = if (hasGreetingPollutedFields) false else tx.isCategoryPinned,
                     counterpartyAccountMasked = party.maskedAccount ?: tx.counterpartyAccountMasked
                 )
                 updates.add(updatedTx to resolved)
@@ -424,13 +572,18 @@ object ReasonCategoryClassifier {
     }
 
     fun sanitizeReasonInput(raw: String?): String {
-        val trimmed = raw?.trim()?.replace(Regex("\\s+"), " ").orEmpty()
-        if (trimmed.isEmpty()) return ""
-        val lower = trimmed.lowercase(Locale.US)
+        val collapsed = raw?.trim()?.replace(Regex("\\s+"), " ").orEmpty()
+        if (collapsed.isEmpty()) return ""
+        val stripped = stripLeadingGreetings(collapsed)
+        if (stripped.isEmpty()) return ""
+        val lower = stripped.lowercase(Locale.US)
         if (lower == "not found" || lower == "reason: not found" || lower == "unknown" || lower == "n/a") {
             return ""
         }
-        return trimmed
+        if (isGreetingCategoryOrReason(stripped)) {
+            return ""
+        }
+        return stripped
     }
 
     fun toTitleCaseReason(raw: String): String {

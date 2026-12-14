@@ -1,6 +1,6 @@
 {
-  "name": "Personal Finance Analyzer",
-  "description": "Offline-first personal finance tracker in ETB with budgets, categories, transactions, and spending analytics.",
+  "name": "PocketNest",
+  "description": "PocketNest — Your money nest in your pocket. Offline-first personal finance tracker in ETB with dual-SIM separation, unknown-bank detection, budgets, categories, and spending analytics.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

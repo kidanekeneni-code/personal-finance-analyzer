@@ -22,22 +22,28 @@ object SmsCategorizer {
     fun categorize(movement: ParsedSmsMovement): CategorizedSmsMovement {
         val type = if (movement.isIncoming) TransactionType.INCOME else TransactionType.EXPENSE
         val cleanReason = ReasonCategoryClassifier.sanitizeReasonInput(movement.reason)
+        val cleanPreview = ReasonCategoryClassifier.stripLeadingGreetings(movement.bodyPreview)
         val result = ReasonCategoryClassifier.classify(
             reason = cleanReason,
             type = type,
             fallbackCategoryName = null,
-            bodyPreview = movement.bodyPreview,
+            bodyPreview = cleanPreview,
             source = TransactionSource.SMS
         )
+        val safeCategoryName = if (ReasonCategoryClassifier.isGreetingCategoryOrReason(result.name)) {
+            ReasonCategoryClassifier.CATEGORY_NOT_FOUND
+        } else {
+            result.name
+        }
         val displayReason = cleanReason.ifBlank {
-            if (result.name.equals(ReasonCategoryClassifier.CATEGORY_NOT_FOUND, ignoreCase = true)) {
+            if (safeCategoryName.equals(ReasonCategoryClassifier.CATEGORY_NOT_FOUND, ignoreCase = true)) {
                 ""
             } else {
-                result.name
+                safeCategoryName
             }
         }
         return CategorizedSmsMovement(
-            categoryName = result.name,
+            categoryName = safeCategoryName,
             type = type,
             displayReason = displayReason,
             iconKey = result.iconKey,

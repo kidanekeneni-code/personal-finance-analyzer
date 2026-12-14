@@ -9,9 +9,12 @@ import androidx.room.Transaction
 import androidx.room.Update
 import com.keneni.finance.data.local.entity.BudgetEntity
 import com.keneni.finance.data.local.entity.CategoryEntity
+import com.keneni.finance.data.local.entity.DetectedAccountCandidateEntity
 import com.keneni.finance.data.local.entity.HandledSmsKeyEntity
+import com.keneni.finance.data.local.entity.IgnoredSenderEntity
 import com.keneni.finance.data.local.entity.NotificationEntity
 import com.keneni.finance.data.local.entity.PendingSmsEntity
+import com.keneni.finance.data.local.entity.RegisteredAccountEntity
 import com.keneni.finance.data.local.entity.SimAccountEntity
 import com.keneni.finance.data.local.entity.SimProfileEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
@@ -268,4 +271,73 @@ interface NotificationDao {
 
     @Query("DELETE FROM notifications")
     suspend fun deleteAllNotifications()
+}
+
+@Dao
+interface RegisteredAccountDao {
+    @Query("SELECT * FROM registered_accounts ORDER BY createdAt ASC, id ASC")
+    fun observeAllRegisteredAccounts(): Flow<List<RegisteredAccountEntity>>
+
+    @Query("SELECT * FROM registered_accounts ORDER BY createdAt ASC, id ASC")
+    suspend fun getAllRegisteredAccountsSnapshot(): List<RegisteredAccountEntity>
+
+    @Query("SELECT * FROM registered_accounts WHERE accountKey = :accountKey LIMIT 1")
+    suspend fun findByAccountKey(accountKey: String): RegisteredAccountEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertRegisteredAccount(account: RegisteredAccountEntity): Long
+
+    @Query("DELETE FROM registered_accounts WHERE accountKey = :accountKey")
+    suspend fun deleteByAccountKey(accountKey: String)
+
+    @Query("DELETE FROM registered_accounts")
+    suspend fun deleteAllRegisteredAccounts()
+}
+
+@Dao
+interface DetectedAccountCandidateDao {
+    @Query("SELECT * FROM detected_account_candidates WHERE status = 'PENDING' ORDER BY latestSmsDateMillis DESC, id DESC")
+    fun observePendingCandidates(): Flow<List<DetectedAccountCandidateEntity>>
+
+    @Query("SELECT * FROM detected_account_candidates WHERE status = 'PENDING' ORDER BY latestSmsDateMillis DESC, id DESC")
+    suspend fun getPendingCandidatesSnapshot(): List<DetectedAccountCandidateEntity>
+
+    @Query("SELECT * FROM detected_account_candidates WHERE senderKey = :senderKey AND maskedAccountTail = :maskedAccountTail AND simProfileId = :simProfileId LIMIT 1")
+    suspend fun findCandidate(senderKey: String, maskedAccountTail: String, simProfileId: Long): DetectedAccountCandidateEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCandidate(candidate: DetectedAccountCandidateEntity): Long
+
+    @Query("UPDATE detected_account_candidates SET status = :status, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateStatus(id: Long, status: String, updatedAt: Long = System.currentTimeMillis())
+
+    @Query("DELETE FROM detected_account_candidates WHERE senderKey = :senderKey")
+    suspend fun deleteBySenderKey(senderKey: String)
+
+    @Query("DELETE FROM detected_account_candidates")
+    suspend fun deleteAllCandidates()
+}
+
+@Dao
+interface IgnoredSenderDao {
+    @Query("SELECT * FROM ignored_senders ORDER BY createdAt DESC, id DESC")
+    fun observeAllIgnoredSenders(): Flow<List<IgnoredSenderEntity>>
+
+    @Query("SELECT * FROM ignored_senders ORDER BY createdAt DESC, id DESC")
+    suspend fun getAllIgnoredSendersSnapshot(): List<IgnoredSenderEntity>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM ignored_senders WHERE senderKey = :senderKey)")
+    suspend fun isSenderIgnored(senderKey: String): Boolean
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertIgnoredSender(ignored: IgnoredSenderEntity): Long
+
+    @Query("DELETE FROM ignored_senders WHERE senderKey = :senderKey")
+    suspend fun deleteBySenderKey(senderKey: String)
+
+    @Query("DELETE FROM ignored_senders WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM ignored_senders")
+    suspend fun deleteAllIgnoredSenders()
 }

@@ -47,28 +47,36 @@ object AccountBalanceCalculator {
         approvedTransactions: List<TransactionWithCategory> = emptyList(),
         smsMovements: List<AccountMovement> = emptyList()
     ): ResolvedBalanceSummary {
-        // Merge both sources and keep strictly ONE entry per provider: newest dateEpochMillis wins.
-        val canonicalMap = linkedMapOf<SmsBankSender, DetectedAccountBalance>()
+        // Merge both sources and keep strictly ONE entry per canonical account key: newest dateEpochMillis wins.
+        val canonicalMap = linkedMapOf<String, DetectedAccountBalance>()
         val candidates = (detectedBalances + historyLatestBalances)
             .filter { it.balance.isFinite() && it.balance >= 0.0 }
 
         for (candidate in candidates) {
-            val existing = canonicalMap[candidate.sender]
+            val key = candidate.canonicalAccountKey
+            val existing = canonicalMap[key]
             if (existing == null || candidate.dateEpochMillis > existing.dateEpochMillis) {
-                canonicalMap[candidate.sender] = candidate
+                canonicalMap[key] = candidate
             } else if (candidate.dateEpochMillis == existing.dateEpochMillis &&
                 existing.reason.isBlank() && candidate.reason.isNotBlank()
             ) {
                 // Keep richer reason when same message timestamp
-                canonicalMap[candidate.sender] = candidate
+                canonicalMap[key] = candidate
             }
         }
 
-        val orderedLatest = providerOrder.mapNotNull { canonicalMap[it] }
+        val orderedBuiltIn = providerOrder.mapNotNull { canonicalMap[it.name] }
+        val orderedCustom = canonicalMap.values
+            .filter { it.isCustomAccount }
+            .sortedWith(
+                compareByDescending<DetectedAccountBalance> { it.dateEpochMillis }
+                    .thenBy { it.accountDisplayName.lowercase(Locale.US) }
+            )
+        val orderedLatest = orderedBuiltIn + orderedCustom
 
-        // Detect any SMS providers that have movements/transactions but NO true balance in SMS
+        // Detect any built-in SMS providers that have movements/transactions but NO true balance in SMS
         val seenSmsProviders = linkedSetOf<SmsBankSender>()
-        smsMovements.forEach { seenSmsProviders.add(it.sender) }
+        smsMovements.filter { !it.canonicalAccountKey.startsWith("CUSTOM_") }.forEach { seenSmsProviders.add(it.sender) }
         approvedTransactions
             .filter { it.transaction.source == TransactionSource.SMS }
             .forEach { tx ->
@@ -76,7 +84,7 @@ object AccountBalanceCalculator {
             }
 
         val unbackedAccounts = providerOrder.filter { sender ->
-            sender in seenSmsProviders && !canonicalMap.containsKey(sender)
+            sender in seenSmsProviders && !canonicalMap.containsKey(sender.name)
         }
 
         val hasTrueSmsBalances = orderedLatest.isNotEmpty()
@@ -138,7 +146,7 @@ object AccountBalanceCalculator {
                 } else {
                     formatCompactNumber(acc.balance)
                 }
-                "${acc.sender.accountDisplayName()} $valueStr"
+                "${acc.accountDisplayName} $valueStr"
             }
             return if (unbackedAccounts.isNotEmpty()) {
                 val missingNames = unbackedAccounts.joinToString(", ") { it.accountDisplayName() }

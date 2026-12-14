@@ -52,7 +52,8 @@ object SmsInboxScanner {
 
     fun scanRawInboxMessages(
         context: Context,
-        maxMessagesToInspect: Int = 500
+        maxMessagesToInspect: Int = 500,
+        customAccounts: List<CustomAccountMatchSpec> = emptyList()
     ): List<RawSmsMessage> {
         val hasPermission = ContextCompat.checkSelfPermission(
             context,
@@ -78,10 +79,11 @@ object SmsInboxScanner {
                     val date = if (dateIdx >= 0) cursor.getLong(dateIdx) else System.currentTimeMillis()
                     val subId = readSubscriptionId(cursor)
                     val sender = LocalSmsTransactionParser.matchAllowlistedSender(address)
-                    val fingerprint = if (sender != null) {
-                        SimIdentityUtils.extractMaskedAccountFingerprint(sender, body)
-                    } else {
-                        null
+                    val fingerprint = when {
+                        sender != null -> SimIdentityUtils.extractMaskedAccountFingerprint(sender, body)
+                        LocalSmsTransactionParser.matchRegisteredCustomSender(address, customAccounts) != null ->
+                            SimIdentityUtils.extractMaskedAccountFingerprint(null, body)?.ifBlank { null }
+                        else -> null
                     }
                     messages.add(
                         RawSmsMessage(
@@ -100,30 +102,31 @@ object SmsInboxScanner {
     }
 
     /**
-     * Scans the SMS inbox and extracts the latest balance per (sender, subscriptionId/fingerprint)
-     * so multiple SIMs are never merged before SIM resolution.
+     * Scans the SMS inbox and extracts the latest balance per (accountKey, subscriptionId/fingerprint)
+     * so multiple SIMs and custom accounts are never merged before resolution.
      */
     fun scanLatestBalances(
         context: Context,
-        maxMessagesToInspect: Int = 500
+        maxMessagesToInspect: Int = 500,
+        customAccounts: List<CustomAccountMatchSpec> = emptyList()
     ): List<DetectedAccountBalance> {
-        val messages = scanRawInboxMessages(context, maxMessagesToInspect)
+        val messages = scanRawInboxMessages(context, maxMessagesToInspect, customAccounts)
         if (messages.isEmpty()) return emptyList()
 
-        // Key by (sender, subId ?: -1, fingerprint.orEmpty()) so dual SIM balances remain distinct
-        val latestPerSimAndProvider = linkedMapOf<Triple<SmsBankSender, Int, String>, DetectedAccountBalance>()
+        val latestPerSimAndProvider = linkedMapOf<Triple<String, Int, String>, DetectedAccountBalance>()
         for (msg in messages) {
-            val detected = LocalSmsTransactionParser.parseBalanceAlert(
+            val detected = LocalSmsTransactionParser.parseRegisteredBalanceAlert(
                 rawSender = msg.address,
                 body = msg.body,
                 timestampMillis = msg.dateEpochMillis,
+                customAccounts = customAccounts,
                 subscriptionId = msg.subscriptionId,
                 simSlotIndex = msg.simSlotIndex
             ) ?: continue
 
             val subKey = detected.subscriptionId ?: -1
             val fpKey = if (subKey >= 0) "" else detected.simFingerprintMasked.orEmpty()
-            val key = Triple(detected.sender, subKey, fpKey)
+            val key = Triple(detected.canonicalAccountKey, subKey, fpKey)
             if (!latestPerSimAndProvider.containsKey(key)) {
                 latestPerSimAndProvider[key] = detected
             }
@@ -133,12 +136,13 @@ object SmsInboxScanner {
 
     fun scanAccountHistory(
         context: Context,
-        maxMessagesToInspect: Int = 500
+        maxMessagesToInspect: Int = 500,
+        customAccounts: List<CustomAccountMatchSpec> = emptyList()
     ): ParsedAccountHistory {
-        val messages = scanRawInboxMessages(context, maxMessagesToInspect)
+        val messages = scanRawInboxMessages(context, maxMessagesToInspect, customAccounts)
         if (messages.isEmpty()) {
             return ParsedAccountHistory(emptyList(), emptyMap(), emptyMap())
         }
-        return LocalSmsTransactionParser.parseAccountHistory(messages)
+        return LocalSmsTransactionParser.parseAccountHistory(messages, customAccounts)
     }
 }

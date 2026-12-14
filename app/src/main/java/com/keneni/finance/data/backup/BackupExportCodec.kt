@@ -37,7 +37,7 @@ data class ValidatedBackupData(
  */
 object BackupExportCodec {
     const val CURRENT_BACKUP_VERSION = 1
-    const val APP_IDENTIFIER = "Personal Finance Analyzer"
+    const val APP_IDENTIFIER = "PocketNest"
     const val CSV_HEADER = "date,type,amount,category,reason,source"
     const val CSV_HEADER_WITH_SIM = "date,type,amount,category,reason,source,sim_profile,sim_masked"
 

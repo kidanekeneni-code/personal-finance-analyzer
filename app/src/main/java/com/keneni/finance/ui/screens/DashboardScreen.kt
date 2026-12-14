@@ -73,18 +73,23 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.keneni.finance.R
+import com.keneni.finance.data.local.entity.DetectedAccountCandidateEntity
 import com.keneni.finance.data.local.entity.SimProfileEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
+import com.keneni.finance.sms.DetectedAccountBalance
 import com.keneni.finance.sms.SmsBankSender
+import com.keneni.finance.sms.accountDisplayName
 import com.keneni.finance.ui.components.AccountCreditCard
 import com.keneni.finance.ui.components.AccountMissingBalanceCreditCard
 import com.keneni.finance.ui.components.CategoryDetailOverlay
 import com.keneni.finance.ui.components.GlowingIndicatorDot
+import com.keneni.finance.ui.components.NewAccountDetectedDialog
 import com.keneni.finance.ui.components.NewSimDetectedDialog
 import com.keneni.finance.ui.components.PendingSmsNoticeBanner
 import com.keneni.finance.ui.components.ReasonCategoryLeaderboard
+import com.keneni.finance.ui.components.SetupCustomAccountDialog
 import com.keneni.finance.ui.components.SimProfilePill
 import com.keneni.finance.ui.components.TransactionDetailSheet
 import com.keneni.finance.ui.components.TransactionEditorSheet
@@ -118,7 +123,7 @@ fun DashboardRoute(
     onNavigateToActivity: () -> Unit,
     onNavigateToNotifications: () -> Unit,
     onToggleTheme: () -> Unit,
-    onSelectAccount: (SmsBankSender) -> Unit,
+    onSelectAccount: (SmsBankSender, String, String, String?, Long?) -> Unit,
     onSelectTotal: () -> Unit,
     onOpenDailyTransactions: (LocalDate, HomeTransactionsPeriod, DailyFilterType) -> Unit = { _, _, _ -> },
     onOpenTrendingList: (HomeTransactionsPeriod, DailyFilterType) -> Unit = { _, _ -> },
@@ -140,7 +145,11 @@ fun DashboardRoute(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                hasSmsPermission = checkReadSmsGranted()
+                val granted = checkReadSmsGranted()
+                hasSmsPermission = granted
+                if (granted) {
+                    viewModel.refreshBalances(context)
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -204,7 +213,20 @@ fun DashboardRoute(
         onEditCategory = onEditCategory,
         onSelectSimProfile = viewModel::selectSimProfile,
         onConfirmNewSimPrompt = viewModel::confirmNewSimPrompt,
-        onMoveTransactionToSim = viewModel::moveTransactionToSim
+        onMoveTransactionToSim = viewModel::moveTransactionToSim,
+        onMarkCandidateNotMine = viewModel::markCandidateNotMine,
+        onDismissCandidateLater = viewModel::dismissCandidateLater,
+        onRegisterCustomAccount = { candidate, name, iconKey, colorHex, onDone ->
+            viewModel.registerCustomAccountAndImport(
+                context = context,
+                candidate = candidate,
+                customName = name,
+                rawSender = candidate.rawSender,
+                iconKey = iconKey,
+                colorHex = colorHex,
+                onResult = { onDone() }
+            )
+        }
     )
 }
 
@@ -222,21 +244,26 @@ fun DashboardScreen(
     onNavigateToNotifications: () -> Unit = {},
     onToggleTheme: () -> Unit = {},
     onToggleTotalBalanceHidden: () -> Unit = {},
-    onToggleAccountBalanceHidden: (SmsBankSender) -> Unit = {},
-    onSelectAccount: (SmsBankSender) -> Unit = {},
+    onToggleAccountBalanceHidden: (String) -> Unit = {},
+    onSelectAccount: (SmsBankSender, String, String, String?, Long?) -> Unit = { _, _, _, _, _ -> },
     onSelectTotal: () -> Unit = {},
     onOpenDailyTransactions: (LocalDate, HomeTransactionsPeriod, DailyFilterType) -> Unit = { _, _, _ -> },
     onOpenTrendingList: (HomeTransactionsPeriod, DailyFilterType) -> Unit = { _, _ -> },
     onEditCategory: (String, TransactionType) -> Unit = { _, _ -> },
     onSelectSimProfile: (Long) -> Unit = {},
     onConfirmNewSimPrompt: (Long, String?) -> Unit = { _, _ -> },
-    onMoveTransactionToSim: (Long, Long) -> Unit = { _, _ -> }
+    onMoveTransactionToSim: (Long, Long) -> Unit = { _, _ -> },
+    onMarkCandidateNotMine: (DetectedAccountCandidateEntity) -> Unit = {},
+    onDismissCandidateLater: (Long) -> Unit = {},
+    onRegisterCustomAccount: (DetectedAccountCandidateEntity, String, String, Long, () -> Unit) -> Unit = { _, _, _, _, onDone -> onDone() }
 ) {
     val strings = LocalStrings.current
     val isTotalHidden = uiState.isTotalBalanceHidden
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var selectedDetailItem by remember { mutableStateOf<TransactionWithCategory?>(null) }
     var selectedTrendingReason by remember { mutableStateOf<RankedTrendingReasonItem?>(null) }
+    var settingUpCandidate by remember { mutableStateOf<DetectedAccountCandidateEntity?>(null) }
+    var isSavingCustomAccount by remember { mutableStateOf(false) }
 
     // Unified Home Daily / Trending container states (preserved across Back navigation)
     var modeIndex by rememberSaveable { mutableIntStateOf(0) } // 0 = Daily transactions, 1 = Trending transactions
@@ -337,6 +364,43 @@ fun DashboardScreen(
             },
             onSkip = {
                 onConfirmNewSimPrompt(uiState.pendingNewSimPrompt.id, null)
+            }
+        )
+    } else if (settingUpCandidate != null && uiState.isPreferencesLoaded && uiState.hasCompletedHowToUseGuide) {
+        val candidate = settingUpCandidate!!
+        SetupCustomAccountDialog(
+            candidate = candidate,
+            isDarkTheme = isDarkTheme,
+            isSaving = isSavingCustomAccount,
+            onDismiss = {
+                if (!isSavingCustomAccount) {
+                    settingUpCandidate = null
+                }
+            },
+            onSaveAndImport = { customName, iconKey, colorHex ->
+                isSavingCustomAccount = true
+                onRegisterCustomAccount(candidate, customName, iconKey, colorHex) {
+                    isSavingCustomAccount = false
+                    settingUpCandidate = null
+                }
+            }
+        )
+    } else if (uiState.pendingNewAccountCandidate != null && uiState.isPreferencesLoaded && uiState.hasCompletedHowToUseGuide) {
+        val candidate = uiState.pendingNewAccountCandidate
+        val candidateSim = uiState.allSimProfiles.firstOrNull { it.id == candidate.simProfileId }
+        NewAccountDetectedDialog(
+            candidate = candidate,
+            currencyCode = uiState.currencyCode,
+            simProfile = candidateSim,
+            isDarkTheme = isDarkTheme,
+            onAddAsMyAccount = {
+                settingUpCandidate = candidate
+            },
+            onNotMine = {
+                onMarkCandidateNotMine(candidate)
+            },
+            onLater = {
+                onDismissCandidateLater(candidate.id)
             }
         )
     }
@@ -926,8 +990,8 @@ private fun MyAccountsCreditCardsSection(
     uiState: DashboardUiState,
     isDarkTheme: Boolean,
     onRequestSmsPermission: () -> Unit,
-    onToggleAccountBalanceHidden: (SmsBankSender) -> Unit,
-    onSelectAccount: (SmsBankSender) -> Unit,
+    onToggleAccountBalanceHidden: (String) -> Unit,
+    onSelectAccount: (SmsBankSender, String, String, String?, Long?) -> Unit,
     onViewAll: () -> Unit
 ) {
     val strings = LocalStrings.current
@@ -1036,15 +1100,23 @@ private fun MyAccountsCreditCardsSection(
             ) {
                 items(
                     items = uiState.detectedBalances,
-                    key = { it.sender.name }
+                    key = { it.canonicalAccountKey }
                 ) { account ->
                     AccountCreditCard(
                         account = account,
                         currencyCode = uiState.currencyCode,
                         isDarkTheme = isDarkTheme,
-                        isBalanceHidden = uiState.isAccountHidden(account.sender),
-                        onToggleBalanceHidden = { onToggleAccountBalanceHidden(account.sender) },
-                        onClick = { onSelectAccount(account.sender) }
+                        isBalanceHidden = uiState.isAccountHidden(account),
+                        onToggleBalanceHidden = { onToggleAccountBalanceHidden(account.canonicalAccountKey) },
+                        onClick = {
+                            onSelectAccount(
+                                account.sender,
+                                account.canonicalAccountKey,
+                                account.accountDisplayName,
+                                account.customIconKey,
+                                account.customColorHex
+                            )
+                        }
                     )
                 }
                 items(
@@ -1054,7 +1126,15 @@ private fun MyAccountsCreditCardsSection(
                     AccountMissingBalanceCreditCard(
                         sender = missingSender,
                         isDarkTheme = isDarkTheme,
-                        onClick = { onSelectAccount(missingSender) }
+                        onClick = {
+                            onSelectAccount(
+                                missingSender,
+                                missingSender.name,
+                                missingSender.displayName,
+                                null,
+                                null
+                            )
+                        }
                     )
                 }
             }

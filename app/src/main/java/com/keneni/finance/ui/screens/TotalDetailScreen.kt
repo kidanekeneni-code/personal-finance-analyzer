@@ -50,6 +50,7 @@ import com.keneni.finance.sms.AccountMovement
 import com.keneni.finance.sms.DetectedAccountBalance
 import com.keneni.finance.sms.SmsBankSender
 import com.keneni.finance.sms.accountDisplayName
+import com.keneni.finance.ui.components.CustomProviderIcon
 import com.keneni.finance.ui.components.FinanceCard
 import com.keneni.finance.ui.components.MovementsTimelineOverlay
 import com.keneni.finance.ui.components.ProviderIcon
@@ -79,7 +80,7 @@ fun TotalDetailScreen(
     allSmsMovements: List<AccountMovement> = emptyList(),
     allBalanceHistory: List<AccountBalancePoint> = emptyList(),
     onNavigateBack: () -> Unit,
-    onSelectAccount: (SmsBankSender) -> Unit,
+    onSelectAccount: (DetectedAccountBalance) -> Unit,
     onSaveTransaction: (TransactionEntity) -> Unit = {},
     onDeleteTransaction: (Long) -> Unit = {}
 ) {
@@ -398,9 +399,9 @@ fun TotalDetailScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
-                                            .clickable { onSelectAccount(account.sender) }
+                                            .clickable { onSelectAccount(account) }
                                             .padding(vertical = 8.dp, horizontal = 4.dp)
-                                            .testTag("total_detail_account_${account.sender.name.lowercase()}"),
+                                            .testTag("total_detail_account_${account.canonicalAccountKey.lowercase()}"),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -408,14 +409,23 @@ fun TotalDetailScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
-                                            ProviderIcon(
-                                                sender = account.sender,
-                                                size = 40.dp,
-                                                showInitialBadge = true
-                                            )
+                                            if (account.isCustomAccount) {
+                                                CustomProviderIcon(
+                                                    displayName = account.accountDisplayName,
+                                                    iconKey = account.customIconKey ?: "bank",
+                                                    colorHex = account.customColorHex ?: 0xFF0EA5E9L,
+                                                    size = 40.dp
+                                                )
+                                            } else {
+                                                ProviderIcon(
+                                                    sender = account.sender,
+                                                    size = 40.dp,
+                                                    showInitialBadge = true
+                                                )
+                                            }
                                             Column {
                                                 Text(
-                                                    text = account.sender.accountDisplayName(),
+                                                    text = account.accountDisplayName,
                                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                                     color = MaterialTheme.colorScheme.onSurface
                                                 )

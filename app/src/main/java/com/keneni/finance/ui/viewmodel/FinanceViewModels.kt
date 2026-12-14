@@ -8,8 +8,11 @@ import com.keneni.finance.data.backup.ValidatedBackupData
 import com.keneni.finance.data.local.ReasonCategoryClassifier
 import com.keneni.finance.data.local.entity.BudgetEntity
 import com.keneni.finance.data.local.entity.CategoryEntity
+import com.keneni.finance.data.local.entity.DetectedAccountCandidateEntity
+import com.keneni.finance.data.local.entity.IgnoredSenderEntity
 import com.keneni.finance.data.local.entity.NotificationEntity
 import com.keneni.finance.data.local.entity.PendingSmsEntity
+import com.keneni.finance.data.local.entity.RegisteredAccountEntity
 import com.keneni.finance.data.local.entity.SimAccountEntity
 import com.keneni.finance.data.local.entity.SimProfileEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
@@ -75,7 +78,9 @@ data class SettingsUiState(
     val hiddenAccountIds: Set<String> = emptySet(),
     val simProfiles: List<SimProfileEntity> = emptyList(),
     val simAccountCounts: Map<Long, Int> = emptyMap(),
-    val simTransactionCounts: Map<Long, Int> = emptyMap()
+    val simTransactionCounts: Map<Long, Int> = emptyMap(),
+    val ignoredSenders: List<IgnoredSenderEntity> = emptyList(),
+    val registeredAccounts: List<RegisteredAccountEntity> = emptyList()
 ) {
     val hasAnyHiddenBalance: Boolean
         get() = isTotalBalanceHidden || hiddenAccountIds.isNotEmpty()
@@ -89,8 +94,11 @@ class AppSettingsViewModel(
         preferencesRepository.userPreferences,
         repository.allSimProfiles,
         repository.allSimAccounts,
-        repository.allTransactions
-    ) { prefs, profiles, accounts, txs ->
+        repository.allTransactions,
+        combine(repository.allIgnoredSenders, repository.allRegisteredAccounts) { ignored, registered ->
+            ignored to registered
+        }
+    ) { prefs, profiles, accounts, txs, (ignoredSenders, registeredAccounts) ->
         val accCounts = accounts.groupingBy { it.simProfileId }.eachCount()
         val txCounts = txs.filter { it.transaction.isApproved }
             .groupingBy { it.transaction.simProfileId }
@@ -110,7 +118,9 @@ class AppSettingsViewModel(
             hiddenAccountIds = prefs.hiddenAccountIds,
             simProfiles = profiles,
             simAccountCounts = accCounts,
-            simTransactionCounts = txCounts
+            simTransactionCounts = txCounts,
+            ignoredSenders = ignoredSenders,
+            registeredAccounts = registeredAccounts
         )
     }.stateIn(
         scope = viewModelScope,
@@ -205,6 +215,12 @@ class AppSettingsViewModel(
         }
     }
 
+    fun allowIgnoredSenderAgain(senderKey: String) {
+        viewModelScope.launch {
+            repository.allowIgnoredSenderAgain(senderKey)
+        }
+    }
+
     suspend fun generateCsvExport(): String = repository.generateCsvExport()
 
     suspend fun generateJsonBackup(): String {
@@ -284,10 +300,17 @@ data class DashboardUiState(
     val activeSimProfile: SimProfileEntity? = null,
     val visibleSimProfiles: List<SimProfileEntity> = emptyList(),
     val allSimProfiles: List<SimProfileEntity> = emptyList(),
-    val pendingNewSimPrompt: SimProfileEntity? = null
+    val pendingNewSimPrompt: SimProfileEntity? = null,
+    val registeredAccounts: List<RegisteredAccountEntity> = emptyList(),
+    val pendingNewAccountCandidate: DetectedAccountCandidateEntity? = null,
+    val pendingAccountCandidatesCount: Int = 0
 ) {
     fun isAccountHidden(sender: SmsBankSender): Boolean =
         UserPreferences.accountVisibilityKey(sender, activeSimProfileId) in hiddenAccountIds
+
+    fun isAccountHidden(account: DetectedAccountBalance): Boolean =
+        UserPreferences.accountVisibilityKey(account.canonicalAccountKey, activeSimProfileId) in hiddenAccountIds ||
+            UserPreferences.normalizeAccountKey(account.canonicalAccountKey) in hiddenAccountIds
 }
 
 class DashboardViewModel(
@@ -304,21 +327,27 @@ class DashboardViewModel(
             selectedMonthFlow,
             repository.activeSimProfileId,
             repository.allSimProfiles,
-            repository.allSimAccounts
-        ) { month, activeSimId, simProfiles, simAccounts ->
-            SimScopedInputs(month, activeSimId, simProfiles, simAccounts)
+            repository.allSimAccounts,
+            repository.allRegisteredAccounts
+        ) { month, activeSimId, simProfiles, simAccounts, registeredAccounts ->
+            SimScopedInputs(month, activeSimId, simProfiles, simAccounts, registeredAccounts)
         },
         preferencesRepository.userPreferences,
-        combine(repository.allTransactions, repository.allPendingSms) { txs, pendingList ->
-            txs to pendingList
+        combine(
+            repository.allTransactions,
+            repository.allPendingSms,
+            repository.pendingAccountCandidates,
+            repository.dismissedCandidateIdsInSession
+        ) { txs, pendingList, candidates, dismissedIds ->
+            TxAndCandidateInputs(txs, pendingList, candidates, dismissedIds)
         },
         combine(repository.allBudgets, repository.allCategories) { budgets, cats ->
             budgets to cats
         },
         _accountHistoryBySim
-    ) { simInputs, prefs, txsAndPending, budgetsAndCats, historyBySim ->
-        val (month, activeSimId, simProfiles, simAccounts) = simInputs
-        val (rawAllTxs, allPendingList) = txsAndPending
+    ) { simInputs, prefs, txAndCandidates, budgetsAndCats, historyBySim ->
+        val (month, activeSimId, simProfiles, simAccounts, registeredAccounts) = simInputs
+        val (rawAllTxs, allPendingList, allCandidates, dismissedIds) = txAndCandidates
         val (allBudgets, allCats) = budgetsAndCats
 
         val activeSimProfile = simProfiles.firstOrNull { it.id == activeSimId }
@@ -329,24 +358,48 @@ class DashboardViewModel(
         val visibleSims = simProfiles.filter { profile ->
             !profile.isHidden && (!profile.isUnknownBucket || hasSimData(profile.id, rawAllTxs, simAccounts, allPendingList))
         }
+        val hiddenSimIds = simProfiles.filter { it.isHidden }.map { it.id }.toSet()
         val pendingPromptSim = simProfiles.firstOrNull {
             !it.isUnknownBucket && !it.isDefault && it.needsNamingPrompt
         }
 
+        val registeredByKey = registeredAccounts.associateBy { it.accountKey.uppercase(java.util.Locale.US) }
         val simAccountsForActive = simAccounts.filter { it.simProfileId == effectiveSimId }
         val roomSimBalances = simAccountsForActive.mapNotNull { acc ->
-            val sender = SmsBankSender.entries.firstOrNull {
+            val builtIn = SmsBankSender.entries.firstOrNull {
                 it.name.equals(acc.senderName, ignoreCase = true)
-            } ?: return@mapNotNull null
-            DetectedAccountBalance(
-                sender = sender,
-                balance = acc.balance,
-                dateEpochMillis = acc.dateEpochMillis,
-                snippet = acc.snippetMasked,
-                reason = acc.reason,
-                simProfileId = acc.simProfileId,
-                simFingerprintMasked = acc.accountDigitsMasked.ifBlank { null }
-            )
+            }
+            if (builtIn != null) {
+                DetectedAccountBalance(
+                    sender = builtIn,
+                    balance = acc.balance,
+                    dateEpochMillis = acc.dateEpochMillis,
+                    snippet = acc.snippetMasked,
+                    reason = acc.reason,
+                    simProfileId = acc.simProfileId,
+                    simFingerprintMasked = acc.accountDigitsMasked.ifBlank { null }
+                )
+            } else {
+                val reg = registeredByKey[acc.senderName.uppercase(java.util.Locale.US)]
+                if (reg != null || acc.senderName.startsWith("CUSTOM_", ignoreCase = true)) {
+                    val display = reg?.displayName ?: acc.senderName.removePrefix("CUSTOM_").ifBlank { acc.senderName }
+                    DetectedAccountBalance(
+                        sender = SmsBankSender.CBE,
+                        balance = acc.balance,
+                        dateEpochMillis = acc.dateEpochMillis,
+                        snippet = acc.snippetMasked,
+                        reason = acc.reason,
+                        simProfileId = acc.simProfileId,
+                        simFingerprintMasked = acc.accountDigitsMasked.ifBlank { null },
+                        customAccountKey = reg?.accountKey ?: acc.senderName,
+                        customDisplayName = display,
+                        customIconKey = reg?.iconKey ?: "bank",
+                        customColorHex = reg?.colorHex ?: 0xFF0EA5E9L
+                    )
+                } else {
+                    null
+                }
+            }
         }
 
         val activeHistory = historyBySim[effectiveSimId]
@@ -361,9 +414,19 @@ class DashboardViewModel(
             emptyList()
         }
 
-        val smsMovements = activeHistory?.recentMovements?.values?.flatten().orEmpty()
+        val smsMovements = activeHistory?.recentMovements?.values?.flatten().orEmpty() +
+            activeHistory?.customRecentMovements?.values?.flatten().orEmpty()
         val historyLatest = activeHistory?.latestBalances.orEmpty()
         val simPendingCount = allPendingList.count { it.simProfileId == effectiveSimId }
+
+        val eligibleCandidates = allCandidates.filter { cand ->
+            cand.status == DetectedAccountCandidateEntity.STATUS_PENDING &&
+                cand.id !in dismissedIds &&
+                cand.simProfileId !in hiddenSimIds &&
+                registeredByKey[cand.senderKey.uppercase(java.util.Locale.US)] == null
+        }
+        val activeCandidate = eligibleCandidates.firstOrNull { it.simProfileId == effectiveSimId }
+            ?: eligibleCandidates.firstOrNull()
 
         computeDashboard(
             month = month,
@@ -387,7 +450,10 @@ class DashboardViewModel(
             activeSimProfile = activeSimProfile,
             visibleSimProfiles = visibleSims,
             allSimProfiles = simProfiles,
-            pendingNewSimPrompt = pendingPromptSim
+            pendingNewSimPrompt = pendingPromptSim,
+            registeredAccounts = registeredAccounts,
+            pendingNewAccountCandidate = activeCandidate,
+            pendingAccountCandidatesCount = eligibleCandidates.size
         )
     }.stateIn(
         scope = viewModelScope,
@@ -408,7 +474,15 @@ class DashboardViewModel(
         val month: YearMonth,
         val activeSimId: Long,
         val simProfiles: List<SimProfileEntity>,
-        val simAccounts: List<SimAccountEntity>
+        val simAccounts: List<SimAccountEntity>,
+        val registeredAccounts: List<RegisteredAccountEntity>
+    )
+
+    private data class TxAndCandidateInputs(
+        val txs: List<TransactionWithCategory>,
+        val pending: List<PendingSmsEntity>,
+        val candidates: List<DetectedAccountCandidateEntity>,
+        val dismissedIds: Set<Long>
     )
 
     fun selectSimProfile(profileId: Long) {
@@ -437,9 +511,15 @@ class DashboardViewModel(
     }
 
     fun toggleAccountBalanceHidden(sender: SmsBankSender) {
+        toggleAccountBalanceHidden(sender.name)
+    }
+
+    fun toggleAccountBalanceHidden(accountKey: String) {
         val currentSimId = repository.activeSimProfileId.value
         viewModelScope.launch {
-            preferencesRepository.toggleAccountBalanceHidden(sender, currentSimId)
+            preferencesRepository.toggleAccountBalanceHidden(
+                UserPreferences.accountVisibilityKey(accountKey, currentSimId)
+            )
         }
     }
 
@@ -463,7 +543,8 @@ class DashboardViewModel(
             if (activeSubs.isNotEmpty()) {
                 repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId)
             }
-            val rawMessages = SmsInboxScanner.scanRawInboxMessages(context)
+            val customSpecs = repository.getRegisteredCustomAccountSpecs()
+            val rawMessages = SmsInboxScanner.scanRawInboxMessages(context, customAccounts = customSpecs)
             if (rawMessages.isNotEmpty()) {
                 val result = repository.scanAndImportInbox(rawMessages, isUserTriggered = false)
                 _accountHistoryBySim.value = result.historyBySim
@@ -477,14 +558,61 @@ class DashboardViewModel(
         }
     }
 
+    fun markCandidateNotMine(candidate: DetectedAccountCandidateEntity) {
+        viewModelScope.launch {
+            repository.ignoreCandidateSender(candidate)
+        }
+    }
+
+    fun dismissCandidateLater(candidateId: Long) {
+        repository.dismissCandidateForSession(candidateId)
+    }
+
+    fun registerCustomAccountAndImport(
+        context: Context,
+        candidate: DetectedAccountCandidateEntity?,
+        customName: String,
+        rawSender: String,
+        iconKey: String,
+        colorHex: Long,
+        onResult: (Result<FinanceRepository.RegisteredAccountImportResult>) -> Unit = {}
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val rawMessages = SmsInboxScanner.scanRawInboxMessages(context)
+            val result = repository.registerCustomAccountAndImport(
+                candidate = candidate,
+                customName = customName,
+                rawSender = rawSender,
+                iconKey = iconKey,
+                colorHex = colorHex,
+                inboxMessages = rawMessages,
+                fallbackSimProfileId = candidate?.simProfileId ?: repository.activeSimProfileId.value
+            )
+            if (result.isSuccess) {
+                loadAccountHistory(context)
+            }
+            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                onResult(result)
+            }
+        }
+    }
+
     fun updateAccountReason(sender: SmsBankSender, newReason: String, context: Context) {
+        updateAccountReasonByKey(sender.name, newReason, context)
+    }
+
+    fun updateAccountReasonByKey(accountKey: String, newReason: String, context: Context) {
         val currentSimId = repository.activeSimProfileId.value
         viewModelScope.launch {
-            repository.updateSimAccountReason(currentSimId, sender, newReason)
+            repository.updateSimAccountReasonByKey(currentSimId, accountKey, newReason)
             if (currentSimId == SimProfileEntity.MAIN_SIM_ID) {
                 val prefs = preferencesRepository.userPreferences.first()
                 val updated = prefs.detectedBalances.map { acc ->
-                    if (acc.sender == sender) acc.copy(reason = newReason) else acc
+                    if (acc.canonicalAccountKey.equals(accountKey, ignoreCase = true)) {
+                        acc.copy(reason = newReason)
+                    } else {
+                        acc
+                    }
                 }
                 preferencesRepository.setDetectedBalances(updated)
             }
@@ -492,7 +620,11 @@ class DashboardViewModel(
                 val current = bySim[currentSimId] ?: return@update bySim
                 val updatedHistory = current.copy(
                     latestBalances = current.latestBalances.map { acc ->
-                        if (acc.sender == sender) acc.copy(reason = newReason) else acc
+                        if (acc.canonicalAccountKey.equals(accountKey, ignoreCase = true)) {
+                            acc.copy(reason = newReason)
+                        } else {
+                            acc
+                        }
                     }
                 )
                 bySim + (currentSimId to updatedHistory)
@@ -536,6 +668,17 @@ class DashboardViewModel(
         }
     }
 
+    fun moveAccountKeyToSim(
+        sourceSimProfileId: Long,
+        accountKey: String,
+        displayName: String,
+        targetSimProfileId: Long
+    ) {
+        viewModelScope.launch {
+            repository.moveAccountKeyToSim(sourceSimProfileId, accountKey, displayName, targetSimProfileId)
+        }
+    }
+
     fun deleteTransaction(id: Long) {
         viewModelScope.launch {
             repository.deleteTransaction(id)
@@ -572,7 +715,10 @@ class DashboardViewModel(
             activeSimProfile: SimProfileEntity? = null,
             visibleSimProfiles: List<SimProfileEntity> = emptyList(),
             allSimProfiles: List<SimProfileEntity> = emptyList(),
-            pendingNewSimPrompt: SimProfileEntity? = null
+            pendingNewSimPrompt: SimProfileEntity? = null,
+            registeredAccounts: List<RegisteredAccountEntity> = emptyList(),
+            pendingNewAccountCandidate: DetectedAccountCandidateEntity? = null,
+            pendingAccountCandidatesCount: Int = 0
         ): DashboardUiState {
             val allTxs = rawAllTxs.filter {
                 it.transaction.isApproved && it.transaction.simProfileId == activeSimProfileId
@@ -674,7 +820,10 @@ class DashboardViewModel(
                 activeSimProfile = activeSimProfile,
                 visibleSimProfiles = visibleSimProfiles,
                 allSimProfiles = allSimProfiles,
-                pendingNewSimPrompt = pendingNewSimPrompt
+                pendingNewSimPrompt = pendingNewSimPrompt,
+                registeredAccounts = registeredAccounts,
+                pendingNewAccountCandidate = pendingNewAccountCandidate,
+                pendingAccountCandidatesCount = pendingAccountCandidatesCount
             )
         }
     }
@@ -886,34 +1035,57 @@ class AnalyticsViewModel(
             repository.activeSimProfileId,
             repository.allSimProfiles,
             repository.allSimAccounts,
-            preferencesRepository.userPreferences
-        ) { activeSimId, profiles, accounts, prefs ->
-            AnalyticsSimInputs(activeSimId, profiles, accounts, prefs)
+            preferencesRepository.userPreferences,
+            repository.allRegisteredAccounts
+        ) { activeSimId, profiles, accounts, prefs, registered ->
+            AnalyticsSimInputs(activeSimId, profiles, accounts, prefs, registered)
         },
         repository.allTransactions,
         repository.allCategories
     ) { (period, scope, reviewDate), simInputs, rawAllTxs, allCats ->
-        val (activeSimId, profiles, simAccounts, prefs) = simInputs
+        val (activeSimId, profiles, simAccounts, prefs, registeredAccounts) = simInputs
         val activeProfile = profiles.firstOrNull { it.id == activeSimId }
             ?: profiles.firstOrNull { it.isDefault && !it.isHidden }
             ?: profiles.firstOrNull()
         val effectiveSimId = activeProfile?.id ?: activeSimId
 
+        val registeredByKey = registeredAccounts.associateBy { it.accountKey.uppercase(java.util.Locale.US) }
         val simTxs = rawAllTxs.filter { it.transaction.simProfileId == effectiveSimId }
         val simBalances = simAccounts
             .filter { it.simProfileId == effectiveSimId }
             .mapNotNull { acc ->
-                val sender = SmsBankSender.entries.firstOrNull {
+                val builtIn = SmsBankSender.entries.firstOrNull {
                     it.name.equals(acc.senderName, ignoreCase = true)
-                } ?: return@mapNotNull null
-                DetectedAccountBalance(
-                    sender = sender,
-                    balance = acc.balance,
-                    dateEpochMillis = acc.dateEpochMillis,
-                    snippet = acc.snippetMasked,
-                    reason = acc.reason,
-                    simProfileId = acc.simProfileId
-                )
+                }
+                if (builtIn != null) {
+                    DetectedAccountBalance(
+                        sender = builtIn,
+                        balance = acc.balance,
+                        dateEpochMillis = acc.dateEpochMillis,
+                        snippet = acc.snippetMasked,
+                        reason = acc.reason,
+                        simProfileId = acc.simProfileId
+                    )
+                } else {
+                    val reg = registeredByKey[acc.senderName.uppercase(java.util.Locale.US)]
+                    if (reg != null || acc.senderName.startsWith("CUSTOM_", ignoreCase = true)) {
+                        val display = reg?.displayName ?: acc.senderName.removePrefix("CUSTOM_").ifBlank { acc.senderName }
+                        DetectedAccountBalance(
+                            sender = SmsBankSender.CBE,
+                            balance = acc.balance,
+                            dateEpochMillis = acc.dateEpochMillis,
+                            snippet = acc.snippetMasked,
+                            reason = acc.reason,
+                            simProfileId = acc.simProfileId,
+                            customAccountKey = reg?.accountKey ?: acc.senderName,
+                            customDisplayName = display,
+                            customIconKey = reg?.iconKey ?: "bank",
+                            customColorHex = reg?.colorHex ?: 0xFF0EA5E9L
+                        )
+                    } else {
+                        null
+                    }
+                }
             }
             .ifEmpty {
                 if (simAccounts.isEmpty() && effectiveSimId == SimProfileEntity.MAIN_SIM_ID) {
@@ -923,7 +1095,7 @@ class AnalyticsViewModel(
                 }
             }
 
-        val available = StatisticsAnalyticsCalculator.availableAccountScopes(simTxs, simBalances)
+        val available = StatisticsAnalyticsCalculator.availableAccountScopes(simTxs, simBalances, registeredAccounts)
         val effectiveScope = if (scope in available) scope else StatisticsAccountScope.AllAccounts
         computeStatistics(
             period = period,
@@ -937,7 +1109,8 @@ class AnalyticsViewModel(
             detectedBalances = simBalances,
             activeSimProfileId = effectiveSimId,
             activeSimProfile = activeProfile,
-            allSimProfiles = profiles
+            allSimProfiles = profiles,
+            registeredAccounts = registeredAccounts
         )
     }.stateIn(
         scope = viewModelScope,
@@ -949,7 +1122,8 @@ class AnalyticsViewModel(
         val activeSimId: Long,
         val profiles: List<SimProfileEntity>,
         val accounts: List<SimAccountEntity>,
-        val prefs: UserPreferences
+        val prefs: UserPreferences,
+        val registeredAccounts: List<RegisteredAccountEntity>
     )
 
     fun setPeriod(period: StatisticsPeriod) {
@@ -1023,12 +1197,13 @@ class AnalyticsViewModel(
             detectedBalances: List<DetectedAccountBalance> = emptyList(),
             activeSimProfileId: Long = SimProfileEntity.MAIN_SIM_ID,
             activeSimProfile: SimProfileEntity? = null,
-            allSimProfiles: List<SimProfileEntity> = emptyList()
+            allSimProfiles: List<SimProfileEntity> = emptyList(),
+            registeredAccounts: List<RegisteredAccountEntity> = emptyList()
         ): AnalyticsUiState {
             val allApproved = rawAllTransactions.filter {
                 it.transaction.isApproved && it.transaction.simProfileId == activeSimProfileId
             }
-            val availableScopes = StatisticsAnalyticsCalculator.availableAccountScopes(allApproved, detectedBalances)
+            val availableScopes = StatisticsAnalyticsCalculator.availableAccountScopes(allApproved, detectedBalances, registeredAccounts)
             val approvedTxs = StatisticsAnalyticsCalculator.filterTransactionsByAccountScope(allApproved, accountScope)
 
             var effectiveMonth = referenceMonth

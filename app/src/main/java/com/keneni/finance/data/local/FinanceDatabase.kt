@@ -9,18 +9,24 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.keneni.finance.data.local.dao.BudgetDao
 import com.keneni.finance.data.local.dao.CategoryDao
+import com.keneni.finance.data.local.dao.DetectedAccountCandidateDao
 import com.keneni.finance.data.local.dao.HandledSmsKeyDao
+import com.keneni.finance.data.local.dao.IgnoredSenderDao
 import com.keneni.finance.data.local.dao.NotificationDao
 import com.keneni.finance.data.local.dao.PendingSmsDao
+import com.keneni.finance.data.local.dao.RegisteredAccountDao
 import com.keneni.finance.data.local.dao.SimAccountDao
 import com.keneni.finance.data.local.dao.SimProfileDao
 import com.keneni.finance.data.local.dao.TransactionDao
 import com.keneni.finance.data.local.entity.BudgetEntity
 import com.keneni.finance.data.local.entity.CategoryEntity
+import com.keneni.finance.data.local.entity.DetectedAccountCandidateEntity
 import com.keneni.finance.data.local.entity.FinanceTypeConverters
 import com.keneni.finance.data.local.entity.HandledSmsKeyEntity
+import com.keneni.finance.data.local.entity.IgnoredSenderEntity
 import com.keneni.finance.data.local.entity.NotificationEntity
 import com.keneni.finance.data.local.entity.PendingSmsEntity
+import com.keneni.finance.data.local.entity.RegisteredAccountEntity
 import com.keneni.finance.data.local.entity.SimAccountEntity
 import com.keneni.finance.data.local.entity.SimProfileEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
@@ -34,9 +40,12 @@ import com.keneni.finance.data.local.entity.TransactionEntity
         BudgetEntity::class,
         PendingSmsEntity::class,
         HandledSmsKeyEntity::class,
-        NotificationEntity::class
+        NotificationEntity::class,
+        RegisteredAccountEntity::class,
+        DetectedAccountCandidateEntity::class,
+        IgnoredSenderEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 @TypeConverters(FinanceTypeConverters::class)
@@ -49,6 +58,9 @@ abstract class FinanceDatabase : RoomDatabase() {
     abstract fun pendingSmsDao(): PendingSmsDao
     abstract fun handledSmsKeyDao(): HandledSmsKeyDao
     abstract fun notificationDao(): NotificationDao
+    abstract fun registeredAccountDao(): RegisteredAccountDao
+    abstract fun detectedAccountCandidateDao(): DetectedAccountCandidateDao
+    abstract fun ignoredSenderDao(): IgnoredSenderDao
 
     companion object {
         private const val DATABASE_NAME = "personal_finance_analyzer.db"
@@ -212,6 +224,65 @@ abstract class FinanceDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `registered_accounts` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `accountKey` TEXT NOT NULL,
+                        `displayName` TEXT NOT NULL,
+                        `senderPatterns` TEXT NOT NULL,
+                        `iconKey` TEXT NOT NULL DEFAULT 'bank',
+                        `colorHex` INTEGER NOT NULL DEFAULT 4279150057,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_registered_accounts_accountKey` ON `registered_accounts` (`accountKey`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `detected_account_candidates` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `senderKey` TEXT NOT NULL,
+                        `rawSender` TEXT NOT NULL,
+                        `suggestedName` TEXT NOT NULL,
+                        `maskedAccountTail` TEXT NOT NULL DEFAULT '',
+                        `sampleSnippet` TEXT NOT NULL DEFAULT '',
+                        `detectedBalance` REAL DEFAULT NULL,
+                        `detectedAmount` REAL DEFAULT NULL,
+                        `isIncoming` INTEGER DEFAULT NULL,
+                        `confidenceScore` INTEGER NOT NULL DEFAULT 0,
+                        `latestSmsDateMillis` INTEGER NOT NULL,
+                        `simProfileId` INTEGER NOT NULL DEFAULT 1,
+                        `status` TEXT NOT NULL DEFAULT 'PENDING',
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_detected_account_candidates_senderKey_maskedAccountTail_simProfileId` ON `detected_account_candidates` (`senderKey`, `maskedAccountTail`, `simProfileId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_detected_account_candidates_simProfileId` ON `detected_account_candidates` (`simProfileId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_detected_account_candidates_status` ON `detected_account_candidates` (`status`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ignored_senders` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `senderKey` TEXT NOT NULL,
+                        `rawSender` TEXT NOT NULL,
+                        `displayLabel` TEXT NOT NULL,
+                        `maskedAccountTail` TEXT NOT NULL DEFAULT '',
+                        `simProfileId` INTEGER NOT NULL DEFAULT 1,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_ignored_senders_senderKey` ON `ignored_senders` (`senderKey`)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: FinanceDatabase? = null
 
@@ -230,7 +301,8 @@ abstract class FinanceDatabase : RoomDatabase() {
                         MIGRATION_5_6,
                         MIGRATION_6_7,
                         MIGRATION_7_8,
-                        MIGRATION_8_9
+                        MIGRATION_8_9,
+                        MIGRATION_9_10
                     )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()

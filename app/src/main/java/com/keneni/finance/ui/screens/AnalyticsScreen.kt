@@ -831,6 +831,7 @@ private fun AccountScopeSelectorSection(
                     when (scope) {
                         StatisticsAccountScope.AllAccounts -> "all"
                         is StatisticsAccountScope.Provider -> scope.sender.name
+                        is StatisticsAccountScope.CustomAccount -> scope.accountKey
                     }
                 }
             ) { scope ->
@@ -839,6 +840,7 @@ private fun AccountScopeSelectorSection(
                 val chipTag = when (scope) {
                     StatisticsAccountScope.AllAccounts -> "stats_scope_all"
                     is StatisticsAccountScope.Provider -> "stats_scope_${scope.sender.name.lowercase(Locale.US)}"
+                    is StatisticsAccountScope.CustomAccount -> "stats_scope_${scope.accountKey.lowercase(Locale.US)}"
                 }
                 val bgColor = when {
                     isSelected && isDark -> Color(0xFFFFFFFF)

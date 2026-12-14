@@ -1,6 +1,7 @@
 package com.keneni.finance.ui.util
 
 import com.keneni.finance.data.local.ReasonCategoryClassifier
+import com.keneni.finance.data.local.entity.RegisteredAccountEntity
 import com.keneni.finance.data.local.entity.TransactionSource
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
@@ -27,6 +28,12 @@ enum class StatisticsChartPeriod(val label: String) {
 sealed class StatisticsAccountScope {
     data object AllAccounts : StatisticsAccountScope()
     data class Provider(val sender: SmsBankSender) : StatisticsAccountScope()
+    data class CustomAccount(
+        val accountKey: String,
+        val displayName: String,
+        val iconKey: String = "bank",
+        val colorHex: Long = 0xFF0EA5E9L
+    ) : StatisticsAccountScope()
 
     fun displayLabel(allAccountsLabel: String): String = when (this) {
         AllAccounts -> allAccountsLabel
@@ -34,6 +41,7 @@ sealed class StatisticsAccountScope {
             SmsBankSender.BOA -> "Abyssinia"
             else -> sender.accountDisplayName()
         }
+        is CustomAccount -> displayName
     }
 }
 
@@ -740,17 +748,53 @@ object StatisticsAnalyticsCalculator {
 
     fun availableAccountScopes(
         transactions: List<TransactionWithCategory>,
-        detectedBalances: List<DetectedAccountBalance> = emptyList()
+        detectedBalances: List<DetectedAccountBalance> = emptyList(),
+        registeredAccounts: List<RegisteredAccountEntity> = emptyList()
     ): List<StatisticsAccountScope> {
         val presentSenders = linkedSetOf<SmsBankSender>()
-        detectedBalances.forEach { presentSenders.add(it.sender) }
+        val customScopesByKey = linkedMapOf<String, StatisticsAccountScope.CustomAccount>()
+
+        detectedBalances.forEach { bal ->
+            if (bal.isCustomAccount && bal.customAccountKey != null) {
+                customScopesByKey.putIfAbsent(
+                    bal.customAccountKey,
+                    StatisticsAccountScope.CustomAccount(
+                        accountKey = bal.customAccountKey,
+                        displayName = bal.accountDisplayName,
+                        iconKey = bal.customIconKey ?: "bank",
+                        colorHex = bal.customColorHex ?: 0xFF0EA5E9L
+                    )
+                )
+            } else {
+                presentSenders.add(bal.sender)
+            }
+        }
+
+        val registeredByName = registeredAccounts.associateBy { it.displayName.lowercase(Locale.US) }
+        val registeredByKey = registeredAccounts.associateBy { it.accountKey }
+
         transactions
             .filter { it.transaction.isApproved }
             .forEach { item ->
-                inferSender(item.transaction.paymentMethod, item.transaction.source)?.let {
-                    presentSenders.add(it)
+                val pm = item.transaction.paymentMethod.trim()
+                val customMatch = registeredByKey[pm] ?: registeredByName[pm.lowercase(Locale.US)]
+                if (customMatch != null) {
+                    customScopesByKey.putIfAbsent(
+                        customMatch.accountKey,
+                        StatisticsAccountScope.CustomAccount(
+                            accountKey = customMatch.accountKey,
+                            displayName = customMatch.displayName,
+                            iconKey = customMatch.iconKey,
+                            colorHex = customMatch.colorHex
+                        )
+                    )
+                } else {
+                    inferSender(pm, item.transaction.source)?.let {
+                        presentSenders.add(it)
+                    }
                 }
             }
+
         val orderedSenders = listOf(
             SmsBankSender.TELEBIRR,
             SmsBankSender.CBE,
@@ -758,8 +802,11 @@ object StatisticsAnalyticsCalculator {
             SmsBankSender.BOA
         ).filter { it in presentSenders }
 
+        val customScopes = customScopesByKey.values.sortedBy { it.displayName.lowercase(Locale.US) }
+
         return listOf(StatisticsAccountScope.AllAccounts) +
-            orderedSenders.map { StatisticsAccountScope.Provider(it) }
+            orderedSenders.map { StatisticsAccountScope.Provider(it) } +
+            customScopes
     }
 
     fun filterTransactionsByAccountScope(
@@ -771,6 +818,11 @@ object StatisticsAnalyticsCalculator {
             StatisticsAccountScope.AllAccounts -> approved
             is StatisticsAccountScope.Provider -> approved.filter {
                 inferSender(it.transaction.paymentMethod, it.transaction.source) == scope.sender
+            }
+            is StatisticsAccountScope.CustomAccount -> approved.filter {
+                val pm = it.transaction.paymentMethod.trim()
+                pm.equals(scope.displayName, ignoreCase = true) ||
+                    pm.equals(scope.accountKey, ignoreCase = true)
             }
         }
     }

@@ -39,6 +39,13 @@
         android:strokeWidth="4.5"
         android:strokeLineCap="round" />
 
+    <!-- Subtle pocket/nest cradle arc safely inside the 24dp ring -->
+    <path
+        android:pathData="M 38,63 C 40,71 68,71 70,63"
+        android:strokeColor="#FF8526"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round" />
+
     <!-- Glowing accent node at top of highest bar -->
     <path
         android:pathData="M 65,29 A 2.2,2.2 0 1,1 64.9,29 Z"

@@ -58,6 +58,7 @@ import com.keneni.finance.sms.AccountMovement
 import com.keneni.finance.sms.DetectedAccountBalance
 import com.keneni.finance.sms.SmsBankSender
 import com.keneni.finance.ui.components.BalanceHistoryLineChart
+import com.keneni.finance.ui.components.CustomProviderIcon
 import com.keneni.finance.ui.components.FinanceCard
 import com.keneni.finance.ui.components.MoveToSimDialog
 import com.keneni.finance.ui.components.MovementsTimelineOverlay
@@ -96,24 +97,31 @@ fun AccountDetailScreen(
     onDeleteTransaction: (Long) -> Unit = {},
     allSimProfiles: List<SimProfileEntity> = emptyList(),
     activeSimProfile: SimProfileEntity? = null,
-    onMoveAccountToSim: ((Long) -> Unit)? = null
+    onMoveAccountToSim: ((Long) -> Unit)? = null,
+    accountKey: String = sender.name,
+    accountDisplayName: String = sender.displayName,
+    customIconKey: String? = null,
+    customColorHex: Long? = null
 ) {
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
     val strings = LocalStrings.current
+    val isCustom = accountKey.startsWith("CUSTOM_", ignoreCase = true)
     var showEditReasonDialog by remember { mutableStateOf(false) }
     var showMoveAccountDialog by remember { mutableStateOf(false) }
     var draftReason by remember(accountBalance?.reason) { mutableStateOf(accountBalance?.reason ?: "") }
-    var activeFilterMode by remember(sender) { mutableStateOf<MovementFilterMode?>(null) }
+    var activeFilterMode by remember(accountKey) { mutableStateOf<MovementFilterMode?>(null) }
     var selectedMovement by remember { mutableStateOf<TimelineMovementItem?>(null) }
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
 
-    val timelineSummary = remember(allTransactions, movements, historyPoints, sender) {
+    val timelineSummary = remember(allTransactions, movements, historyPoints, sender, accountKey, accountDisplayName) {
         AccountMovementsTimeline.build(
             transactions = allTransactions,
             smsMovements = movements,
             balanceHistory = historyPoints,
-            senderFilter = sender
+            senderFilter = if (isCustom) null else sender,
+            accountKeyFilter = if (isCustom) accountKey else null,
+            accountDisplayNameFilter = if (isCustom) accountDisplayName else null
         )
     }
 
@@ -188,7 +196,7 @@ fun AccountDetailScreen(
     activeFilterMode?.let { mode ->
         MovementsTimelineOverlay(
             mode = mode,
-            scopeTitle = sender.displayName,
+            scopeTitle = accountDisplayName,
             summary = timelineSummary,
             currencyCode = currencyCode,
             onBack = { activeFilterMode = null },
@@ -204,7 +212,7 @@ fun AccountDetailScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Update the description/reason for ${sender.displayName}",
+                        "Update the description/reason for $accountDisplayName",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -284,15 +292,27 @@ fun AccountDetailScreen(
                                 tint = MaterialTheme.colorScheme.onBackground
                             )
                         }
-                        ProviderIcon(
-                            sender = sender,
-                            size = 36.dp,
-                            showInitialBadge = false
-                        )
+                        if (isCustom) {
+                            CustomProviderIcon(
+                                displayName = accountDisplayName,
+                                iconKey = customIconKey ?: "bank",
+                                colorHex = customColorHex ?: 0xFF0EA5E9L,
+                                size = 36.dp
+                            )
+                        } else {
+                            ProviderIcon(
+                                sender = sender,
+                                size = 36.dp,
+                                showInitialBadge = false
+                            )
+                        }
                         Text(
-                            text = sender.displayName,
+                            text = accountDisplayName,
                             style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onBackground
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                     }
                     IconButton(
@@ -571,7 +591,7 @@ fun AccountDetailScreen(
                     if (recentItems.isEmpty()) {
                         FinanceCard {
                             Text(
-                                text = "No recent movements detected for ${sender.displayName}.",
+                                text = "No recent movements detected for $accountDisplayName.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

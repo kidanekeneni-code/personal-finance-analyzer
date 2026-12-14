@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -306,10 +307,10 @@ fun SettingsRoute(
             }
         },
         onExportCsv = {
-            csvExportLauncher.launch("finance_transactions_${LocalDate.now()}.csv")
+            csvExportLauncher.launch("pocketnest_transactions_${LocalDate.now()}.csv")
         },
         onBackupJson = {
-            jsonBackupLauncher.launch("finance_backup_${LocalDate.now()}.json")
+            jsonBackupLauncher.launch("pocketnest_backup_${LocalDate.now()}.json")
         },
         onRestoreJson = {
             jsonRestoreLauncher.launch(
@@ -319,7 +320,8 @@ fun SettingsRoute(
         onUpdateUserName = viewModel::setUserName,
         onUpdateSimProfile = viewModel::updateSimProfileConfig,
         onSetSimHidden = viewModel::setSimProfileHidden,
-        onSetDefaultSim = viewModel::setDefaultSimProfile
+        onSetDefaultSim = viewModel::setDefaultSimProfile,
+        onAllowIgnoredSenderAgain = viewModel::allowIgnoredSenderAgain
     )
 }
 
@@ -342,7 +344,8 @@ fun SettingsScreen(
     onUpdateUserName: (String) -> Unit = {},
     onUpdateSimProfile: (Long, String, Long, String) -> Unit = { _, _, _, _ -> },
     onSetSimHidden: (Long, Boolean) -> Unit = { _, _ -> },
-    onSetDefaultSim: (Long) -> Unit = {}
+    onSetDefaultSim: (Long) -> Unit = {},
+    onAllowIgnoredSenderAgain: (String) -> Unit = {}
 ) {
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
@@ -350,6 +353,7 @@ fun SettingsScreen(
     var showEditNameDialog by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showSimManager by rememberSaveable { mutableStateOf(false) }
+    var showIgnoredSendersDialog by remember { mutableStateOf(false) }
     var editNameInput by remember(uiState.userName) { mutableStateOf(uiState.userName) }
 
     if (showSimManager) {
@@ -364,6 +368,89 @@ fun SettingsScreen(
             onSetDefaultSim = onSetDefaultSim
         )
         return
+    }
+
+    if (showIgnoredSendersDialog) {
+        AlertDialog(
+            onDismissRequest = { showIgnoredSendersDialog = false },
+            title = {
+                Text(
+                    text = strings.detection.ignoredSendersTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = strings.detection.ignoredSendersDesc,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (uiState.ignoredSenders.isEmpty()) {
+                        Text(
+                            text = strings.detection.noIgnoredSenders,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("settings_no_ignored_senders_text")
+                        )
+                    } else {
+                        uiState.ignoredSenders.forEach { ignored ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color.Transparent,
+                                border = BorderStroke(1.dp, financeColors.cardBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = ignored.displayLabel.ifBlank { ignored.rawSender },
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        val detailLine = buildString {
+                                            append(ignored.rawSender)
+                                            if (ignored.maskedAccountTail.isNotBlank()) {
+                                                append(" • ${ignored.maskedAccountTail}")
+                                            }
+                                        }
+                                        Text(
+                                            text = detailLine,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = { onAllowIgnoredSenderAgain(ignored.senderKey) },
+                                        modifier = Modifier.testTag("allow_ignored_sender_${ignored.senderKey}")
+                                    ) {
+                                        Text(
+                                            text = strings.detection.allowAgainButton,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showIgnoredSendersDialog = false }) {
+                    Text(strings.cancelLabel)
+                }
+            },
+            containerColor = if (uiState.isDarkTheme) Color(0xFF1B1B1E) else MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(20.dp)
+        )
     }
 
     if (showLanguageDialog) {
@@ -807,6 +894,55 @@ fun SettingsScreen(
                     }
                 }
 
+                // Ignored Senders Manager card
+                item(key = "settings_ignored_senders") {
+                    FinanceCard(contentPadding = 16.dp) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { showIgnoredSendersDialog = true }
+                                .padding(vertical = 4.dp)
+                                .testTag("settings_ignored_senders_row"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Block,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.detection.ignoredSendersTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                val ignoredCount = uiState.ignoredSenders.size
+                                val ignoredDesc = if (ignoredCount > 0) {
+                                    "${strings.detection.ignoredSendersDesc} ($ignoredCount)"
+                                } else {
+                                    strings.detection.ignoredSendersDesc
+                                }
+                                Text(
+                                    text = ignoredDesc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+
                 // Theme Toggle Switch card
                 item(key = "settings_theme_switch") {
                     FinanceCard(contentPadding = 16.dp) {
@@ -1035,14 +1171,16 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = stringResource(R.string.app_name),
+                                    text = strings.detection.appName,
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.testTag("settings_about_app_name")
                                 )
                                 Text(
-                                    text = stringResource(R.string.app_tagline),
+                                    text = strings.detection.appTagline,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("settings_about_app_tagline")
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
