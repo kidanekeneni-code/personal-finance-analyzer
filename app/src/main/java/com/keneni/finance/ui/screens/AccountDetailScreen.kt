@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.keneni.finance.data.local.entity.CategoryEntity
+import com.keneni.finance.data.local.entity.SimProfileEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionWithCategory
 import com.keneni.finance.sms.AccountBalancePoint
@@ -58,8 +59,11 @@ import com.keneni.finance.sms.DetectedAccountBalance
 import com.keneni.finance.sms.SmsBankSender
 import com.keneni.finance.ui.components.BalanceHistoryLineChart
 import com.keneni.finance.ui.components.FinanceCard
+import com.keneni.finance.ui.components.MoveToSimDialog
 import com.keneni.finance.ui.components.MovementsTimelineOverlay
 import com.keneni.finance.ui.components.ProviderIcon
+import com.keneni.finance.ui.components.SimIconMapper
+import com.keneni.finance.ui.components.SimInlineBadge
 import com.keneni.finance.ui.components.TimelineMovementRow
 import com.keneni.finance.ui.components.TransactionDetailSheet
 import com.keneni.finance.ui.components.TransactionEditorSheet
@@ -89,12 +93,16 @@ fun AccountDetailScreen(
     onNavigateBack: () -> Unit,
     onUpdateReason: (String) -> Unit,
     onSaveTransaction: (TransactionEntity) -> Unit = {},
-    onDeleteTransaction: (Long) -> Unit = {}
+    onDeleteTransaction: (Long) -> Unit = {},
+    allSimProfiles: List<SimProfileEntity> = emptyList(),
+    activeSimProfile: SimProfileEntity? = null,
+    onMoveAccountToSim: ((Long) -> Unit)? = null
 ) {
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
     val strings = LocalStrings.current
     var showEditReasonDialog by remember { mutableStateOf(false) }
+    var showMoveAccountDialog by remember { mutableStateOf(false) }
     var draftReason by remember(accountBalance?.reason) { mutableStateOf(accountBalance?.reason ?: "") }
     var activeFilterMode by remember(sender) { mutableStateOf<MovementFilterMode?>(null) }
     var selectedMovement by remember { mutableStateOf<TimelineMovementItem?>(null) }
@@ -159,6 +167,19 @@ fun AccountDetailScreen(
                 }
             } else {
                 null
+            }
+        )
+    }
+
+    if (showMoveAccountDialog && onMoveAccountToSim != null && activeSimProfile != null) {
+        MoveToSimDialog(
+            title = strings.sim.moveAccountToSim,
+            profiles = allSimProfiles,
+            currentSimProfileId = activeSimProfile.id,
+            onDismiss = { showMoveAccountDialog = false },
+            onSelectSim = { targetSimId ->
+                onMoveAccountToSim(targetSimId)
+                onNavigateBack()
             }
         )
     }
@@ -296,11 +317,20 @@ fun AccountDetailScreen(
                     containerColor = if (financeColors.isDark) RichPathCardPrimary else MaterialTheme.colorScheme.surfaceVariant
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = strings.currentBalanceLabel(),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = strings.currentBalanceLabel(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (activeSimProfile != null && allSimProfiles.size > 1) {
+                                SimInlineBadge(profile = activeSimProfile)
+                            }
+                        }
                         Text(
                             text = FinanceFormatters.formatMoney(currentBalance, currencyCode),
                             style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
@@ -326,6 +356,31 @@ fun AccountDetailScreen(
                                     text = lastDateStr,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        if (onMoveAccountToSim != null && activeSimProfile != null &&
+                            allSimProfiles.any { it.id != activeSimProfile.id }
+                        ) {
+                            OutlinedButton(
+                                onClick = { showMoveAccountDialog = true },
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, financeColors.cardBorder),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("account_detail_move_sim_button")
+                            ) {
+                                Icon(
+                                    imageVector = SimIconMapper.iconFor(activeSimProfile.iconKey),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = strings.sim.moveAccountToSim,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }

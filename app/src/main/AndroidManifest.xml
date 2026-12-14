@@ -16,6 +16,9 @@
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Optional phone state permission to read SIM slot/carrier labels for dual SIM separation;
+         the app works gracefully without it using SMS sub_id/extras and masked fingerprints. -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
 
     <application
         android:name=".FinanceApplication"

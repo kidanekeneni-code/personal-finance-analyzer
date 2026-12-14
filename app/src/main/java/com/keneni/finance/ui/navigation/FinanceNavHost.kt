@@ -335,6 +335,8 @@ fun FinanceAppShell(
             categories = dashboardUiState.categories,
             currencyCode = dashboardUiState.currencyCode,
             existingTransaction = null,
+            simProfiles = dashboardUiState.allSimProfiles,
+            activeSimProfileId = dashboardUiState.activeSimProfileId,
             onDismiss = { showAddSheet = false },
             onSave = { tx ->
                 dashboardViewModel.saveTransaction(tx)
@@ -492,7 +494,16 @@ private fun FinanceContentArea(
                         dashboardViewModel.updateAccountReason(currentDetail.sender, newReason, context)
                     },
                     onSaveTransaction = dashboardViewModel::saveTransaction,
-                    onDeleteTransaction = dashboardViewModel::deleteTransaction
+                    onDeleteTransaction = dashboardViewModel::deleteTransaction,
+                    allSimProfiles = uiState.allSimProfiles,
+                    activeSimProfile = uiState.activeSimProfile,
+                    onMoveAccountToSim = { targetSimId ->
+                        dashboardViewModel.moveAccountToSim(
+                            sourceSimProfileId = uiState.activeSimProfileId,
+                            sender = currentDetail.sender,
+                            targetSimProfileId = targetSimId
+                        )
+                    }
                 )
             }
             DetailDestination.Total -> {

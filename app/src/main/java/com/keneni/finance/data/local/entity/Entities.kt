@@ -33,6 +33,56 @@ class FinanceTypeConverters {
         TransactionSource.entries.firstOrNull { it.name == value } ?: TransactionSource.MANUAL
 }
 
+@Entity(
+    tableName = "sim_profiles",
+    indices = [
+        Index(value = ["subscriptionId"]),
+        Index(value = ["isDefault"]),
+        Index(value = ["isUnknownBucket"])
+    ]
+)
+data class SimProfileEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val subscriptionId: Int? = null,
+    val slotIndex: Int? = null,
+    val name: String,
+    val carrierName: String? = null,
+    val maskedNumber: String? = null,
+    val colorHex: Long = 0xFF2563EBL,
+    val iconKey: String = "sim_1",
+    val isDefault: Boolean = false,
+    val isHidden: Boolean = false,
+    val isUnknownBucket: Boolean = false,
+    val needsNamingPrompt: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val lastSeenAt: Long = System.currentTimeMillis()
+) {
+    companion object {
+        const val MAIN_SIM_ID: Long = 1L
+        const val UNKNOWN_SIM_DEFAULT_NAME = "Unknown SIM"
+        const val MAIN_SIM_DEFAULT_NAME = "Main SIM"
+    }
+}
+
+@Entity(
+    tableName = "sim_accounts",
+    indices = [
+        Index(value = ["simProfileId", "senderName"], unique = true),
+        Index(value = ["simProfileId"])
+    ]
+)
+data class SimAccountEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val simProfileId: Long = SimProfileEntity.MAIN_SIM_ID,
+    val senderName: String,
+    val balance: Double,
+    val dateEpochMillis: Long,
+    val snippetMasked: String = "",
+    val accountDigitsMasked: String = "",
+    val reason: String = "",
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
 @Entity(tableName = "categories")
 data class CategoryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -49,7 +99,8 @@ data class CategoryEntity(
         Index(value = ["dateEpochMillis"]),
         Index(value = ["categoryId"]),
         Index(value = ["type"]),
-        Index(value = ["isApproved"])
+        Index(value = ["isApproved"]),
+        Index(value = ["simProfileId"])
     ]
 )
 data class TransactionEntity(
@@ -65,7 +116,9 @@ data class TransactionEntity(
     val isApproved: Boolean = true,
     val createdAt: Long = System.currentTimeMillis(),
     val counterpartyAccountMasked: String? = null,
-    val isCategoryPinned: Boolean = false
+    val isCategoryPinned: Boolean = false,
+    val simProfileId: Long = SimProfileEntity.MAIN_SIM_ID,
+    val smsSubscriptionId: Int? = null
 )
 
 data class TransactionWithCategory(
@@ -79,13 +132,14 @@ data class TransactionWithCategory(
 
 @Entity(
     tableName = "budgets",
-    indices = [Index(value = ["yearMonth", "categoryId"], unique = true)]
+    indices = [Index(value = ["yearMonth", "categoryId", "simProfileId"], unique = true)]
 )
 data class BudgetEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val yearMonth: String, // Format: "YYYY-MM"
     val categoryId: Long = OVERALL_BUDGET_CATEGORY_ID,
-    val limitAmount: Double
+    val limitAmount: Double,
+    val simProfileId: Long = SimProfileEntity.MAIN_SIM_ID
 ) {
     companion object {
         const val OVERALL_BUDGET_CATEGORY_ID: Long = -1L
@@ -94,7 +148,10 @@ data class BudgetEntity(
 
 @Entity(
     tableName = "pending_sms",
-    indices = [Index(value = ["dedupeKey"], unique = true)]
+    indices = [
+        Index(value = ["dedupeKey"], unique = true),
+        Index(value = ["simProfileId"])
+    ]
 )
 data class PendingSmsEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -108,7 +165,9 @@ data class PendingSmsEntity(
     val detectedReason: String = "",
     val isApproved: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
-    val counterpartyAccountMasked: String? = null
+    val counterpartyAccountMasked: String? = null,
+    val simProfileId: Long = SimProfileEntity.MAIN_SIM_ID,
+    val smsSubscriptionId: Int? = null
 )
 
 @Entity(tableName = "handled_sms_keys")
@@ -119,7 +178,10 @@ data class HandledSmsKeyEntity(
 
 @Entity(
     tableName = "notifications",
-    indices = [Index(value = ["dedupeKey"], unique = true)]
+    indices = [
+        Index(value = ["dedupeKey"], unique = true),
+        Index(value = ["simProfileId"])
+    ]
 )
 data class NotificationEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -128,7 +190,6 @@ data class NotificationEntity(
     val timestamp: Long = System.currentTimeMillis(),
     val isRead: Boolean = false,
     val type: String = "INFO",
-    val dedupeKey: String
+    val dedupeKey: String,
+    val simProfileId: Long = SimProfileEntity.MAIN_SIM_ID
 )
-
-

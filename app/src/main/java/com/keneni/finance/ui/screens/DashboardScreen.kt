@@ -73,6 +73,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.keneni.finance.R
+import com.keneni.finance.data.local.entity.SimProfileEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
@@ -81,8 +82,10 @@ import com.keneni.finance.ui.components.AccountCreditCard
 import com.keneni.finance.ui.components.AccountMissingBalanceCreditCard
 import com.keneni.finance.ui.components.CategoryDetailOverlay
 import com.keneni.finance.ui.components.GlowingIndicatorDot
+import com.keneni.finance.ui.components.NewSimDetectedDialog
 import com.keneni.finance.ui.components.PendingSmsNoticeBanner
 import com.keneni.finance.ui.components.ReasonCategoryLeaderboard
+import com.keneni.finance.ui.components.SimProfilePill
 import com.keneni.finance.ui.components.TransactionDetailSheet
 import com.keneni.finance.ui.components.TransactionEditorSheet
 import com.keneni.finance.ui.components.TransactionRowItem
@@ -159,6 +162,10 @@ fun DashboardRoute(
         }
     }
 
+    LaunchedEffect(Unit) {
+        viewModel.refreshSimSubscriptions(context)
+    }
+
     LaunchedEffect(hasSmsPermission, uiState.isPreferencesLoaded, uiState.hasPromptedSmsPermissions) {
         if (hasSmsPermission) {
             if (uiState.isPreferencesLoaded && !uiState.hasPromptedSmsPermissions) {
@@ -194,7 +201,10 @@ fun DashboardRoute(
         onSelectTotal = onSelectTotal,
         onOpenDailyTransactions = onOpenDailyTransactions,
         onOpenTrendingList = onOpenTrendingList,
-        onEditCategory = onEditCategory
+        onEditCategory = onEditCategory,
+        onSelectSimProfile = viewModel::selectSimProfile,
+        onConfirmNewSimPrompt = viewModel::confirmNewSimPrompt,
+        onMoveTransactionToSim = viewModel::moveTransactionToSim
     )
 }
 
@@ -217,7 +227,10 @@ fun DashboardScreen(
     onSelectTotal: () -> Unit = {},
     onOpenDailyTransactions: (LocalDate, HomeTransactionsPeriod, DailyFilterType) -> Unit = { _, _, _ -> },
     onOpenTrendingList: (HomeTransactionsPeriod, DailyFilterType) -> Unit = { _, _ -> },
-    onEditCategory: (String, TransactionType) -> Unit = { _, _ -> }
+    onEditCategory: (String, TransactionType) -> Unit = { _, _ -> },
+    onSelectSimProfile: (Long) -> Unit = {},
+    onConfirmNewSimPrompt: (Long, String?) -> Unit = { _, _ -> },
+    onMoveTransactionToSim: (Long, Long) -> Unit = { _, _ -> }
 ) {
     val strings = LocalStrings.current
     val isTotalHidden = uiState.isTotalBalanceHidden
@@ -251,18 +264,18 @@ fun DashboardScreen(
     val cardBg = if (isDarkTheme) Color(0xFF1B1B1E) else Color(0xFFFFFFFF)
     val cardBorder = if (isDarkTheme) Color(0xFF2C2C30) else Color(0xFFE2E8F0)
 
+    val shouldShowSmsDialog = StartupPromptGate.shouldShowSmsPermissionDialog(
+        isPreferencesLoaded = uiState.isPreferencesLoaded,
+        hasSmsPermission = hasSmsPermission,
+        hasPromptedSmsPermissions = uiState.hasPromptedSmsPermissions,
+        hasChosenLanguage = uiState.hasChosenLanguage,
+        hasCompletedNamePrompt = uiState.hasCompletedNamePrompt,
+        hasCompletedHowToUseGuide = uiState.hasCompletedHowToUseGuide,
+        userName = uiState.userName
+    )
+
     // Post-onboarding SMS Explanation Dialog — strictly gated by loaded prefs + real permission state.
-    if (
-        StartupPromptGate.shouldShowSmsPermissionDialog(
-            isPreferencesLoaded = uiState.isPreferencesLoaded,
-            hasSmsPermission = hasSmsPermission,
-            hasPromptedSmsPermissions = uiState.hasPromptedSmsPermissions,
-            hasChosenLanguage = uiState.hasChosenLanguage,
-            hasCompletedNamePrompt = uiState.hasCompletedNamePrompt,
-            hasCompletedHowToUseGuide = uiState.hasCompletedHowToUseGuide,
-            userName = uiState.userName
-        )
-    ) {
+    if (shouldShowSmsDialog) {
         AlertDialog(
             onDismissRequest = onDismissSmsPermissionPrompt,
             title = {
@@ -315,6 +328,17 @@ fun DashboardScreen(
             containerColor = if (LocalFinanceColors.current.isDark) RichPathSurface else MaterialTheme.colorScheme.surface,
             shape = RoundedCornerShape(20.dp)
         )
+    } else if (uiState.pendingNewSimPrompt != null && uiState.isPreferencesLoaded && uiState.hasCompletedHowToUseGuide) {
+        NewSimDetectedDialog(
+            profile = uiState.pendingNewSimPrompt,
+            isDarkTheme = isDarkTheme,
+            onSaveName = { customName ->
+                onConfirmNewSimPrompt(uiState.pendingNewSimPrompt.id, customName.takeIf { it.isNotBlank() })
+            },
+            onSkip = {
+                onConfirmNewSimPrompt(uiState.pendingNewSimPrompt.id, null)
+            }
+        )
     }
 
     if (editingTransaction != null) {
@@ -322,6 +346,8 @@ fun DashboardScreen(
             categories = uiState.categories,
             currencyCode = uiState.currencyCode,
             existingTransaction = editingTransaction,
+            simProfiles = uiState.allSimProfiles,
+            activeSimProfileId = uiState.activeSimProfileId,
             onDismiss = { editingTransaction = null },
             onSave = { tx ->
                 onSaveTransaction(tx)
@@ -346,6 +372,11 @@ fun DashboardScreen(
             },
             onDelete = { id ->
                 onDeleteTransaction(id)
+                selectedDetailItem = null
+            },
+            simProfiles = uiState.allSimProfiles,
+            onMoveToSim = { txId, targetSim ->
+                onMoveTransactionToSim(txId, targetSim)
                 selectedDetailItem = null
             }
         )
@@ -519,6 +550,49 @@ fun DashboardScreen(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp)
                             )
+                        }
+                    }
+                }
+            }
+
+            if (uiState.visibleSimProfiles.size > 1 || uiState.activeSimProfile?.isUnknownBucket == true) {
+                item(key = "home_sim_switcher") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("home_sim_switcher"),
+                            contentPadding = PaddingValues(horizontal = 22.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(
+                                items = uiState.visibleSimProfiles,
+                                key = { it.id }
+                            ) { profile ->
+                                SimProfilePill(
+                                    profile = profile,
+                                    isSelected = profile.id == uiState.activeSimProfileId,
+                                    onClick = { onSelectSimProfile(profile.id) }
+                                )
+                            }
+                        }
+                        if (uiState.activeSimProfile?.isUnknownBucket == true) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isDarkTheme) Color(0xFF202024) else Color(0xFFF1F5F9),
+                                border = BorderStroke(1.dp, cardBorder),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 22.dp)
+                                    .testTag("unknown_sim_notice_banner")
+                            ) {
+                                Text(
+                                    text = strings.sim.unknownSimNotice,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -942,7 +1016,11 @@ private fun MyAccountsCreditCardsSection(
                 border = BorderStroke(1.dp, cardBorder)
             ) {
                 Text(
-                    text = strings.noBankBalanceInSmsYet,
+                    text = if (uiState.activeSimProfileId != SimProfileEntity.MAIN_SIM_ID) {
+                        strings.sim.noAccountsForThisSim
+                    } else {
+                        strings.noBankBalanceInSmsYet
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)

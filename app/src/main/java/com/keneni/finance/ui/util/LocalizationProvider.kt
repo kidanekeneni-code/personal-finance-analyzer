@@ -42,6 +42,37 @@ object LocalizationProvider {
         val notFoundCategoryProtectedHint: String
     )
 
+    data class SimStrings(
+        val mainSimDefaultName: String,
+        val unknownSimDefaultName: String,
+        val activeSimLabel: String,
+        val simProfileLabel: String,
+        val settingsSimProfilesTitle: String,
+        val settingsSimProfilesDesc: String,
+        val manageSimTitle: String,
+        val manageSimSubtitle: String,
+        val editSimTitle: String,
+        val simNameLabel: String,
+        val simNamePlaceholder: String,
+        val setAsMainSim: String,
+        val mainBadge: String,
+        val hiddenBadge: String,
+        val hideFromHomeSwitch: String,
+        val hideFromHomeDesc: String,
+        val newSimDetectedTitle: String,
+        val newSimDetectedBody: String,
+        val nameThisSimLabel: String,
+        val keepSeparateButton: String,
+        val moveTransactionToSim: String,
+        val moveAccountToSim: String,
+        val chooseTargetSim: String,
+        val movedToSimSuccess: String,
+        val unknownSimNotice: String,
+        val simPermissionHonestyNote: String,
+        val noAccountsForThisSim: String,
+        val noTransactionsForThisSim: String
+    )
+
     data class Strings(
         // Navigation & Common
         val navHome: String,
@@ -285,7 +316,9 @@ object LocalizationProvider {
         val leastExpensiveLabel: String,
 
         // Home short tabs & Category Manager (v1.1.1) grouped to stay under JVM parameter limits
-        private val categoryManager: CategoryManagerStrings
+        private val categoryManager: CategoryManagerStrings,
+        // Dual SIM Separation (v1.1.2)
+        val sim: SimStrings
     ) {
         val homeTabDaily: String get() = categoryManager.homeTabDaily
         val homeTabTrending: String get() = categoryManager.homeTabTrending
@@ -1058,6 +1091,36 @@ object LocalizationProvider {
             addCategoryCd = "Add category",
             deleteCategoryCd = "Delete category",
             notFoundCategoryProtectedHint = "System fallback category for uncategorized entries."
+        ),
+        sim = SimStrings(
+            mainSimDefaultName = "Main SIM",
+            unknownSimDefaultName = "Unknown SIM",
+            activeSimLabel = "Active SIM",
+            simProfileLabel = "SIM profile",
+            settingsSimProfilesTitle = "SIM profiles",
+            settingsSimProfilesDesc = "Separate balances, stats & alerts by SIM",
+            manageSimTitle = "Manage SIM Profiles",
+            manageSimSubtitle = "Keep each SIM's balances, activity, and totals separate",
+            editSimTitle = "Edit SIM Profile",
+            simNameLabel = "Profile name",
+            simNamePlaceholder = "e.g. Main SIM, Friend, Work",
+            setAsMainSim = "Set as Main SIM",
+            mainBadge = "Main",
+            hiddenBadge = "Hidden",
+            hideFromHomeSwitch = "Hide from Home switcher",
+            hideFromHomeDesc = "Data stays saved and remains editable here",
+            newSimDetectedTitle = "New SIM detected",
+            newSimDetectedBody = "We detected a new SIM card. Its SMS balances, alerts, and stats will stay completely separate from your Main SIM so your balances never mix.",
+            nameThisSimLabel = "Name this SIM (optional)",
+            keepSeparateButton = "Save & Keep Separate",
+            moveTransactionToSim = "Move transaction to SIM",
+            moveAccountToSim = "Move account to SIM",
+            chooseTargetSim = "Choose destination SIM",
+            movedToSimSuccess = "Moved cleanly to selected SIM",
+            unknownSimNotice = "Some messages could not identify which SIM received them, so they were kept here safely.",
+            simPermissionHonestyNote = "Dual-SIM limits: Android or phone makers may omit SIM IDs on older inbox SMS. When uncertain, messages stay in Unknown SIM instead of mixing into Main SIM, and full phone numbers are never stored or shown.",
+            noAccountsForThisSim = "No bank accounts detected on this SIM yet.",
+            noTransactionsForThisSim = "No transactions recorded on this SIM yet."
         )
     )
 
@@ -1322,6 +1385,36 @@ object LocalizationProvider {
             addCategoryCd = "አዲስ ምድብ ጨምር",
             deleteCategoryCd = "ምድብ አጥፋ",
             notFoundCategoryProtectedHint = "ምድብ ያልተገኘላቸው ግብይቶች መጠባበቂያ።"
+        ),
+        sim = SimStrings(
+            mainSimDefaultName = "ዋና SIM",
+            unknownSimDefaultName = "ያልታወቀ SIM",
+            activeSimLabel = "ንቁ SIM",
+            simProfileLabel = "የSIM መገለጫ",
+            settingsSimProfilesTitle = "የSIM መገለጫዎች",
+            settingsSimProfilesDesc = "ቀሪ ሂሳብን፣ ስታቲስቲክስን እና ማሳወቂያዎችን በSIM ይለዩ",
+            manageSimTitle = "የSIM መገለጫዎችን ያስተዳድሩ",
+            manageSimSubtitle = "የእያንዳንዱን SIM ቀሪ ሂሳብ፣ እንቅስቃሴ እና ድምር በተናጠል ያስቀምጡ",
+            editSimTitle = "የSIM መገለጫ አርትዕ",
+            simNameLabel = "የSIM ስም",
+            simNamePlaceholder = "ለምሳሌ፦ ዋና SIM፣ ጓደኛ፣ ሥራ",
+            setAsMainSim = "ዋና SIM አድርግ",
+            mainBadge = "ዋና",
+            hiddenBadge = "የተደበቀ",
+            hideFromHomeSwitch = "ከመነሻ ማዞሪያ ደብቅ",
+            hideFromHomeDesc = "መረጃው አይጠፋም፤ እዚህ ማስተካከል ይቻላል",
+            newSimDetectedTitle = "አዲስ SIM ተገኝቷል",
+            newSimDetectedBody = "አዲስ SIM ካርድ ተገኝቷል። ከዚህ SIM የሚመጡ ቀሪ ሂሳቦች፣ ማሳወቂያዎች እና ስታቲስቲክስ ከዋናው SIMዎ ጋር እንዳይቀላቀሉ በተናጠል ይቀመጣሉ።",
+            nameThisSimLabel = "ለዚህ SIM ስም ይስጡ (አማራጭ)",
+            keepSeparateButton = "አስቀምጥና ለይተህ ያዝ",
+            moveTransactionToSim = "ግብይቱን ወደ ሌላ SIM አዛውር",
+            moveAccountToSim = "አካውንቱን ወደ ሌላ SIM አዛውር",
+            chooseTargetSim = "መድረሻ SIM ይምረጡ",
+            movedToSimSuccess = "ወደ ተመረጠው SIM በተሳካ ሁኔታ ተዛውሯል",
+            unknownSimNotice = "አንዳንድ መልዕክቶች የየትኛው SIM እንደሆኑ ማወቅ ስላልተቻለ በጥንቃቄ እዚህ ተለይተው ተቀምጠዋል።",
+            simPermissionHonestyNote = "የሁለት SIM ገደብ፦ አንድሮይድ ወይም የስልክ አምራቾች በቆዩ SMS ላይ የSIM መለያ ላያሳዩ ይችላሉ። ሲጠራጠር መልዕክቶች ከዋናው SIM እንዳይቀላቀሉ በ«ያልታወቀ SIM» ውስጥ ይቀመጣሉ፤ ሙሉ ስልክ ቁጥርም በፍጹም አይቀመጥም።",
+            noAccountsForThisSim = "በዚህ SIM ላይ የተገኘ የባንክ አካውንት ገና የለም።",
+            noTransactionsForThisSim = "በዚህ SIM ላይ የተመዘገበ ግብይት ገና የለም።"
         )
     )
 
@@ -1587,6 +1680,36 @@ object LocalizationProvider {
             addCategoryCd = "Gosa haaraa dabalaa",
             deleteCategoryCd = "Gosa haqaa",
             notFoundCategoryProtectedHint = "Gosa eegduu galmee sababa hin qabneef."
+        ),
+        sim = SimStrings(
+            mainSimDefaultName = "SIM Ijoo",
+            unknownSimDefaultName = "SIM Hin Beekamne",
+            activeSimLabel = "SIM Hojjechaa",
+            simProfileLabel = "Haala SIM",
+            settingsSimProfilesTitle = "Qindaa'ina SIM",
+            settingsSimProfilesDesc = "Qarshii, istaatistiksii fi beeksisa SIM dhaan addaan baasaa",
+            manageSimTitle = "SIM Keessan To'adhaa",
+            manageSimSubtitle = "Qarshii fi sochii tokkoon tokkoon SIM addaan eegaa",
+            editSimTitle = "Haala SIM Sirreessaa",
+            simNameLabel = "Maqaa SIM",
+            simNamePlaceholder = "fkn. SIM Ijoo, Hiriyaa, Hojii",
+            setAsMainSim = "SIM Ijoo godhaa",
+            mainBadge = "Ijoo",
+            hiddenBadge = "Dhokfame",
+            hideFromHomeSwitch = "Filannoo Manaa irraa dhoksi",
+            hideFromHomeDesc = "Odeeffannoon olkaa'ame ni tura; asitti sirreessuun ni danda'ama",
+            newSimDetectedTitle = "SIM haaraan argameera",
+            newSimDetectedBody = "Kaardiin SIM haaraan argameera. Qarshiin, beeksisnii fi istaatistiksiin isaa SIM Ijoo keessan waliin akka hin makamne addaan ni eegama.",
+            nameThisSimLabel = "Maqaa SIM kanaa kennaa (dirqama miti)",
+            keepSeparateButton = "Olkaa'ii Addaan Eegi",
+            moveTransactionToSim = "Galmee gara SIM biraatti dabarsi",
+            moveAccountToSim = "Herrega gara SIM biraatti dabarsi",
+            chooseTargetSim = "SIM itti darbu filadhaa",
+            movedToSimSuccess = "Gara SIM filatameetti milkaa'inaan darbeera",
+            unknownSimNotice = "Ergaawwan tokko tokko SIM kamitti akka dhufan addaan baasuun waan hin danda'amneef asitti addaan eegamaniiru.",
+            simPermissionHonestyNote = "Daangaa SIM lamaa: Android ykn hojjettoonni bilbilaa ergaawwan durii irratti ID SIM dhiisuu danda'u. Yoo hin mirkanaa'in, ergaawwan SIM Ijoo waliin akka hin makamne SIM Hin Beekamne keessa taa'u; lakkoofsi bilbilaa guutuun gonkumaa hin olkaa'amu.",
+            noAccountsForThisSim = "Ammaaf SIM kana irratti herregni baankii hin argamne.",
+            noTransactionsForThisSim = "Ammaaf SIM kana irratti galmeen hin galmaa'in."
         )
     )
 

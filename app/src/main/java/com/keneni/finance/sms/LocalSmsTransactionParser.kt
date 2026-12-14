@@ -31,14 +31,21 @@ data class DetectedAccountBalance(
     val balance: Double,
     val dateEpochMillis: Long,
     val snippet: String = "",
-    val reason: String = ""
+    val reason: String = "",
+    val subscriptionId: Int? = null,
+    val simSlotIndex: Int? = null,
+    val simFingerprintMasked: String? = null,
+    val simProfileId: Long = 1L
 )
 
 data class AccountBalancePoint(
     val sender: SmsBankSender,
     val balance: Double,
     val dateEpochMillis: Long,
-    val reason: String = ""
+    val reason: String = "",
+    val subscriptionId: Int? = null,
+    val simSlotIndex: Int? = null,
+    val simFingerprintMasked: String? = null
 )
 
 data class ParsedSmsMovement(
@@ -51,7 +58,10 @@ data class ParsedSmsMovement(
     val dedupeKey: String,
     val reason: String = "",
     val bodyPreview: String = "",
-    val counterpartyAccountMasked: String? = null
+    val counterpartyAccountMasked: String? = null,
+    val subscriptionId: Int? = null,
+    val simSlotIndex: Int? = null,
+    val simFingerprintMasked: String? = null
 )
 
 data class AccountMovement(
@@ -61,13 +71,19 @@ data class AccountMovement(
     val dateEpochMillis: Long,
     val reason: String = "",
     val referenceId: String? = null,
-    val dedupeKey: String = ""
+    val dedupeKey: String = "",
+    val subscriptionId: Int? = null,
+    val simSlotIndex: Int? = null,
+    val simFingerprintMasked: String? = null
 )
 
 data class RawSmsMessage(
     val address: String?,
     val body: String?,
-    val dateEpochMillis: Long
+    val dateEpochMillis: Long,
+    val subscriptionId: Int? = null,
+    val simSlotIndex: Int? = null,
+    val simFingerprintMasked: String? = null
 )
 
 data class ParsedAccountHistory(
@@ -159,15 +175,15 @@ object LocalSmsTransactionParser {
     )
 
     private val verbAmountRegex = Regex(
-        """(?i)(?:credited\s+with|credited|received|deposited|deposit\s+of)\s+(?:ETB|Birr|Br\.?)?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""
+        """(?i)(?:credited\s+with|credited|received|deposited|deposit\s+of)\s+(?:ETB|Birr|Br\.?)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""
     )
 
     private val prefixCurrencyRegex = Regex(
-        """(?i)(?:ETB|Birr|Br\.?)\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""
+        """(?i)(?:ETB|Birr|Br\.?)\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""
     )
 
     private val suffixCurrencyRegex = Regex(
-        """(?i)([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:ETB|Birr|Br\.?)"""
+        """(?i)([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:ETB|Birr|Br\.?)"""
     )
 
     private val referenceRegex = Regex(
@@ -192,7 +208,7 @@ object LocalSmsTransactionParser {
         """(?i)\b(?:via\s+pos|via\s+mobile|via\s+app|via\s+ussd|via\s+telebirr|via\s+cbe|using\s+.*|with\s+(?:ref|tx|id|account|etb|birr|br)\b.*|service\s+charge\b.*|transaction\s+fee\b.*|thank\s+you\b.*|visit\s+.*|for\s+more\s+info.*|if\s+you\s+did\s+not.*)$"""
     )
     private val currencyAmountRegex = Regex(
-        """(?i)(?:ETB|Birr|Br\.?)\s*[0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|(?:ETB|Birr|Br\.?)\s*[0-9]+(?:\.[0-9]{1,2})?|[0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?\s*(?:ETB|Birr|Br\.?)|[0-9]+(?:\.[0-9]{1,2})?\s*(?:ETB|Birr|Br\.?)"""
+        """(?i)(?:ETB|Birr|Br\.?)\s*[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|(?:ETB|Birr|Br\.?)\s*[0-9]+(?:\.[0-9]{1,2})?|[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?\s*(?:ETB|Birr|Br\.?)|[0-9]+(?:\.[0-9]{1,2})?\s*(?:ETB|Birr|Br\.?)"""
     )
     private val emptyParensRegex = Regex("""\(\s*[,.\-:/]*\s*\)|\[\s*[,.\-:/]*\s*]""")
 
@@ -570,19 +586,19 @@ object LocalSmsTransactionParser {
 
     private val balanceAlertRegexes = listOf(
         // "balance is ETB 30.00", "current balance is ETB 40.00", "available balance: 1,500.50"
-        Regex("""(?i)\b(?:available|current|remaining|account|your|new)?\s*balance\s*(?:is)?\s*[:=]?\s*(?:ETB|Birr|Br\.?)?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
+        Regex("""(?i)\b(?:available|current|remaining|account|your|new)?\s*balance\s*(?:is)?\s*[:=]?\s*(?:ETB|Birr|Br\.?)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
         // "balance is 30.00 ETB"
-        Regex("""(?i)\b(?:available|current|remaining|account|your|new)?\s*balance\s*(?:is)?\s*[:=]?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:ETB|Birr|Br\.?)"""),
+        Regex("""(?i)\b(?:available|current|remaining|account|your|new)?\s*balance\s*(?:is)?\s*[:=]?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:ETB|Birr|Br\.?)"""),
         // "bal: ETB 30.00", "bal = 30.00"
-        Regex("""(?i)\bbal(?:ance)?\s*[:=]\s*(?:ETB|Birr|Br\.?)?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
+        Regex("""(?i)\bbal(?:ance)?\s*[:=]\s*(?:ETB|Birr|Br\.?)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
         // "bal ETB 30.00", "bal birr 30"
-        Regex("""(?i)\bbal\s+(?:ETB|Birr|Br\.?)\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
+        Regex("""(?i)\bbal\s+(?:ETB|Birr|Br\.?)\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
         // "ETB 30.00 available balance"
-        Regex("""(?i)(?:ETB|Birr|Br\.?)\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:available|current|remaining)?\s*balance\b"""),
+        Regex("""(?i)(?:ETB|Birr|Br\.?)\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:available|current|remaining)?\s*balance\b"""),
         // Amharic "ቀሪ ሂሳብ ETB 500.00" or "ቀሪ ሂሳብ: 500.00 ብር"
-        Regex("""(?i)ቀሪ\s*ሂሳብ\s*[:=]?\s*(?:ETB|Birr|Br\.?|ብር)?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
+        Regex("""(?i)ቀሪ\s*ሂሳብ\s*[:=]?\s*(?:ETB|Birr|Br\.?|ብር)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
         // Amharic "500.00 ብር ቀሪ ሂሳብ"
-        Regex("""([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:ETB|Birr|Br\.?|ብር)?\s*ቀሪ\s*ሂሳብ""")
+        Regex("""([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:ETB|Birr|Br\.?|ብር)?\s*ቀሪ\s*ሂሳብ""")
     )
 
     /**
@@ -594,7 +610,9 @@ object LocalSmsTransactionParser {
     fun parseBalanceAlert(
         rawSender: String?,
         body: String?,
-        timestampMillis: Long
+        timestampMillis: Long,
+        subscriptionId: Int? = null,
+        simSlotIndex: Int? = null
     ): DetectedAccountBalance? {
         val sender = matchAllowlistedSender(rawSender) ?: return null
         val normalizedBody = body?.trim()?.replace(Regex("\\s+"), " ") ?: return null
@@ -612,6 +630,7 @@ object LocalSmsTransactionParser {
             normalizedBody.contains("ቀሪ ሂሳብ")
         if (!hasBalanceKeyword) return null
 
+        val fingerprint = SimIdentityUtils.extractMaskedAccountFingerprint(sender, normalizedBody)
         for (regex in balanceAlertRegexes) {
             val match = regex.find(normalizedBody)
             if (match != null) {
@@ -624,8 +643,11 @@ object LocalSmsTransactionParser {
                             sender = sender,
                             balance = amount,
                             dateEpochMillis = timestampMillis,
-                            snippet = normalizedBody.take(160),
-                            reason = reason
+                            snippet = SimIdentityUtils.scrubRawNumbers(normalizedBody.take(160)),
+                            reason = reason,
+                            subscriptionId = subscriptionId,
+                            simSlotIndex = simSlotIndex,
+                            simFingerprintMasked = fingerprint
                         )
                     }
                 }
@@ -690,11 +712,15 @@ object LocalSmsTransactionParser {
     fun parseMovementAlert(
         rawSender: String?,
         body: String?,
-        timestampMillis: Long
+        timestampMillis: Long,
+        subscriptionId: Int? = null,
+        simSlotIndex: Int? = null
     ): ParsedSmsMovement? {
         val sender = matchAllowlistedSender(rawSender) ?: return null
         val normalizedBody = body?.trim()?.replace(Regex("\\s+"), " ") ?: return null
         if (normalizedBody.isEmpty()) return null
+
+        val smsFingerprint = SimIdentityUtils.extractMaskedAccountFingerprint(sender, normalizedBody)
 
         val incoming = parseIncomingAlert(rawSender, body, timestampMillis)
         if (incoming != null) {
@@ -715,8 +741,11 @@ object LocalSmsTransactionParser {
                 referenceId = incoming.referenceId,
                 dedupeKey = key,
                 reason = incoming.reason,
-                bodyPreview = incoming.bodyPreview,
-                counterpartyAccountMasked = incoming.counterpartyAccountMasked
+                bodyPreview = SimIdentityUtils.scrubRawNumbers(incoming.bodyPreview),
+                counterpartyAccountMasked = incoming.counterpartyAccountMasked,
+                subscriptionId = subscriptionId,
+                simSlotIndex = simSlotIndex,
+                simFingerprintMasked = incoming.counterpartyAccountMasked ?: smsFingerprint
             )
         }
 
@@ -751,6 +780,7 @@ object LocalSmsTransactionParser {
             referenceId = refId,
             reason = reason
         )
+        val maskedAcct = party.maskedAccount ?: bodyAccount
 
         return ParsedSmsMovement(
             sender = sender,
@@ -761,8 +791,11 @@ object LocalSmsTransactionParser {
             referenceId = refId,
             dedupeKey = key,
             reason = reason,
-            bodyPreview = normalizedBody.take(160),
-            counterpartyAccountMasked = party.maskedAccount ?: bodyAccount
+            bodyPreview = SimIdentityUtils.scrubRawNumbers(normalizedBody.take(160)),
+            counterpartyAccountMasked = maskedAcct,
+            subscriptionId = subscriptionId,
+            simSlotIndex = simSlotIndex,
+            simFingerprintMasked = maskedAcct ?: smsFingerprint
         )
     }
 
@@ -811,7 +844,13 @@ object LocalSmsTransactionParser {
             val body = msg.body
             val date = msg.dateEpochMillis
 
-            val detected = parseBalanceAlert(address, body, date)
+            val detected = parseBalanceAlert(
+                rawSender = address,
+                body = body,
+                timestampMillis = date,
+                subscriptionId = msg.subscriptionId,
+                simSlotIndex = msg.simSlotIndex
+            )
             if (detected != null) {
                 if (!latestPerProvider.containsKey(detected.sender)) {
                     latestPerProvider[detected.sender] = detected
@@ -821,12 +860,21 @@ object LocalSmsTransactionParser {
                         sender = detected.sender,
                         balance = detected.balance,
                         dateEpochMillis = date,
-                        reason = detected.reason
+                        reason = detected.reason,
+                        subscriptionId = msg.subscriptionId,
+                        simSlotIndex = msg.simSlotIndex,
+                        simFingerprintMasked = detected.simFingerprintMasked ?: msg.simFingerprintMasked
                     )
                 )
             }
 
-            val parsedMovement = parseMovementAlert(address, body, date)
+            val parsedMovement = parseMovementAlert(
+                rawSender = address,
+                body = body,
+                timestampMillis = date,
+                subscriptionId = msg.subscriptionId,
+                simSlotIndex = msg.simSlotIndex
+            )
             if (parsedMovement != null && seenKeys.add(parsedMovement.dedupeKey)) {
                 allMovements.add(parsedMovement)
                 movementsMap.getOrPut(parsedMovement.sender) { mutableListOf() }.add(
@@ -837,7 +885,10 @@ object LocalSmsTransactionParser {
                         dateEpochMillis = parsedMovement.dateEpochMillis,
                         reason = parsedMovement.reason,
                         referenceId = parsedMovement.referenceId,
-                        dedupeKey = parsedMovement.dedupeKey
+                        dedupeKey = parsedMovement.dedupeKey,
+                        subscriptionId = parsedMovement.subscriptionId,
+                        simSlotIndex = parsedMovement.simSlotIndex,
+                        simFingerprintMasked = parsedMovement.simFingerprintMasked ?: msg.simFingerprintMasked
                     )
                 )
             }

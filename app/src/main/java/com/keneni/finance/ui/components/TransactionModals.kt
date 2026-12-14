@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import com.keneni.finance.data.local.DefaultCategories
 import com.keneni.finance.data.local.ReasonCategoryClassifier
 import com.keneni.finance.data.local.entity.CategoryEntity
+import com.keneni.finance.data.local.entity.SimProfileEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionSource
 import com.keneni.finance.data.local.entity.TransactionType
@@ -85,6 +86,8 @@ fun TransactionEditorSheet(
     categories: List<CategoryEntity>,
     currencyCode: String,
     existingTransaction: TransactionEntity? = null,
+    simProfiles: List<SimProfileEntity> = emptyList(),
+    activeSimProfileId: Long = SimProfileEntity.MAIN_SIM_ID,
     onDismiss: () -> Unit,
     onSave: (TransactionEntity) -> Unit,
     onDelete: ((Long) -> Unit)? = null
@@ -126,6 +129,9 @@ fun TransactionEditorSheet(
             existingTransaction?.dateEpochMillis
                 ?: FinanceFormatters.localDateToEpochMillis(LocalDate.now())
         )
+    }
+    var selectedSimProfileId by remember(existingTransaction, activeSimProfileId) {
+        mutableLongStateOf(existingTransaction?.simProfileId ?: activeSimProfileId)
     }
     var showDatePicker by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -459,6 +465,33 @@ fun TransactionEditorSheet(
                 }
             }
 
+            val selectableSims = remember(simProfiles) {
+                simProfiles.filter { !it.isHidden && !it.isUnknownBucket }
+            }
+            if (selectableSims.size > 1) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = strings.sim.simProfileLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        selectableSims.forEach { sim ->
+                            SimProfilePill(
+                                profile = sim,
+                                isSelected = sim.id == selectedSimProfileId,
+                                onClick = { selectedSimProfileId = sim.id }
+                            )
+                        }
+                    }
+                }
+            }
+
             // Primary Action: 1 Save button (plus 1 Delete button when editing)
             Button(
                 onClick = {
@@ -498,7 +531,9 @@ fun TransactionEditorSheet(
                             isApproved = existingTransaction?.isApproved ?: true,
                             createdAt = existingTransaction?.createdAt ?: System.currentTimeMillis(),
                             counterpartyAccountMasked = accountToSave,
-                            isCategoryPinned = userPickedCategoryManually
+                            isCategoryPinned = userPickedCategoryManually,
+                            simProfileId = selectedSimProfileId,
+                            smsSubscriptionId = existingTransaction?.smsSubscriptionId
                         )
                     )
                 },
@@ -583,7 +618,9 @@ fun TransactionDetailSheet(
     allTransactions: List<TransactionWithCategory> = emptyList(),
     balanceAfter: Double? = null,
     maskedReference: String? = null,
-    onDelete: ((Long) -> Unit)? = null
+    onDelete: ((Long) -> Unit)? = null,
+    simProfiles: List<SimProfileEntity> = emptyList(),
+    onMoveToSim: ((Long, Long) -> Unit)? = null
 ) {
     val financeColors = LocalFinanceColors.current
     val strings = LocalStrings.current
@@ -594,6 +631,9 @@ fun TransactionDetailSheet(
     val isIncome = tx.type == TransactionType.INCOME
     val isSms = tx.source == TransactionSource.SMS
     val amountColor = if (isIncome) financeColors.income else financeColors.expense
+    val txSimProfile = remember(simProfiles, tx.simProfileId) {
+        simProfiles.firstOrNull { it.id == tx.simProfileId }
+    }
     val providerSender = remember(tx.paymentMethod, tx.source) {
         com.keneni.finance.ui.util.StatisticsAnalyticsCalculator.inferSender(tx.paymentMethod, tx.source)
     }
@@ -613,6 +653,20 @@ fun TransactionDetailSheet(
         )
     }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showMoveToSimDialog by remember { mutableStateOf(false) }
+
+    if (showMoveToSimDialog && onMoveToSim != null && tx.id > 0L) {
+        MoveToSimDialog(
+            title = strings.sim.moveTransactionToSim,
+            profiles = simProfiles,
+            currentSimProfileId = tx.simProfileId,
+            onDismiss = { showMoveToSimDialog = false },
+            onSelectSim = { targetSimId ->
+                onMoveToSim(tx.id, targetSimId)
+                onDismiss()
+            }
+        )
+    }
 
     if (showDeleteConfirm && onDelete != null) {
         androidx.compose.material3.AlertDialog(
@@ -757,6 +811,14 @@ fun TransactionDetailSheet(
                     label = strings.accountAndSourceLabel,
                     value = if (tx.paymentMethod.isNotBlank()) "${tx.paymentMethod} (${tx.source.label})" else tx.source.label
                 )
+                if (txSimProfile != null && simProfiles.size > 1) {
+                    HorizontalDivider(color = financeColors.cardBorder)
+                    DetailRow(
+                        icon = SimIconMapper.iconFor(txSimProfile.iconKey),
+                        label = strings.sim.simProfileLabel,
+                        value = listOfNotNull(txSimProfile.name, txSimProfile.maskedNumber).joinToString(" • ")
+                    )
+                }
                 val counterparty = tx.counterpartyAccountMasked?.takeIf { it.isNotBlank() }
                 if (counterparty != null) {
                     HorizontalDivider(color = financeColors.cardBorder)
@@ -868,6 +930,31 @@ fun TransactionDetailSheet(
                             )
                         }
                     }
+                }
+            }
+
+            if (onMoveToSim != null && tx.id > 0L && simProfiles.count { it.id != tx.simProfileId } > 0) {
+                OutlinedButton(
+                    onClick = { showMoveToSimDialog = true },
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, financeColors.cardBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("tx_detail_move_sim_button")
+                ) {
+                    Icon(
+                        imageVector = SimIconMapper.iconFor(txSimProfile?.iconKey),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = strings.sim.moveTransactionToSim,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
 

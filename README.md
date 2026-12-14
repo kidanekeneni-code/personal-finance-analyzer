@@ -1,4 +1,4 @@
-# Personal Finance Analyzer (v1.1.1)
+# Personal Finance Analyzer (v1.1.2)
 
 > **Understand your money. Control your spending.**  
 > A lightweight, offline-first personal finance tracker built specifically for Ethiopian Birr (ETB) with Jetpack Compose, Material 3, and the Payno App clean light/dark design system.
@@ -10,10 +10,32 @@
 Personal Finance Analyzer is designed to deliver crystal-clear visibility into your personal cashflow without complexity, account logins, subscriptions, or cloud tracking. All financial records and settings reside exclusively on your physical device.
 
 - **Application ID**: `com.keneni.finance`
-- **Version**: `1.1.1` (versionCode `12`)
+- **Version**: `1.1.2` (versionCode `13`)
 - **Target OS**: Android 8.0+ (API level 26+)
 - **Primary Currency**: Ethiopian Birr (ETB)
 - **Demo Asset**: [`docs/demo/intro-video.mp4`](docs/demo/intro-video.mp4) *(Demo animation preview; trim to 4–5s if converting to GIF)*
+
+---
+
+## What's New in v1.1.2
+
+1. **Dual-SIM Separation (Borrow-Safe Profiles)**:
+   - Separates bank SMS account cards, balances, pending SMS items, approved transactions, **Activity**, **Daily/Trending leaderboards**, **Statistics**, **Category totals**, **Budgets**, and **Notifications** cleanly per SIM profile (`SimProfileEntity` + `SimAccountEntity`, Room schema v9 with zero-loss `MIGRATION_8_9`).
+   - If someone borrows your phone with a second SIM, their incoming SMS alerts and balances stay strictly on their SIM profile (`SIM 2` or custom name) and **never mix into your Main SIM totals or insights**.
+2. **Quiet Home SIM Switcher & New SIM Prompt**:
+   - When more than one visible SIM exists (or an `Unknown SIM` bucket has items), a compact horizontal pill switcher appears below the Home greeting (`Main SIM`, `SIM 2`, etc.). Defaults safely to `Main SIM` on launch.
+   - Detecting a new SIM shows an optional non-blocking **New SIM detected** prompt where you can name it (or **Skip** to keep `"SIM 2"`).
+3. **Settings → SIM Profiles Manager**:
+   - View, rename, customize badge color/icon, set the default **Main SIM**, or **Hide from Home switcher** (which hides that SIM from Home and live/in-app notifications while preserving all saved records).
+4. **Move Misrouted Items Safely**:
+   - **Transaction Detail → Move transaction to SIM** moves an individual transaction cleanly between SIM profiles.
+   - **Account Detail → Move account to SIM** moves a bank account card along with its transactions, pending alerts, and notifications to another SIM profile.
+5. **Strict Number Masking & Unknown SIM Fallback**:
+   - Full phone numbers and full bank account numbers are **never stored, logged, displayed, or exported** — only masked trailing digits (e.g. `•••• 1234`).
+   - Honest **Unknown SIM** fallback: if Android or a device maker omits SMS `subscriptionId` and no unique masked account/SIM tail matches, messages are routed safely into **Unknown SIM** instead of silently merging into your Main SIM.
+6. **Multi-SIM CSV & JSON Backup Portability**:
+   - JSON backups include `simProfiles`, `simAccounts`, and per-transaction `simProfileId` while stripping full phone/account digits and keeping legacy v1.x backups restoring cleanly onto Main SIM.
+   - CSV export adds `sim_profile` and `sim_masked` columns (`date,type,amount,category,reason,source,sim_profile,sim_masked`).
 
 ---
 
@@ -274,6 +296,11 @@ Personal Finance Analyzer is designed to deliver crystal-clear visibility into y
 |---|---|---|
 | `RECEIVE_SMS` | Runtime / Restricted | Optional. Used solely to detect incoming credit alerts from allowlisted Ethiopian financial institutions when SMS Detection is switched **ON**. |
 | `READ_SMS` | Runtime / Restricted | Optional. Used solely to scan local SMS inbox for allowlisted bank balances to populate the Home "My accounts" section and Account Detail charts. |
+| `READ_PHONE_STATE` | Runtime (Optional) | Optional. Used solely when granted to read active `SubscriptionManager` SIM slot / carrier / masked trailing digits for dual-SIM profile separation. Never blocks app use if denied. |
+
+### Dual-SIM Android & OEM Limitations
+- Android and some OEM messaging stacks omit or clear `sub_id` on older inbox SMS messages or across certain dual-SIM chipsets, and carrier names/masked digits depend on optional `READ_PHONE_STATE` access and carrier SIM metadata.
+- When SIM metadata cannot reliably distinguish two SIM cards, Personal Finance Analyzer keeps uncertain SMS items isolated in an **Unknown SIM** bucket rather than silently merging them into your Main SIM, and provides manual **Move account to SIM** / **Move transaction to SIM** actions.
 
 ### Distribution Policy Note
 As documented in [`docs/SMS_POLICY.md`](docs/SMS_POLICY.md):

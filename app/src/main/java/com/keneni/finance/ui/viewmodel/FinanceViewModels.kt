@@ -1,12 +1,17 @@
 package com.keneni.finance.ui.viewmodel
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.keneni.finance.data.backup.BackupSettingsSnapshot
 import com.keneni.finance.data.backup.ValidatedBackupData
+import com.keneni.finance.data.local.ReasonCategoryClassifier
 import com.keneni.finance.data.local.entity.BudgetEntity
 import com.keneni.finance.data.local.entity.CategoryEntity
+import com.keneni.finance.data.local.entity.NotificationEntity
 import com.keneni.finance.data.local.entity.PendingSmsEntity
+import com.keneni.finance.data.local.entity.SimAccountEntity
+import com.keneni.finance.data.local.entity.SimProfileEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
@@ -14,9 +19,12 @@ import com.keneni.finance.data.preferences.UserPreferences
 import com.keneni.finance.data.preferences.UserPreferencesRepository
 import com.keneni.finance.data.repository.FinanceRepository
 import com.keneni.finance.data.repository.FinanceRepository.CategoryMutationResult
-import com.keneni.finance.data.local.ReasonCategoryClassifier
+import com.keneni.finance.sms.AccountMovement
 import com.keneni.finance.sms.DetectedAccountBalance
+import com.keneni.finance.sms.ParsedAccountHistory
+import com.keneni.finance.sms.SimSubscriptionHelper
 import com.keneni.finance.sms.SmsBankSender
+import com.keneni.finance.sms.SmsInboxScanner
 import com.keneni.finance.ui.components.CategorySlice
 import com.keneni.finance.ui.components.MonthlyChartPoint
 import com.keneni.finance.ui.util.AccountBalanceCalculator
@@ -27,8 +35,10 @@ import com.keneni.finance.ui.util.ActivityFilterState
 import com.keneni.finance.ui.util.ActivitySortOption
 import com.keneni.finance.ui.util.CategoryValidationError
 import com.keneni.finance.ui.util.DailyReviewSummary
+import com.keneni.finance.ui.util.DailyTransactionsRanker
 import com.keneni.finance.ui.util.ExpenseExtremesSummary
 import com.keneni.finance.ui.util.FinanceFormatters
+import com.keneni.finance.ui.util.HomeDailySummary
 import com.keneni.finance.ui.util.IncomeSourceSlice
 import com.keneni.finance.ui.util.SpendingReasonSlice
 import com.keneni.finance.ui.util.StatisticsAccountScope
@@ -36,12 +46,12 @@ import com.keneni.finance.ui.util.StatisticsAnalyticsCalculator
 import com.keneni.finance.ui.util.TrendingExpenditureAggregator
 import com.keneni.finance.ui.util.TrendingExpenditureSummary
 import com.keneni.finance.ui.util.WeeklyReviewSummary
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -62,7 +72,10 @@ data class SettingsUiState(
     val hasChosenLanguage: Boolean = false,
     val hasCompletedHowToUseGuide: Boolean = false,
     val isTotalBalanceHidden: Boolean = false,
-    val hiddenAccountIds: Set<String> = emptySet()
+    val hiddenAccountIds: Set<String> = emptySet(),
+    val simProfiles: List<SimProfileEntity> = emptyList(),
+    val simAccountCounts: Map<Long, Int> = emptyMap(),
+    val simTransactionCounts: Map<Long, Int> = emptyMap()
 ) {
     val hasAnyHiddenBalance: Boolean
         get() = isTotalBalanceHidden || hiddenAccountIds.isNotEmpty()
@@ -72,23 +85,34 @@ class AppSettingsViewModel(
     private val repository: FinanceRepository,
     private val preferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
-    val uiState: StateFlow<SettingsUiState> = preferencesRepository.userPreferences
-        .map { prefs ->
-            SettingsUiState(
-                smsDetectionEnabled = prefs.smsDetectionEnabled,
-                currencyCode = prefs.currencyCode,
-                isDarkTheme = prefs.isDarkTheme,
-                hasCompletedOnboarding = prefs.hasCompletedOnboarding,
-                isPreferencesLoaded = true,
-                userName = prefs.userName,
-                hasCompletedNamePrompt = prefs.hasCompletedNamePrompt,
-                languageCode = prefs.languageCode,
-                hasChosenLanguage = prefs.hasChosenLanguage,
-                hasCompletedHowToUseGuide = prefs.hasCompletedHowToUseGuide,
-                isTotalBalanceHidden = prefs.isTotalBalanceHidden,
-                hiddenAccountIds = prefs.hiddenAccountIds
-            )
-        }.stateIn(
+    val uiState: StateFlow<SettingsUiState> = combine(
+        preferencesRepository.userPreferences,
+        repository.allSimProfiles,
+        repository.allSimAccounts,
+        repository.allTransactions
+    ) { prefs, profiles, accounts, txs ->
+        val accCounts = accounts.groupingBy { it.simProfileId }.eachCount()
+        val txCounts = txs.filter { it.transaction.isApproved }
+            .groupingBy { it.transaction.simProfileId }
+            .eachCount()
+        SettingsUiState(
+            smsDetectionEnabled = prefs.smsDetectionEnabled,
+            currencyCode = prefs.currencyCode,
+            isDarkTheme = prefs.isDarkTheme,
+            hasCompletedOnboarding = prefs.hasCompletedOnboarding,
+            isPreferencesLoaded = true,
+            userName = prefs.userName,
+            hasCompletedNamePrompt = prefs.hasCompletedNamePrompt,
+            languageCode = prefs.languageCode,
+            hasChosenLanguage = prefs.hasChosenLanguage,
+            hasCompletedHowToUseGuide = prefs.hasCompletedHowToUseGuide,
+            isTotalBalanceHidden = prefs.isTotalBalanceHidden,
+            hiddenAccountIds = prefs.hiddenAccountIds,
+            simProfiles = profiles,
+            simAccountCounts = accCounts,
+            simTransactionCounts = txCounts
+        )
+    }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = SettingsUiState(isPreferencesLoaded = false)
@@ -145,6 +169,39 @@ class AppSettingsViewModel(
     fun setDarkTheme(isDark: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setDarkTheme(isDark)
+        }
+    }
+
+    fun refreshSimSubscriptions(context: Context) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val (activeSubs, defaultSmsSubId) = SimSubscriptionHelper.readActiveSubscriptions(context)
+            if (activeSubs.isNotEmpty()) {
+                repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId)
+            }
+        }
+    }
+
+    fun updateSimProfileConfig(profileId: Long, name: String, colorHex: Long, iconKey: String) {
+        viewModelScope.launch {
+            repository.updateSimProfileConfig(profileId, name, colorHex, iconKey)
+        }
+    }
+
+    fun setSimProfileHidden(profileId: Long, hidden: Boolean) {
+        viewModelScope.launch {
+            repository.setSimProfileHidden(profileId, hidden)
+        }
+    }
+
+    fun setDefaultSimProfile(profileId: Long) {
+        viewModelScope.launch {
+            repository.setDefaultSimProfile(profileId)
+        }
+    }
+
+    fun confirmNewSimPrompt(profileId: Long, customName: String?) {
+        viewModelScope.launch {
+            repository.confirmNewSimPrompt(profileId, customName)
         }
     }
 
@@ -211,7 +268,7 @@ data class DashboardUiState(
     val hasAnyTransactions: Boolean = false,
     val pendingSmsCount: Int = 0,
     val hasPromptedSmsPermissions: Boolean = false,
-    val detectedBalances: List<com.keneni.finance.sms.DetectedAccountBalance> = emptyList(),
+    val detectedBalances: List<DetectedAccountBalance> = emptyList(),
     val isPreferencesLoaded: Boolean = false,
     val userName: String = "",
     val hasCompletedNamePrompt: Boolean = false,
@@ -221,11 +278,16 @@ data class DashboardUiState(
     val isTotalBalanceHidden: Boolean = false,
     val hiddenAccountIds: Set<String> = emptySet(),
     val trendingExpenditure: TrendingExpenditureSummary = TrendingExpenditureSummary(),
-    val homeDailySummary: com.keneni.finance.ui.util.HomeDailySummary = com.keneni.finance.ui.util.HomeDailySummary(),
-    val allApprovedTransactions: List<TransactionWithCategory> = emptyList()
+    val homeDailySummary: HomeDailySummary = HomeDailySummary(),
+    val allApprovedTransactions: List<TransactionWithCategory> = emptyList(),
+    val activeSimProfileId: Long = SimProfileEntity.MAIN_SIM_ID,
+    val activeSimProfile: SimProfileEntity? = null,
+    val visibleSimProfiles: List<SimProfileEntity> = emptyList(),
+    val allSimProfiles: List<SimProfileEntity> = emptyList(),
+    val pendingNewSimPrompt: SimProfileEntity? = null
 ) {
     fun isAccountHidden(sender: SmsBankSender): Boolean =
-        UserPreferences.accountVisibilityKey(sender) in hiddenAccountIds
+        UserPreferences.accountVisibilityKey(sender, activeSimProfileId) in hiddenAccountIds
 }
 
 class DashboardViewModel(
@@ -233,47 +295,140 @@ class DashboardViewModel(
     private val preferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
     private val selectedMonthFlow = MutableStateFlow(YearMonth.now())
-    private val _accountHistory = MutableStateFlow<com.keneni.finance.sms.ParsedAccountHistory?>(null)
-    val accountHistory: StateFlow<com.keneni.finance.sms.ParsedAccountHistory?> = _accountHistory
+    private val _accountHistoryBySim = MutableStateFlow<Map<Long, ParsedAccountHistory>>(emptyMap())
+    private val _accountHistory = MutableStateFlow<ParsedAccountHistory?>(null)
+    val accountHistory: StateFlow<ParsedAccountHistory?> = _accountHistory
 
     val uiState: StateFlow<DashboardUiState> = combine(
-        selectedMonthFlow,
+        combine(
+            selectedMonthFlow,
+            repository.activeSimProfileId,
+            repository.allSimProfiles,
+            repository.allSimAccounts
+        ) { month, activeSimId, simProfiles, simAccounts ->
+            SimScopedInputs(month, activeSimId, simProfiles, simAccounts)
+        },
         preferencesRepository.userPreferences,
-        combine(repository.allTransactions, repository.pendingSmsCount) { txs, pending ->
-            txs to pending
+        combine(repository.allTransactions, repository.allPendingSms) { txs, pendingList ->
+            txs to pendingList
         },
         combine(repository.allBudgets, repository.allCategories) { budgets, cats ->
             budgets to cats
         },
-        _accountHistory
-    ) { month, prefs, txsAndPending, budgetsAndCats, history ->
-        val (rawAllTxs, pendingCount) = txsAndPending
+        _accountHistoryBySim
+    ) { simInputs, prefs, txsAndPending, budgetsAndCats, historyBySim ->
+        val (month, activeSimId, simProfiles, simAccounts) = simInputs
+        val (rawAllTxs, allPendingList) = txsAndPending
         val (allBudgets, allCats) = budgetsAndCats
-        val smsMovements = history?.recentMovements?.values?.flatten().orEmpty()
+
+        val activeSimProfile = simProfiles.firstOrNull { it.id == activeSimId }
+            ?: simProfiles.firstOrNull { it.isDefault && !it.isHidden }
+            ?: simProfiles.firstOrNull()
+        val effectiveSimId = activeSimProfile?.id ?: activeSimId
+
+        val visibleSims = simProfiles.filter { profile ->
+            !profile.isHidden && (!profile.isUnknownBucket || hasSimData(profile.id, rawAllTxs, simAccounts, allPendingList))
+        }
+        val pendingPromptSim = simProfiles.firstOrNull {
+            !it.isUnknownBucket && !it.isDefault && it.needsNamingPrompt
+        }
+
+        val simAccountsForActive = simAccounts.filter { it.simProfileId == effectiveSimId }
+        val roomSimBalances = simAccountsForActive.mapNotNull { acc ->
+            val sender = SmsBankSender.entries.firstOrNull {
+                it.name.equals(acc.senderName, ignoreCase = true)
+            } ?: return@mapNotNull null
+            DetectedAccountBalance(
+                sender = sender,
+                balance = acc.balance,
+                dateEpochMillis = acc.dateEpochMillis,
+                snippet = acc.snippetMasked,
+                reason = acc.reason,
+                simProfileId = acc.simProfileId,
+                simFingerprintMasked = acc.accountDigitsMasked.ifBlank { null }
+            )
+        }
+
+        val activeHistory = historyBySim[effectiveSimId]
+        _accountHistory.value = activeHistory
+
+        val legacyFallbackBalances = if (
+            simAccounts.isEmpty() &&
+            effectiveSimId == SimProfileEntity.MAIN_SIM_ID
+        ) {
+            prefs.detectedBalances
+        } else {
+            emptyList()
+        }
+
+        val smsMovements = activeHistory?.recentMovements?.values?.flatten().orEmpty()
+        val historyLatest = activeHistory?.latestBalances.orEmpty()
+        val simPendingCount = allPendingList.count { it.simProfileId == effectiveSimId }
+
         computeDashboard(
             month = month,
             currencyCode = prefs.currencyCode,
             rawAllTxs = rawAllTxs,
-            pendingCount = pendingCount,
+            pendingCount = simPendingCount,
             allBudgets = allBudgets,
             allCats = allCats,
             hasPromptedSmsPermissions = prefs.hasPromptedSmsPermissions,
-            detectedBalances = prefs.detectedBalances,
+            detectedBalances = if (roomSimBalances.isNotEmpty()) roomSimBalances else legacyFallbackBalances,
             smsMovements = smsMovements,
-            historyLatestBalances = history?.latestBalances.orEmpty(),
+            historyLatestBalances = historyLatest,
             userName = prefs.userName,
             hasCompletedNamePrompt = prefs.hasCompletedNamePrompt,
             languageCode = prefs.languageCode,
             hasChosenLanguage = prefs.hasChosenLanguage,
             hasCompletedHowToUseGuide = prefs.hasCompletedHowToUseGuide,
             isTotalBalanceHidden = prefs.isTotalBalanceHidden,
-            hiddenAccountIds = prefs.hiddenAccountIds
+            hiddenAccountIds = prefs.hiddenAccountIds,
+            activeSimProfileId = effectiveSimId,
+            activeSimProfile = activeSimProfile,
+            visibleSimProfiles = visibleSims,
+            allSimProfiles = simProfiles,
+            pendingNewSimPrompt = pendingPromptSim
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = DashboardUiState(isPreferencesLoaded = false)
     )
+
+    private fun hasSimData(
+        simId: Long,
+        txs: List<TransactionWithCategory>,
+        accounts: List<SimAccountEntity>,
+        pending: List<PendingSmsEntity>
+    ): Boolean = accounts.any { it.simProfileId == simId } ||
+        txs.any { it.transaction.simProfileId == simId } ||
+        pending.any { it.simProfileId == simId }
+
+    private data class SimScopedInputs(
+        val month: YearMonth,
+        val activeSimId: Long,
+        val simProfiles: List<SimProfileEntity>,
+        val simAccounts: List<SimAccountEntity>
+    )
+
+    fun selectSimProfile(profileId: Long) {
+        repository.setActiveSimProfile(profileId)
+    }
+
+    fun confirmNewSimPrompt(profileId: Long, customName: String?) {
+        viewModelScope.launch {
+            repository.confirmNewSimPrompt(profileId, customName)
+        }
+    }
+
+    fun refreshSimSubscriptions(context: Context) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val (activeSubs, defaultSmsSubId) = SimSubscriptionHelper.readActiveSubscriptions(context)
+            if (activeSubs.isNotEmpty()) {
+                repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId)
+            }
+        }
+    }
 
     fun toggleTotalBalanceHidden() {
         viewModelScope.launch {
@@ -282,8 +437,9 @@ class DashboardViewModel(
     }
 
     fun toggleAccountBalanceHidden(sender: SmsBankSender) {
+        val currentSimId = repository.activeSimProfileId.value
         viewModelScope.launch {
-            preferencesRepository.toggleAccountBalanceHidden(sender)
+            preferencesRepository.toggleAccountBalanceHidden(sender, currentSimId)
         }
     }
 
@@ -293,58 +449,60 @@ class DashboardViewModel(
         }
     }
 
-    fun onSmsPermissionGranted(context: android.content.Context) {
+    fun onSmsPermissionGranted(context: Context) {
         viewModelScope.launch {
             preferencesRepository.setHasPromptedSmsPermissions(true)
             preferencesRepository.setSmsDetectionEnabled(true)
-            refreshBalances(context)
+            loadAccountHistory(context)
         }
     }
 
-    fun loadAccountHistory(context: android.content.Context) {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val history = com.keneni.finance.sms.SmsInboxScanner.scanAccountHistory(context)
-            _accountHistory.value = history
-            if (history.latestBalances.isNotEmpty()) {
-                preferencesRepository.setDetectedBalances(history.latestBalances)
+    fun loadAccountHistory(context: Context) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val (activeSubs, defaultSmsSubId) = SimSubscriptionHelper.readActiveSubscriptions(context)
+            if (activeSubs.isNotEmpty()) {
+                repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId)
             }
-            if (history.allMovements.isNotEmpty()) {
-                repository.importSmsMovements(
-                    movements = history.allMovements,
-                    isLiveSms = false
-                )
-            }
-        }
-    }
-
-    fun updateAccountReason(sender: com.keneni.finance.sms.SmsBankSender, newReason: String, context: android.content.Context) {
-        viewModelScope.launch {
-            val prefs = preferencesRepository.userPreferences.first()
-            val updated = prefs.detectedBalances.map { acc ->
-                if (acc.sender == sender) acc.copy(reason = newReason) else acc
-            }
-            preferencesRepository.setDetectedBalances(updated)
-            _accountHistory.update { history ->
-                history?.let { h ->
-                    h.copy(
-                        latestBalances = h.latestBalances.map { acc ->
-                            if (acc.sender == sender) acc.copy(reason = newReason) else acc
-                        }
-                    )
+            val rawMessages = SmsInboxScanner.scanRawInboxMessages(context)
+            if (rawMessages.isNotEmpty()) {
+                val result = repository.scanAndImportInbox(rawMessages, isUserTriggered = false)
+                _accountHistoryBySim.value = result.historyBySim
+                val activeId = repository.activeSimProfileId.value
+                _accountHistory.value = result.historyBySim[activeId]
+                val mainBalances = result.historyBySim[SimProfileEntity.MAIN_SIM_ID]?.latestBalances.orEmpty()
+                if (mainBalances.isNotEmpty()) {
+                    preferencesRepository.setDetectedBalances(mainBalances)
                 }
             }
         }
     }
 
-    fun refreshBalances(context: android.content.Context) {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val balances = com.keneni.finance.sms.SmsInboxScanner.scanLatestBalances(context)
-            if (balances.isNotEmpty()) {
-                preferencesRepository.setDetectedBalances(balances)
+    fun updateAccountReason(sender: SmsBankSender, newReason: String, context: Context) {
+        val currentSimId = repository.activeSimProfileId.value
+        viewModelScope.launch {
+            repository.updateSimAccountReason(currentSimId, sender, newReason)
+            if (currentSimId == SimProfileEntity.MAIN_SIM_ID) {
+                val prefs = preferencesRepository.userPreferences.first()
+                val updated = prefs.detectedBalances.map { acc ->
+                    if (acc.sender == sender) acc.copy(reason = newReason) else acc
+                }
+                preferencesRepository.setDetectedBalances(updated)
+            }
+            _accountHistoryBySim.update { bySim ->
+                val current = bySim[currentSimId] ?: return@update bySim
+                val updatedHistory = current.copy(
+                    latestBalances = current.latestBalances.map { acc ->
+                        if (acc.sender == sender) acc.copy(reason = newReason) else acc
+                    }
+                )
+                bySim + (currentSimId to updatedHistory)
             }
         }
     }
 
+    fun refreshBalances(context: Context) {
+        loadAccountHistory(context)
+    }
 
     fun previousMonth() {
         selectedMonthFlow.update { it.minusMonths(1) }
@@ -355,8 +513,26 @@ class DashboardViewModel(
     }
 
     fun saveTransaction(transaction: TransactionEntity) {
+        val activeSimId = repository.activeSimProfileId.value
         viewModelScope.launch {
-            repository.saveTransaction(transaction)
+            val targetTx = if (transaction.id == 0L && transaction.simProfileId == SimProfileEntity.MAIN_SIM_ID) {
+                transaction.copy(simProfileId = activeSimId)
+            } else {
+                transaction
+            }
+            repository.saveTransaction(targetTx)
+        }
+    }
+
+    fun moveTransactionToSim(transactionId: Long, targetSimProfileId: Long) {
+        viewModelScope.launch {
+            repository.moveTransactionToSim(transactionId, targetSimProfileId)
+        }
+    }
+
+    fun moveAccountToSim(sourceSimProfileId: Long, sender: SmsBankSender, targetSimProfileId: Long) {
+        viewModelScope.launch {
+            repository.moveAccountToSim(sourceSimProfileId, sender, targetSimProfileId)
         }
     }
 
@@ -367,8 +543,9 @@ class DashboardViewModel(
     }
 
     fun loadStudentDemoData() {
+        val activeSimId = repository.activeSimProfileId.value
         viewModelScope.launch {
-            repository.loadStudentDemoData()
+            repository.loadStudentDemoData(activeSimId)
         }
     }
 
@@ -381,18 +558,25 @@ class DashboardViewModel(
             allBudgets: List<BudgetEntity> = emptyList(),
             allCats: List<CategoryEntity> = emptyList(),
             hasPromptedSmsPermissions: Boolean = false,
-            detectedBalances: List<com.keneni.finance.sms.DetectedAccountBalance> = emptyList(),
-            smsMovements: List<com.keneni.finance.sms.AccountMovement> = emptyList(),
-            historyLatestBalances: List<com.keneni.finance.sms.DetectedAccountBalance> = emptyList(),
+            detectedBalances: List<DetectedAccountBalance> = emptyList(),
+            smsMovements: List<AccountMovement> = emptyList(),
+            historyLatestBalances: List<DetectedAccountBalance> = emptyList(),
             userName: String = "",
             hasCompletedNamePrompt: Boolean = false,
             languageCode: String = "en",
             hasChosenLanguage: Boolean = false,
             hasCompletedHowToUseGuide: Boolean = false,
             isTotalBalanceHidden: Boolean = false,
-            hiddenAccountIds: Set<String> = emptySet()
+            hiddenAccountIds: Set<String> = emptySet(),
+            activeSimProfileId: Long = SimProfileEntity.MAIN_SIM_ID,
+            activeSimProfile: SimProfileEntity? = null,
+            visibleSimProfiles: List<SimProfileEntity> = emptyList(),
+            allSimProfiles: List<SimProfileEntity> = emptyList(),
+            pendingNewSimPrompt: SimProfileEntity? = null
         ): DashboardUiState {
-            val allTxs = rawAllTxs.filter { it.transaction.isApproved }
+            val allTxs = rawAllTxs.filter {
+                it.transaction.isApproved && it.transaction.simProfileId == activeSimProfileId
+            }
 
             val resolvedBalance = AccountBalanceCalculator.resolve(
                 detectedBalances = detectedBalances,
@@ -420,7 +604,9 @@ class DashboardViewModel(
             }
 
             val monthKey = month.toString()
-            val monthBudgets = allBudgets.filter { it.yearMonth == monthKey }
+            val monthBudgets = allBudgets.filter {
+                it.yearMonth == monthKey && it.simProfileId == activeSimProfileId
+            }
             val overallBudget = monthBudgets.firstOrNull {
                 it.categoryId == BudgetEntity.OVERALL_BUDGET_CATEGORY_ID
             }
@@ -449,7 +635,7 @@ class DashboardViewModel(
                 smsMovements = smsMovements,
                 referenceMonth = month
             )
-            val homeDailySummary = com.keneni.finance.ui.util.DailyTransactionsRanker.computeHomeDailySummary(
+            val homeDailySummary = DailyTransactionsRanker.computeHomeDailySummary(
                 allTransactions = allTxs,
                 today = LocalDate.now()
             )
@@ -483,10 +669,14 @@ class DashboardViewModel(
                 hiddenAccountIds = hiddenAccountIds,
                 trendingExpenditure = trendingExpenditure,
                 homeDailySummary = homeDailySummary,
-                allApprovedTransactions = allTxs
+                allApprovedTransactions = allTxs,
+                activeSimProfileId = activeSimProfileId,
+                activeSimProfile = activeSimProfile,
+                visibleSimProfiles = visibleSimProfiles,
+                allSimProfiles = allSimProfiles,
+                pendingNewSimPrompt = pendingNewSimPrompt
             )
         }
-
     }
 }
 
@@ -499,7 +689,10 @@ data class TransactionsUiState(
     val availableReasonCategories: List<String> = emptyList(),
     val filterState: ActivityFilterState = ActivityFilterState(),
     val categories: List<CategoryEntity> = emptyList(),
-    val pendingSms: List<PendingSmsEntity> = emptyList()
+    val pendingSms: List<PendingSmsEntity> = emptyList(),
+    val activeSimProfileId: Long = SimProfileEntity.MAIN_SIM_ID,
+    val activeSimProfile: SimProfileEntity? = null,
+    val allSimProfiles: List<SimProfileEntity> = emptyList()
 )
 
 class TransactionsViewModel(
@@ -509,15 +702,27 @@ class TransactionsViewModel(
     private val filterStateFlow = MutableStateFlow(ActivityFilterState())
 
     val uiState: StateFlow<TransactionsUiState> = combine(
-        preferencesRepository.userPreferences,
+        combine(
+            repository.activeSimProfileId,
+            repository.allSimProfiles,
+            preferencesRepository.userPreferences
+        ) { activeSimId, profiles, prefs ->
+            Triple(activeSimId, profiles, prefs)
+        },
         repository.allTransactions,
         repository.allCategories,
         repository.allPendingSms,
         filterStateFlow
-    ) { prefs, allTxs, allCats, pendingList, filters ->
-        val approved = filterApprovedChronological(allTxs)
+    ) { (activeSimId, profiles, prefs), allTxs, allCats, pendingList, filters ->
+        val activeProfile = profiles.firstOrNull { it.id == activeSimId }
+            ?: profiles.firstOrNull { it.isDefault && !it.isHidden }
+            ?: profiles.firstOrNull()
+        val effectiveSimId = activeProfile?.id ?: activeSimId
+
+        val simTxs = allTxs.filter { it.transaction.simProfileId == effectiveSimId }
+        val simPending = pendingList.filter { it.simProfileId == effectiveSimId }
+        val approved = filterApprovedChronological(simTxs)
         val availableCats = ActivityFilterEngine.availableReasonCategories(approved)
-        // If selected category was deleted/no longer exists, clear only that chip cleanly
         val effectiveFilters = if (filters.selectedCategory != null &&
             availableCats.none { it.equals(filters.selectedCategory, ignoreCase = true) }
         ) {
@@ -533,7 +738,10 @@ class TransactionsViewModel(
             availableReasonCategories = availableCats,
             filterState = effectiveFilters,
             categories = allCats,
-            pendingSms = pendingList
+            pendingSms = simPending,
+            activeSimProfileId = effectiveSimId,
+            activeSimProfile = activeProfile,
+            allSimProfiles = profiles
         )
     }.stateIn(
         scope = viewModelScope,
@@ -566,8 +774,20 @@ class TransactionsViewModel(
     }
 
     fun saveTransaction(transaction: TransactionEntity) {
+        val activeSimId = repository.activeSimProfileId.value
         viewModelScope.launch {
-            repository.saveTransaction(transaction)
+            val targetTx = if (transaction.id == 0L && transaction.simProfileId == SimProfileEntity.MAIN_SIM_ID) {
+                transaction.copy(simProfileId = activeSimId)
+            } else {
+                transaction
+            }
+            repository.saveTransaction(targetTx)
+        }
+    }
+
+    fun moveTransactionToSim(transactionId: Long, targetSimProfileId: Long) {
+        viewModelScope.launch {
+            repository.moveTransactionToSim(transactionId, targetSimProfileId)
         }
     }
 
@@ -644,7 +864,10 @@ data class AnalyticsUiState(
     val periodExpenseTransactions: List<TransactionWithCategory> = emptyList(),
     val scopedApprovedTransactions: List<TransactionWithCategory> = emptyList(),
     val allApprovedTransactions: List<TransactionWithCategory> = emptyList(),
-    val categories: List<CategoryEntity> = emptyList()
+    val categories: List<CategoryEntity> = emptyList(),
+    val activeSimProfileId: Long = SimProfileEntity.MAIN_SIM_ID,
+    val activeSimProfile: SimProfileEntity? = null,
+    val allSimProfiles: List<SimProfileEntity> = emptyList()
 )
 
 class AnalyticsViewModel(
@@ -659,27 +882,74 @@ class AnalyticsViewModel(
         combine(selectedPeriodFlow, selectedAccountScopeFlow, selectedReviewDateFlow) { period, scope, reviewDate ->
             Triple(period, scope, reviewDate)
         },
-        preferencesRepository.userPreferences,
+        combine(
+            repository.activeSimProfileId,
+            repository.allSimProfiles,
+            repository.allSimAccounts,
+            preferencesRepository.userPreferences
+        ) { activeSimId, profiles, accounts, prefs ->
+            AnalyticsSimInputs(activeSimId, profiles, accounts, prefs)
+        },
         repository.allTransactions,
         repository.allCategories
-    ) { (period, scope, reviewDate), prefs, rawAllTxs, allCats ->
-        val available = StatisticsAnalyticsCalculator.availableAccountScopes(rawAllTxs, prefs.detectedBalances)
+    ) { (period, scope, reviewDate), simInputs, rawAllTxs, allCats ->
+        val (activeSimId, profiles, simAccounts, prefs) = simInputs
+        val activeProfile = profiles.firstOrNull { it.id == activeSimId }
+            ?: profiles.firstOrNull { it.isDefault && !it.isHidden }
+            ?: profiles.firstOrNull()
+        val effectiveSimId = activeProfile?.id ?: activeSimId
+
+        val simTxs = rawAllTxs.filter { it.transaction.simProfileId == effectiveSimId }
+        val simBalances = simAccounts
+            .filter { it.simProfileId == effectiveSimId }
+            .mapNotNull { acc ->
+                val sender = SmsBankSender.entries.firstOrNull {
+                    it.name.equals(acc.senderName, ignoreCase = true)
+                } ?: return@mapNotNull null
+                DetectedAccountBalance(
+                    sender = sender,
+                    balance = acc.balance,
+                    dateEpochMillis = acc.dateEpochMillis,
+                    snippet = acc.snippetMasked,
+                    reason = acc.reason,
+                    simProfileId = acc.simProfileId
+                )
+            }
+            .ifEmpty {
+                if (simAccounts.isEmpty() && effectiveSimId == SimProfileEntity.MAIN_SIM_ID) {
+                    prefs.detectedBalances
+                } else {
+                    emptyList()
+                }
+            }
+
+        val available = StatisticsAnalyticsCalculator.availableAccountScopes(simTxs, simBalances)
         val effectiveScope = if (scope in available) scope else StatisticsAccountScope.AllAccounts
         computeStatistics(
             period = period,
             referenceMonth = YearMonth.now(),
             currencyCode = prefs.currencyCode,
-            rawAllTransactions = rawAllTxs,
+            rawAllTransactions = simTxs,
             categories = allCats,
             referenceDate = LocalDate.now(),
             selectedDailyReviewDate = reviewDate,
             accountScope = effectiveScope,
-            detectedBalances = prefs.detectedBalances
+            detectedBalances = simBalances,
+            activeSimProfileId = effectiveSimId,
+            activeSimProfile = activeProfile,
+            allSimProfiles = profiles
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = AnalyticsUiState()
+    )
+
+    private data class AnalyticsSimInputs(
+        val activeSimId: Long,
+        val profiles: List<SimProfileEntity>,
+        val accounts: List<SimAccountEntity>,
+        val prefs: UserPreferences
     )
 
     fun setPeriod(period: StatisticsPeriod) {
@@ -703,8 +973,20 @@ class AnalyticsViewModel(
     }
 
     fun saveTransaction(transaction: TransactionEntity) {
+        val activeSimId = repository.activeSimProfileId.value
         viewModelScope.launch {
-            repository.saveTransaction(transaction)
+            val targetTx = if (transaction.id == 0L && transaction.simProfileId == SimProfileEntity.MAIN_SIM_ID) {
+                transaction.copy(simProfileId = activeSimId)
+            } else {
+                transaction
+            }
+            repository.saveTransaction(targetTx)
+        }
+    }
+
+    fun moveTransactionToSim(transactionId: Long, targetSimProfileId: Long) {
+        viewModelScope.launch {
+            repository.moveTransactionToSim(transactionId, targetSimProfileId)
         }
     }
 
@@ -738,9 +1020,14 @@ class AnalyticsViewModel(
             referenceDate: LocalDate = LocalDate.now(),
             selectedDailyReviewDate: LocalDate = referenceDate,
             accountScope: StatisticsAccountScope = StatisticsAccountScope.AllAccounts,
-            detectedBalances: List<DetectedAccountBalance> = emptyList()
+            detectedBalances: List<DetectedAccountBalance> = emptyList(),
+            activeSimProfileId: Long = SimProfileEntity.MAIN_SIM_ID,
+            activeSimProfile: SimProfileEntity? = null,
+            allSimProfiles: List<SimProfileEntity> = emptyList()
         ): AnalyticsUiState {
-            val allApproved = rawAllTransactions.filter { it.transaction.isApproved }
+            val allApproved = rawAllTransactions.filter {
+                it.transaction.isApproved && it.transaction.simProfileId == activeSimProfileId
+            }
             val availableScopes = StatisticsAnalyticsCalculator.availableAccountScopes(allApproved, detectedBalances)
             val approvedTxs = StatisticsAnalyticsCalculator.filterTransactionsByAccountScope(allApproved, accountScope)
 
@@ -805,12 +1092,10 @@ class AnalyticsViewModel(
 
             val periodExpense = periodExpenses.sumOf { it.transaction.amount }
 
-            // Primary "Spending by Category" grouping uses Reason Categories (Coffee, Internet, Transport, etc.)
             val spendingReasonSlices = StatisticsAnalyticsCalculator.computeSpendingByReason(periodExpenses)
             val categoryCounts = mutableMapOf<Long, Int>()
             val expenseSlices = spendingReasonSlices.mapIndexed { idx, reasonSlice ->
                 val sliceId = reasonSlice.categoryId?.takeIf { id ->
-                    // Ensure unique slice IDs when multiple distinct reasons share a legacy categoryId
                     spendingReasonSlices.count { it.categoryId == id } == 1
                 } ?: -(idx + 1L)
                 categoryCounts[sliceId] = reasonSlice.transactionCount
@@ -859,7 +1144,10 @@ class AnalyticsViewModel(
                 periodExpenseTransactions = periodExpenses,
                 scopedApprovedTransactions = approvedTxs,
                 allApprovedTransactions = approvedTxs,
-                categories = categories
+                categories = categories,
+                activeSimProfileId = activeSimProfileId,
+                activeSimProfile = activeSimProfile,
+                allSimProfiles = allSimProfiles
             )
         }
     }
@@ -890,20 +1178,24 @@ class BudgetsViewModel(
     private val selectedMonthFlow = MutableStateFlow(YearMonth.now())
 
     val uiState: StateFlow<BudgetsUiState> = combine(
-        selectedMonthFlow,
+        combine(selectedMonthFlow, repository.activeSimProfileId) { month, simId -> month to simId },
         preferencesRepository.userPreferences,
         repository.allBudgets,
         repository.allTransactions,
         repository.allCategories
-    ) { month, prefs, allBudgets, allTxs, allCats ->
+    ) { (month, activeSimId), prefs, allBudgets, allTxs, allCats ->
         val monthKey = month.toString()
-        val monthBudgets = allBudgets.filter { it.yearMonth == monthKey }
+        val monthBudgets = allBudgets.filter {
+            it.yearMonth == monthKey && it.simProfileId == activeSimId
+        }
         val overallBudget = monthBudgets.firstOrNull {
             it.categoryId == BudgetEntity.OVERALL_BUDGET_CATEGORY_ID
         }
 
         val monthExpenses = allTxs.filter {
-            it.transaction.type == TransactionType.EXPENSE &&
+            it.transaction.isApproved &&
+                it.transaction.simProfileId == activeSimId &&
+                it.transaction.type == TransactionType.EXPENSE &&
                 FinanceFormatters.toYearMonth(it.transaction.dateEpochMillis) == month
         }
         val totalSpent = monthExpenses.sumOf { it.transaction.amount }
@@ -949,8 +1241,9 @@ class BudgetsViewModel(
 
     fun saveBudget(categoryId: Long, limitAmount: Double) {
         val monthKey = selectedMonthFlow.value.toString()
+        val activeSimId = repository.activeSimProfileId.value
         viewModelScope.launch {
-            repository.upsertBudget(monthKey, categoryId, limitAmount)
+            repository.upsertBudget(monthKey, categoryId, limitAmount, activeSimId)
         }
     }
 
@@ -984,17 +1277,18 @@ class CategoriesViewModel(
     private val pendingErrorFlow = MutableStateFlow<CategoryValidationError?>(null)
 
     val uiState: StateFlow<CategoriesUiState> = combine(
-        selectedTypeFlow,
+        combine(selectedTypeFlow, repository.activeSimProfileId) { type, simId -> type to simId },
         repository.allCategories,
         repository.allTransactions,
         preferencesRepository.userPreferences,
         pendingErrorFlow
-    ) { selectedType, allCats, allTxs, prefs, editError ->
+    ) { (selectedType, activeSimId), allCats, allTxs, prefs, editError ->
         val catIdByKey = allCats.associate { (it.name.trim().lowercase() to it.type) to it.id }
         val counts = mutableMapOf<Long, Int>()
         val totals = mutableMapOf<Long, Double>()
         for (item in allTxs) {
             val tx = item.transaction
+            if (!tx.isApproved || tx.simProfileId != activeSimId) continue
             val targetCatId = if (tx.isCategoryPinned) {
                 tx.categoryId
             } else {
@@ -1096,23 +1390,45 @@ class CategoriesViewModel(
 class NotificationsViewModel(
     private val repository: FinanceRepository
 ) : ViewModel() {
-    val notifications: StateFlow<List<com.keneni.finance.data.local.entity.NotificationEntity>> =
-        repository.allNotifications.stateIn(
+    val simProfiles: StateFlow<List<SimProfileEntity>> =
+        repository.allSimProfiles.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
         )
 
-    val unreadCount: StateFlow<Int> =
-        repository.unreadNotificationCount.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = 0
-        )
+    val activeSimProfileId: StateFlow<Long> = repository.activeSimProfileId
+
+    val notifications: StateFlow<List<NotificationEntity>> = combine(
+        repository.allNotifications,
+        repository.activeSimProfileId,
+        repository.allSimProfiles
+    ) { allNotifs, activeSimId, profiles ->
+        val hiddenIds = profiles.filter { it.isHidden }.map { it.id }.toSet()
+        allNotifs.filter { it.simProfileId == activeSimId && it.simProfileId !in hiddenIds }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val unreadCount: StateFlow<Int> = combine(
+        repository.allNotifications,
+        repository.activeSimProfileId,
+        repository.allSimProfiles
+    ) { allNotifs, activeSimId, profiles ->
+        val hiddenIds = profiles.filter { it.isHidden }.map { it.id }.toSet()
+        allNotifs.count { !it.isRead && it.simProfileId == activeSimId && it.simProfileId !in hiddenIds }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = 0
+    )
 
     fun markAllRead() {
+        val activeSimId = repository.activeSimProfileId.value
         viewModelScope.launch {
-            repository.markAllNotificationsRead()
+            repository.markAllNotificationsRead(activeSimId)
         }
     }
 

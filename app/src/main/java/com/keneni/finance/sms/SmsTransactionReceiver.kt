@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import com.keneni.finance.FinanceApplication
 import com.keneni.finance.MainActivity
 import com.keneni.finance.data.local.FinanceDatabase
+import com.keneni.finance.data.local.entity.SimProfileEntity
 import com.keneni.finance.data.preferences.UserPreferencesRepository
 import com.keneni.finance.data.repository.FinanceRepository
 import kotlinx.coroutines.CoroutineScope
@@ -25,10 +26,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Local-only SMS BroadcastReceiver protected by BROADCAST_SMS permission.
- * Parses incoming alerts strictly when:
- * 1) RECEIVE_SMS runtime permission is granted, AND
- * 2) User has opted in via the Settings SMS detection switch.
- * Detected incoming credits are saved as PENDING records only and system notifications are posted.
+ * Resolves the receiving SIM subscription/slot/masked fingerprint strictly so
+ * secondary or borrowed SIM traffic never mixes into Main SIM.
  */
 class SmsTransactionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
@@ -43,6 +42,8 @@ class SmsTransactionReceiver : BroadcastReceiver() {
         val smsMessages = Telephony.Sms.Intents.getMessagesFromIntent(intent)
         if (smsMessages.isNullOrEmpty()) return
 
+        val subId = SimIdentityUtils.resolveSubscriptionIdFromIntent(intent)
+        val slotIndex = SimIdentityUtils.resolveSlotIndexFromIntent(intent)
         val groupedBySender = smsMessages.groupBy { it.originatingAddress.orEmpty() }
         val pendingResult = goAsync()
 
@@ -57,24 +58,59 @@ class SmsTransactionReceiver : BroadcastReceiver() {
                 val repository = app?.container?.financeRepository
                     ?: FinanceRepository(FinanceDatabase.getInstance(context.applicationContext))
 
+                val (activeSubs, defaultSmsSubId) = SimSubscriptionHelper.readActiveSubscriptions(context.applicationContext)
+                if (activeSubs.isNotEmpty()) {
+                    repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId)
+                }
+                val matchedSub = subId?.let { id -> activeSubs.firstOrNull { it.subscriptionId == id } }
+
                 for ((sender, parts) in groupedBySender) {
                     val fullBody = parts.joinToString(separator = "") { it.messageBody.orEmpty() }
                     val timestampMillis = parts.firstOrNull()?.timestampMillis
                         ?.takeIf { it > 0L }
                         ?: System.currentTimeMillis()
 
-                    val parsed = LocalSmsTransactionParser.parseMovementAlert(
+                    val parsedMovement = LocalSmsTransactionParser.parseMovementAlert(
                         rawSender = sender,
                         body = fullBody,
-                        timestampMillis = timestampMillis
+                        timestampMillis = timestampMillis,
+                        subscriptionId = subId,
+                        simSlotIndex = slotIndex ?: matchedSub?.slotIndex
                     )
-                    if (parsed != null) {
-                        val imported = repository.importSmsMovements(
-                            movements = listOf(parsed),
-                            isLiveSms = true
+                    val parsedBalance = LocalSmsTransactionParser.parseBalanceAlert(
+                        rawSender = sender,
+                        body = fullBody,
+                        timestampMillis = timestampMillis,
+                        subscriptionId = subId,
+                        simSlotIndex = slotIndex ?: matchedSub?.slotIndex
+                    )
+
+                    if (parsedMovement == null && parsedBalance == null) continue
+
+                    val simProfile = repository.resolveSimProfileForSms(
+                        subscriptionId = subId,
+                        slotIndex = slotIndex ?: matchedSub?.slotIndex,
+                        carrierName = matchedSub?.carrierName,
+                        maskedNumber = matchedSub?.maskedNumber,
+                        smsFingerprintMasked = parsedBalance?.simFingerprintMasked
+                            ?: parsedMovement?.simFingerprintMasked
+                    )
+
+                    if (parsedBalance != null) {
+                        repository.saveSimAccountBalance(
+                            simProfileId = simProfile.id,
+                            detected = parsedBalance.copy(simProfileId = simProfile.id)
                         )
-                        if (imported > 0) {
-                            postSystemNotification(context, parsed)
+                    }
+
+                    if (parsedMovement != null) {
+                        val imported = repository.importSmsMovements(
+                            movements = listOf(parsedMovement),
+                            isLiveSms = true,
+                            explicitSimProfileId = simProfile.id
+                        )
+                        if (imported > 0 && !simProfile.isHidden) {
+                            postSystemNotification(context, parsedMovement, simProfile)
                         }
                     }
                 }
@@ -84,7 +120,11 @@ class SmsTransactionReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun postSystemNotification(context: Context, movement: ParsedSmsMovement) {
+    private fun postSystemNotification(
+        context: Context,
+        movement: ParsedSmsMovement,
+        simProfile: SimProfileEntity
+    ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 return
@@ -115,12 +155,18 @@ class SmsTransactionReceiver : BroadcastReceiver() {
 
         val sign = if (movement.isIncoming) "+" else "-"
         val amtStr = String.format(java.util.Locale.US, "%.2f", movement.amount)
-        val reasonPart = movement.reason.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+        val simTag = SimIdentityUtils.scrubRawNumbers(simProfile.name)
+        val maskedHint = SimIdentityUtils.maskDigitsOnly(simProfile.maskedNumber)
+            ?.let { " ($it)" }
+            .orEmpty()
+        val reasonPart = movement.reason.takeIf { it.isNotBlank() }
+            ?.let { " · ${SimIdentityUtils.scrubRawNumbers(it)}" }
+            .orEmpty()
 
         val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("New ${movement.sender.displayName} movement added")
-            .setContentText("${sign}ETB $amtStr$reasonPart · Tap to review/edit")
+            .setContentTitle("[$simTag] New ${movement.sender.displayName} movement")
+            .setContentText("${sign}ETB $amtStr$reasonPart · $simTag$maskedHint")
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()

@@ -12,10 +12,84 @@ import com.keneni.finance.data.local.entity.CategoryEntity
 import com.keneni.finance.data.local.entity.HandledSmsKeyEntity
 import com.keneni.finance.data.local.entity.NotificationEntity
 import com.keneni.finance.data.local.entity.PendingSmsEntity
+import com.keneni.finance.data.local.entity.SimAccountEntity
+import com.keneni.finance.data.local.entity.SimProfileEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
 import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface SimProfileDao {
+    @Query("SELECT * FROM sim_profiles ORDER BY isDefault DESC, isUnknownBucket ASC, slotIndex ASC, id ASC")
+    fun observeAllSimProfiles(): Flow<List<SimProfileEntity>>
+
+    @Query("SELECT * FROM sim_profiles ORDER BY isDefault DESC, isUnknownBucket ASC, slotIndex ASC, id ASC")
+    suspend fun getAllSimProfilesSnapshot(): List<SimProfileEntity>
+
+    @Query("SELECT * FROM sim_profiles WHERE id = :id LIMIT 1")
+    suspend fun getSimProfileById(id: Long): SimProfileEntity?
+
+    @Query("SELECT * FROM sim_profiles WHERE subscriptionId = :subId LIMIT 1")
+    suspend fun findBySubscriptionId(subId: Int): SimProfileEntity?
+
+    @Query("SELECT * FROM sim_profiles WHERE isUnknownBucket = 1 LIMIT 1")
+    suspend fun findUnknownBucket(): SimProfileEntity?
+
+    @Query("SELECT * FROM sim_profiles WHERE isDefault = 1 AND isUnknownBucket = 0 LIMIT 1")
+    suspend fun getDefaultSimProfile(): SimProfileEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSimProfile(profile: SimProfileEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(profiles: List<SimProfileEntity>)
+
+    @Update
+    suspend fun updateSimProfile(profile: SimProfileEntity)
+
+    @Query("UPDATE sim_profiles SET isDefault = 0")
+    suspend fun clearDefaultFlag()
+
+    @Query("UPDATE sim_profiles SET isDefault = 1, isHidden = 0 WHERE id = :id")
+    suspend fun setDefaultFlag(id: Long)
+
+    @Query("DELETE FROM sim_profiles")
+    suspend fun deleteAllSimProfiles()
+}
+
+@Dao
+interface SimAccountDao {
+    @Query("SELECT * FROM sim_accounts ORDER BY simProfileId ASC, dateEpochMillis DESC")
+    fun observeAllSimAccounts(): Flow<List<SimAccountEntity>>
+
+    @Query("SELECT * FROM sim_accounts WHERE simProfileId = :simProfileId ORDER BY dateEpochMillis DESC")
+    fun observeSimAccountsForProfile(simProfileId: Long): Flow<List<SimAccountEntity>>
+
+    @Query("SELECT * FROM sim_accounts ORDER BY simProfileId ASC, dateEpochMillis DESC")
+    suspend fun getAllSimAccountsSnapshot(): List<SimAccountEntity>
+
+    @Query("SELECT * FROM sim_accounts WHERE simProfileId = :simProfileId ORDER BY dateEpochMillis DESC")
+    suspend fun getAccountsForProfileSnapshot(simProfileId: Long): List<SimAccountEntity>
+
+    @Query("SELECT * FROM sim_accounts WHERE simProfileId = :simProfileId AND senderName = :senderName LIMIT 1")
+    suspend fun getAccount(simProfileId: Long, senderName: String): SimAccountEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSimAccount(account: SimAccountEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(accounts: List<SimAccountEntity>)
+
+    @Query("UPDATE sim_accounts SET reason = :reason WHERE simProfileId = :simProfileId AND senderName = :senderName")
+    suspend fun updateAccountReason(simProfileId: Long, senderName: String, reason: String)
+
+    @Query("DELETE FROM sim_accounts WHERE simProfileId = :simProfileId AND senderName = :senderName")
+    suspend fun deleteAccount(simProfileId: Long, senderName: String)
+
+    @Query("DELETE FROM sim_accounts")
+    suspend fun deleteAllSimAccounts()
+}
 
 @Dao
 interface CategoryDao {
@@ -93,6 +167,12 @@ interface TransactionDao {
     @Query("UPDATE transactions SET categoryId = :targetCategoryId, title = :targetTitle, isCategoryPinned = 1 WHERE categoryId = :oldCategoryId")
     suspend fun reassignCategoryWithTitleAndPin(oldCategoryId: Long, targetCategoryId: Long, targetTitle: String): Int
 
+    @Query("UPDATE transactions SET simProfileId = :targetSimProfileId WHERE id = :transactionId")
+    suspend fun moveTransactionToSim(transactionId: Long, targetSimProfileId: Long): Int
+
+    @Query("UPDATE transactions SET simProfileId = :targetSimProfileId WHERE simProfileId = :sourceSimProfileId AND LOWER(paymentMethod) = LOWER(:paymentMethod)")
+    suspend fun moveAccountTransactionsToSim(sourceSimProfileId: Long, paymentMethod: String, targetSimProfileId: Long): Int
+
     @Query("DELETE FROM transactions")
     suspend fun deleteAllTransactions()
 }
@@ -141,6 +221,9 @@ interface PendingSmsDao {
     @Query("UPDATE pending_sms SET detectedReason = :reason WHERE id = :id")
     suspend fun updateDetectedReason(id: Long, reason: String)
 
+    @Query("UPDATE pending_sms SET simProfileId = :targetSimProfileId WHERE simProfileId = :sourceSimProfileId AND LOWER(senderName) = LOWER(:senderName)")
+    suspend fun movePendingAccountToSim(sourceSimProfileId: Long, senderName: String, targetSimProfileId: Long): Int
+
     @Query("DELETE FROM pending_sms WHERE id = :id")
     suspend fun deleteById(id: Long): Int
 
@@ -171,8 +254,14 @@ interface NotificationDao {
     @Query("UPDATE notifications SET isRead = 1")
     suspend fun markAllAsRead()
 
+    @Query("UPDATE notifications SET isRead = 1 WHERE simProfileId = :simProfileId")
+    suspend fun markAllAsReadForSim(simProfileId: Long)
+
     @Query("UPDATE notifications SET isRead = 1 WHERE id = :id")
     suspend fun markAsRead(id: Long)
+
+    @Query("UPDATE notifications SET simProfileId = :targetSimProfileId WHERE simProfileId = :sourceSimProfileId AND (title LIKE '%' || :senderToken || '%' OR message LIKE '%' || :senderToken || '%')")
+    suspend fun moveAccountNotificationsToSim(sourceSimProfileId: Long, targetSimProfileId: Long, senderToken: String): Int
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertNotification(notification: NotificationEntity): Long
@@ -180,5 +269,3 @@ interface NotificationDao {
     @Query("DELETE FROM notifications")
     suspend fun deleteAllNotifications()
 }
-
-

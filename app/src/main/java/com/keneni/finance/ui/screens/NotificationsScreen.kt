@@ -45,7 +45,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.keneni.finance.data.local.entity.NotificationEntity
+import com.keneni.finance.data.local.entity.SimProfileEntity
 import com.keneni.finance.ui.components.PaynoBackground
+import com.keneni.finance.ui.components.SimInlineBadge
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.util.LocalStrings
@@ -61,10 +63,14 @@ fun NotificationsRoute(
 ) {
     val notifications by viewModel.notifications.collectAsStateWithLifecycle()
     val unreadCount by viewModel.unreadCount.collectAsStateWithLifecycle()
+    val simProfiles by viewModel.simProfiles.collectAsStateWithLifecycle()
+    val activeSimId by viewModel.activeSimProfileId.collectAsStateWithLifecycle()
 
     NotificationsScreen(
         notifications = notifications,
         unreadCount = unreadCount,
+        simProfiles = simProfiles,
+        activeSimProfileId = activeSimId,
         onNavigateBack = onNavigateBack,
         onMarkAllRead = viewModel::markAllRead,
         onMarkRead = viewModel::markRead
@@ -75,6 +81,8 @@ fun NotificationsRoute(
 fun NotificationsScreen(
     notifications: List<NotificationEntity>,
     unreadCount: Int,
+    simProfiles: List<SimProfileEntity> = emptyList(),
+    activeSimProfileId: Long = SimProfileEntity.MAIN_SIM_ID,
     onNavigateBack: () -> Unit,
     onMarkAllRead: () -> Unit,
     onMarkRead: (Long) -> Unit
@@ -134,6 +142,12 @@ fun NotificationsScreen(
                                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onBackground
                             )
+                            val activeSim = remember(simProfiles, activeSimProfileId) {
+                                simProfiles.firstOrNull { it.id == activeSimProfileId }
+                            }
+                            if (activeSim != null && simProfiles.size > 1) {
+                                SimInlineBadge(profile = activeSim)
+                            }
                             if (unreadCount > 0) {
                                 Surface(
                                     shape = CircleShape,
@@ -200,9 +214,13 @@ fun NotificationsScreen(
                             contentPadding = PaddingValues(bottom = 90.dp)
                         ) {
                             items(notifications, key = { it.id }) { notif ->
+                                val notifSim = remember(simProfiles, notif.simProfileId) {
+                                    if (simProfiles.size > 1) simProfiles.firstOrNull { it.id == notif.simProfileId } else null
+                                }
                                 NotificationCard(
                                     notification = notif,
                                     dateTimeFormatter = dateTimeFormatter,
+                                    simProfile = notifSim,
                                     onClick = {
                                         if (!notif.isRead) {
                                             onMarkRead(notif.id)
@@ -222,6 +240,7 @@ fun NotificationsScreen(
 fun NotificationCard(
     notification: NotificationEntity,
     dateTimeFormatter: DateTimeFormatter,
+    simProfile: SimProfileEntity? = null,
     onClick: () -> Unit
 ) {
     val financeColors = LocalFinanceColors.current
@@ -298,6 +317,10 @@ fun NotificationCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (simProfile != null) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    SimInlineBadge(profile = simProfile)
+                }
             }
 
             if (!notification.isRead) {

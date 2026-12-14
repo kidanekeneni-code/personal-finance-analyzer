@@ -12,6 +12,8 @@ import com.keneni.finance.data.local.dao.CategoryDao
 import com.keneni.finance.data.local.dao.HandledSmsKeyDao
 import com.keneni.finance.data.local.dao.NotificationDao
 import com.keneni.finance.data.local.dao.PendingSmsDao
+import com.keneni.finance.data.local.dao.SimAccountDao
+import com.keneni.finance.data.local.dao.SimProfileDao
 import com.keneni.finance.data.local.dao.TransactionDao
 import com.keneni.finance.data.local.entity.BudgetEntity
 import com.keneni.finance.data.local.entity.CategoryEntity
@@ -19,10 +21,14 @@ import com.keneni.finance.data.local.entity.FinanceTypeConverters
 import com.keneni.finance.data.local.entity.HandledSmsKeyEntity
 import com.keneni.finance.data.local.entity.NotificationEntity
 import com.keneni.finance.data.local.entity.PendingSmsEntity
+import com.keneni.finance.data.local.entity.SimAccountEntity
+import com.keneni.finance.data.local.entity.SimProfileEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
 
 @Database(
     entities = [
+        SimProfileEntity::class,
+        SimAccountEntity::class,
         CategoryEntity::class,
         TransactionEntity::class,
         BudgetEntity::class,
@@ -30,11 +36,13 @@ import com.keneni.finance.data.local.entity.TransactionEntity
         HandledSmsKeyEntity::class,
         NotificationEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 @TypeConverters(FinanceTypeConverters::class)
 abstract class FinanceDatabase : RoomDatabase() {
+    abstract fun simProfileDao(): SimProfileDao
+    abstract fun simAccountDao(): SimAccountDao
     abstract fun categoryDao(): CategoryDao
     abstract fun transactionDao(): TransactionDao
     abstract fun budgetDao(): BudgetDao
@@ -134,6 +142,76 @@ abstract class FinanceDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `sim_profiles` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `subscriptionId` INTEGER DEFAULT NULL,
+                        `slotIndex` INTEGER DEFAULT NULL,
+                        `name` TEXT NOT NULL,
+                        `carrierName` TEXT DEFAULT NULL,
+                        `maskedNumber` TEXT DEFAULT NULL,
+                        `colorHex` INTEGER NOT NULL,
+                        `iconKey` TEXT NOT NULL,
+                        `isDefault` INTEGER NOT NULL DEFAULT 0,
+                        `isHidden` INTEGER NOT NULL DEFAULT 0,
+                        `isUnknownBucket` INTEGER NOT NULL DEFAULT 0,
+                        `needsNamingPrompt` INTEGER NOT NULL DEFAULT 0,
+                        `createdAt` INTEGER NOT NULL,
+                        `lastSeenAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_sim_profiles_subscriptionId` ON `sim_profiles` (`subscriptionId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_sim_profiles_isDefault` ON `sim_profiles` (`isDefault`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_sim_profiles_isUnknownBucket` ON `sim_profiles` (`isUnknownBucket`)")
+
+                val now = System.currentTimeMillis()
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO `sim_profiles`
+                    (`id`, `subscriptionId`, `slotIndex`, `name`, `carrierName`, `maskedNumber`, `colorHex`, `iconKey`, `isDefault`, `isHidden`, `isUnknownBucket`, `needsNamingPrompt`, `createdAt`, `lastSeenAt`)
+                    VALUES (1, NULL, 0, 'Main SIM', NULL, NULL, 4280640491, 'sim_1', 1, 0, 0, 0, $now, $now)
+                    """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `sim_accounts` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `simProfileId` INTEGER NOT NULL DEFAULT 1,
+                        `senderName` TEXT NOT NULL,
+                        `balance` REAL NOT NULL,
+                        `dateEpochMillis` INTEGER NOT NULL,
+                        `snippetMasked` TEXT NOT NULL DEFAULT '',
+                        `accountDigitsMasked` TEXT NOT NULL DEFAULT '',
+                        `reason` TEXT NOT NULL DEFAULT '',
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_sim_accounts_simProfileId_senderName` ON `sim_accounts` (`simProfileId`, `senderName`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_sim_accounts_simProfileId` ON `sim_accounts` (`simProfileId`)")
+
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `simProfileId` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `smsSubscriptionId` INTEGER DEFAULT NULL")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_simProfileId` ON `transactions` (`simProfileId`)")
+
+                db.execSQL("DROP INDEX IF EXISTS `index_budgets_yearMonth_categoryId`")
+                db.execSQL("ALTER TABLE `budgets` ADD COLUMN `simProfileId` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_budgets_yearMonth_categoryId_simProfileId` ON `budgets` (`yearMonth`, `categoryId`, `simProfileId`)")
+
+                db.execSQL("ALTER TABLE `pending_sms` ADD COLUMN `simProfileId` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `pending_sms` ADD COLUMN `smsSubscriptionId` INTEGER DEFAULT NULL")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_pending_sms_simProfileId` ON `pending_sms` (`simProfileId`)")
+
+                db.execSQL("ALTER TABLE `notifications` ADD COLUMN `simProfileId` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_notifications_simProfileId` ON `notifications` (`simProfileId`)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: FinanceDatabase? = null
 
@@ -151,7 +229,8 @@ abstract class FinanceDatabase : RoomDatabase() {
                         MIGRATION_4_5,
                         MIGRATION_5_6,
                         MIGRATION_6_7,
-                        MIGRATION_7_8
+                        MIGRATION_7_8,
+                        MIGRATION_8_9
                     )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()

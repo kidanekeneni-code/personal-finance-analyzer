@@ -74,6 +74,7 @@ import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
 import com.keneni.finance.ui.components.FinanceCard
 import com.keneni.finance.ui.components.GlowingIndicatorDot
+import com.keneni.finance.ui.components.SimInlineBadge
 import com.keneni.finance.ui.components.TransactionDetailSheet
 import com.keneni.finance.ui.components.TransactionEditorSheet
 import com.keneni.finance.ui.components.TransactionRowItem
@@ -104,6 +105,7 @@ fun TransactionsRoute(
         uiState = uiState,
         onSaveTransaction = viewModel::saveTransaction,
         onDeleteTransaction = viewModel::deleteTransaction,
+        onMoveTransactionToSim = viewModel::moveTransactionToSim,
         onUpdatePendingReason = viewModel::updatePendingSmsReason,
         onApprovePending = viewModel::approvePendingSms,
         onApprovePendingWithEdits = viewModel::approvePendingWithEdits,
@@ -122,6 +124,7 @@ fun TransactionsScreen(
     uiState: TransactionsUiState,
     onSaveTransaction: (TransactionEntity) -> Unit,
     onDeleteTransaction: (Long) -> Unit,
+    onMoveTransactionToSim: (Long, Long) -> Unit = { _, _ -> },
     onUpdatePendingReason: (Long, String) -> Unit = { _, _ -> },
     onApprovePending: (Long, Long?, String?) -> Unit = { _, _, _ -> },
     onApprovePendingWithEdits: (Long, TransactionEntity) -> Unit = { _, _ -> },
@@ -174,6 +177,8 @@ fun TransactionsScreen(
             categories = uiState.categories,
             currencyCode = uiState.currencyCode,
             existingTransaction = existing,
+            simProfiles = uiState.allSimProfiles,
+            activeSimProfileId = uiState.activeSimProfileId,
             onDismiss = { editingTransaction = null },
             onSave = { tx ->
                 onSaveTransaction(tx)
@@ -202,13 +207,17 @@ fun TransactionsScreen(
                 paymentMethod = pending.senderName,
                 source = TransactionSource.SMS,
                 isApproved = true,
-                createdAt = pending.createdAt
+                createdAt = pending.createdAt,
+                simProfileId = pending.simProfileId,
+                smsSubscriptionId = pending.smsSubscriptionId
             )
         }
         TransactionEditorSheet(
             categories = uiState.categories,
             currencyCode = uiState.currencyCode,
             existingTransaction = prefilledTx,
+            simProfiles = uiState.allSimProfiles,
+            activeSimProfileId = pending.simProfileId,
             onDismiss = { editingPendingItem = null },
             onSave = { editedTx ->
                 onApprovePendingWithEdits(pending.id, editedTx)
@@ -231,6 +240,11 @@ fun TransactionsScreen(
             },
             onDelete = { id ->
                 onDeleteTransaction(id)
+                selectedDetailItem = null
+            },
+            simProfiles = uiState.allSimProfiles,
+            onMoveToSim = { txId, targetSimId ->
+                onMoveTransactionToSim(txId, targetSimId)
                 selectedDetailItem = null
             }
         )
@@ -258,11 +272,21 @@ fun TransactionsScreen(
                 Column(
                     verticalArrangement = Arrangement.spacedBy(tokens.spacing.xxs)
                 ) {
-                    Text(
-                        text = strings.navActivity,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = strings.navActivity,
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        val activeSim = uiState.activeSimProfile
+                        if (activeSim != null && uiState.allSimProfiles.size > 1) {
+                            SimInlineBadge(profile = activeSim)
+                        }
+                    }
                     Text(
                         text = if (uiState.transactions.isEmpty()) {
                             strings.activityEmptySubtitle

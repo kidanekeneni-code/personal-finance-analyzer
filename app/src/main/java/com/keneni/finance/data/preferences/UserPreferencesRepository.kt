@@ -33,8 +33,8 @@ data class UserPreferences(
     val isTotalBalanceHidden: Boolean = false,
     val hiddenAccountIds: Set<String> = emptySet()
 ) {
-    fun isAccountHidden(sender: SmsBankSender): Boolean =
-        accountVisibilityKey(sender) in hiddenAccountIds
+    fun isAccountHidden(sender: SmsBankSender, simProfileId: Long = 1L): Boolean =
+        accountVisibilityKey(sender, simProfileId) in hiddenAccountIds
 
     fun isAccountHidden(accountKey: String): Boolean =
         normalizeAccountKey(accountKey) in hiddenAccountIds
@@ -45,7 +45,8 @@ data class UserPreferences(
     companion object {
         const val DEFAULT_CURRENCY = "ETB"
 
-        fun accountVisibilityKey(sender: SmsBankSender): String = sender.name
+        fun accountVisibilityKey(sender: SmsBankSender, simProfileId: Long = 1L): String =
+            if (simProfileId == 1L) sender.name else "SIM_${simProfileId}_${sender.name}"
 
         fun normalizeAccountKey(accountKey: String): String =
             accountKey.trim().uppercase(Locale.US)
@@ -200,8 +201,8 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
         }
     }
 
-    suspend fun setAccountBalanceHidden(sender: SmsBankSender, hidden: Boolean) {
-        setAccountBalanceHidden(UserPreferences.accountVisibilityKey(sender), hidden)
+    suspend fun setAccountBalanceHidden(sender: SmsBankSender, hidden: Boolean, simProfileId: Long = 1L) {
+        setAccountBalanceHidden(UserPreferences.accountVisibilityKey(sender, simProfileId), hidden)
     }
 
     suspend fun setAccountBalanceHidden(accountKey: String, hidden: Boolean) {
@@ -222,8 +223,8 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
         }
     }
 
-    suspend fun toggleAccountBalanceHidden(sender: SmsBankSender) {
-        toggleAccountBalanceHidden(UserPreferences.accountVisibilityKey(sender))
+    suspend fun toggleAccountBalanceHidden(sender: SmsBankSender, simProfileId: Long = 1L) {
+        toggleAccountBalanceHidden(UserPreferences.accountVisibilityKey(sender, simProfileId))
     }
 
     suspend fun toggleAccountBalanceHidden(accountKey: String) {

@@ -3,23 +3,57 @@ package com.keneni.finance.sms
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.database.Cursor
 import android.net.Uri
 import android.provider.Telephony
 import androidx.core.content.ContextCompat
 
 /**
- * Scans the device's local SMS inbox to extract the latest account balance per allowlisted bank provider.
+ * Scans the device's local SMS inbox to extract balances & history while probing
+ * subscription identity (`sub_id` / `subscription_id`) safely with fallback for OEMs
+ * or older providers that omit those columns.
  * Completely offline, local-only, never transmits data over the network.
- * Does not create transactions; strictly for display in the "My accounts" section.
  */
 object SmsInboxScanner {
 
     private val INBOX_URI: Uri = Telephony.Sms.Inbox.CONTENT_URI
 
-    fun scanLatestBalances(
+    private fun openInboxCursor(context: Context): Cursor? {
+        val sortOrder = "${Telephony.Sms.DATE} DESC"
+        val candidateProjections = listOf(
+            arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.SUBSCRIPTION_ID),
+            arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, "subscription_id"),
+            arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE)
+        )
+        for (projection in candidateProjections) {
+            val cursor = runCatching {
+                context.contentResolver.query(INBOX_URI, projection, null, null, sortOrder)
+            }.getOrNull()
+            if (cursor != null) {
+                return cursor
+            }
+        }
+        return null
+    }
+
+    private fun readSubscriptionId(cursor: Cursor): Int? {
+        val subCol = listOf(
+            Telephony.Sms.SUBSCRIPTION_ID,
+            "subscription_id",
+            "sim_id"
+        ).firstNotNullOfOrNull { name ->
+            val idx = cursor.getColumnIndex(name)
+            if (idx >= 0) idx else null
+        } ?: return null
+
+        val value = runCatching { cursor.getInt(subCol) }.getOrNull() ?: return null
+        return value.takeIf { it >= 0 }
+    }
+
+    fun scanRawInboxMessages(
         context: Context,
         maxMessagesToInspect: Int = 500
-    ): List<DetectedAccountBalance> {
+    ): List<RawSmsMessage> {
         val hasPermission = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.READ_SMS
@@ -29,24 +63,9 @@ object SmsInboxScanner {
             return emptyList()
         }
 
-        val latestPerProvider = linkedMapOf<SmsBankSender, DetectedAccountBalance>()
-
+        val messages = mutableListOf<RawSmsMessage>()
         runCatching {
-            val projection = arrayOf(
-                Telephony.Sms.ADDRESS,
-                Telephony.Sms.BODY,
-                Telephony.Sms.DATE
-            )
-
-            val sortOrder = "${Telephony.Sms.DATE} DESC"
-
-            context.contentResolver.query(
-                INBOX_URI,
-                projection,
-                null,
-                null,
-                sortOrder
-            )?.use { cursor ->
+            openInboxCursor(context)?.use { cursor ->
                 val addressIdx = cursor.getColumnIndex(Telephony.Sms.ADDRESS)
                 val bodyIdx = cursor.getColumnIndex(Telephony.Sms.BODY)
                 val dateIdx = cursor.getColumnIndex(Telephony.Sms.DATE)
@@ -57,75 +76,69 @@ object SmsInboxScanner {
                     val address = if (addressIdx >= 0) cursor.getString(addressIdx) else null
                     val body = if (bodyIdx >= 0) cursor.getString(bodyIdx) else null
                     val date = if (dateIdx >= 0) cursor.getLong(dateIdx) else System.currentTimeMillis()
-
-                    val detected = LocalSmsTransactionParser.parseBalanceAlert(
-                        rawSender = address,
-                        body = body,
-                        timestampMillis = date
+                    val subId = readSubscriptionId(cursor)
+                    val sender = LocalSmsTransactionParser.matchAllowlistedSender(address)
+                    val fingerprint = if (sender != null) {
+                        SimIdentityUtils.extractMaskedAccountFingerprint(sender, body)
+                    } else {
+                        null
+                    }
+                    messages.add(
+                        RawSmsMessage(
+                            address = address,
+                            body = body,
+                            dateEpochMillis = date,
+                            subscriptionId = subId,
+                            simSlotIndex = null,
+                            simFingerprintMasked = fingerprint
+                        )
                     )
-
-                    if (detected != null) {
-                        // Because messages are traversed newest-first, the first match per provider is the latest
-                        if (!latestPerProvider.containsKey(detected.sender)) {
-                            latestPerProvider[detected.sender] = detected
-                        }
-                    }
-
-                    // If all 4 allowlisted banks are detected, no need to inspect further
-                    if (latestPerProvider.size >= SmsBankSender.entries.size) {
-                        break
-                    }
                 }
             }
         }
+        return messages
+    }
 
-        return latestPerProvider.values.toList()
+    /**
+     * Scans the SMS inbox and extracts the latest balance per (sender, subscriptionId/fingerprint)
+     * so multiple SIMs are never merged before SIM resolution.
+     */
+    fun scanLatestBalances(
+        context: Context,
+        maxMessagesToInspect: Int = 500
+    ): List<DetectedAccountBalance> {
+        val messages = scanRawInboxMessages(context, maxMessagesToInspect)
+        if (messages.isEmpty()) return emptyList()
+
+        // Key by (sender, subId ?: -1, fingerprint.orEmpty()) so dual SIM balances remain distinct
+        val latestPerSimAndProvider = linkedMapOf<Triple<SmsBankSender, Int, String>, DetectedAccountBalance>()
+        for (msg in messages) {
+            val detected = LocalSmsTransactionParser.parseBalanceAlert(
+                rawSender = msg.address,
+                body = msg.body,
+                timestampMillis = msg.dateEpochMillis,
+                subscriptionId = msg.subscriptionId,
+                simSlotIndex = msg.simSlotIndex
+            ) ?: continue
+
+            val subKey = detected.subscriptionId ?: -1
+            val fpKey = if (subKey >= 0) "" else detected.simFingerprintMasked.orEmpty()
+            val key = Triple(detected.sender, subKey, fpKey)
+            if (!latestPerSimAndProvider.containsKey(key)) {
+                latestPerSimAndProvider[key] = detected
+            }
+        }
+        return latestPerSimAndProvider.values.toList()
     }
 
     fun scanAccountHistory(
         context: Context,
         maxMessagesToInspect: Int = 500
     ): ParsedAccountHistory {
-        val hasPermission = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_SMS
-        ) == PackageManager.PERMISSION_GRANTED
-
-        if (!hasPermission) {
+        val messages = scanRawInboxMessages(context, maxMessagesToInspect)
+        if (messages.isEmpty()) {
             return ParsedAccountHistory(emptyList(), emptyMap(), emptyMap())
         }
-
-        val messages = mutableListOf<RawSmsMessage>()
-        runCatching {
-            val projection = arrayOf(
-                Telephony.Sms.ADDRESS,
-                Telephony.Sms.BODY,
-                Telephony.Sms.DATE
-            )
-            val sortOrder = "${Telephony.Sms.DATE} DESC"
-
-            context.contentResolver.query(
-                INBOX_URI,
-                projection,
-                null,
-                null,
-                sortOrder
-            )?.use { cursor ->
-                val addressIdx = cursor.getColumnIndex(Telephony.Sms.ADDRESS)
-                val bodyIdx = cursor.getColumnIndex(Telephony.Sms.BODY)
-                val dateIdx = cursor.getColumnIndex(Telephony.Sms.DATE)
-
-                var count = 0
-                while (cursor.moveToNext() && count < maxMessagesToInspect) {
-                    count++
-                    val address = if (addressIdx >= 0) cursor.getString(addressIdx) else null
-                    val body = if (bodyIdx >= 0) cursor.getString(bodyIdx) else null
-                    val date = if (dateIdx >= 0) cursor.getLong(dateIdx) else System.currentTimeMillis()
-                    messages.add(RawSmsMessage(address, body, date))
-                }
-            }
-        }
-
         return LocalSmsTransactionParser.parseAccountHistory(messages)
     }
 }

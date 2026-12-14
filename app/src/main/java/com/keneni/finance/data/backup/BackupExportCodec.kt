@@ -1,10 +1,15 @@
 package com.keneni.finance.data.backup
 
+import com.keneni.finance.data.local.ReasonCategoryClassifier
 import com.keneni.finance.data.local.entity.CategoryEntity
+import com.keneni.finance.data.local.entity.SimAccountEntity
+import com.keneni.finance.data.local.entity.SimProfileEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionSource
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.preferences.UserPreferences
+import com.keneni.finance.sms.SimBadgePalette
+import com.keneni.finance.sms.SimIdentityUtils
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -21,21 +26,27 @@ data class ValidatedBackupData(
     val exportedAtEpochMillis: Long,
     val categories: List<CategoryEntity>,
     val transactions: List<TransactionEntity>,
-    val settings: BackupSettingsSnapshot
+    val settings: BackupSettingsSnapshot,
+    val simProfiles: List<SimProfileEntity> = emptyList(),
+    val simAccounts: List<SimAccountEntity> = emptyList()
 )
 
 /**
- * Pure Kotlin CSV and JSON backup codec with strict schema validation and zero Android dependencies.
+ * Pure Kotlin CSV and JSON backup codec with strict schema validation,
+ * SIM profile support, strict number masking, and zero Android dependencies.
  */
 object BackupExportCodec {
     const val CURRENT_BACKUP_VERSION = 1
     const val APP_IDENTIFIER = "Personal Finance Analyzer"
     const val CSV_HEADER = "date,type,amount,category,reason,source"
+    const val CSV_HEADER_WITH_SIM = "date,type,amount,category,reason,source,sim_profile,sim_masked"
 
     fun encodeApprovedTransactionsCsv(
         transactions: List<TransactionEntity>,
         categoriesById: Map<Long, CategoryEntity>,
-        zoneId: ZoneId = ZoneId.systemDefault()
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        simProfilesById: Map<Long, SimProfileEntity> = emptyMap(),
+        includeSimColumns: Boolean = simProfilesById.isNotEmpty()
     ): String {
         val dateFormatter = DateTimeFormatter.ISO_LOCAL_DATE
         val approvedSorted = transactions
@@ -46,7 +57,7 @@ object BackupExportCodec {
             )
 
         val sb = StringBuilder()
-        sb.appendLine(CSV_HEADER)
+        sb.appendLine(if (includeSimColumns) CSV_HEADER_WITH_SIM else CSV_HEADER)
         for (tx in approvedSorted) {
             val isoDate = Instant.ofEpochMilli(tx.dateEpochMillis)
                 .atZone(zoneId)
@@ -58,16 +69,27 @@ object BackupExportCodec {
                 !tx.title.equals(categoryName, ignoreCase = true) -> tx.title
                 else -> ""
             }
-            val description = com.keneni.finance.data.local.ReasonCategoryClassifier.stripReasonLabelPrefixesAndDigits(rawReason, tx.type)
-            val row = listOf(
+            val cleanDescription = SimIdentityUtils.scrubRawNumbers(
+                ReasonCategoryClassifier.stripReasonLabelPrefixesAndDigits(rawReason, tx.type)
+            )
+            val cols = mutableListOf(
                 csvEscape(isoDate),
                 csvEscape(tx.type.name),
                 String.format(Locale.US, "%.2f", tx.amount),
                 csvEscape(categoryName),
-                csvEscape(description),
+                csvEscape(cleanDescription),
                 csvEscape(tx.source.label)
-            ).joinToString(",")
-            sb.appendLine(row)
+            )
+            if (includeSimColumns) {
+                val simProfile = simProfilesById[tx.simProfileId]
+                val simName = SimIdentityUtils.scrubRawNumbers(
+                    simProfile?.name ?: SimProfileEntity.MAIN_SIM_DEFAULT_NAME
+                )
+                val simMasked = SimIdentityUtils.maskDigitsOnly(simProfile?.maskedNumber).orEmpty()
+                cols.add(csvEscape(simName))
+                cols.add(csvEscape(simMasked))
+            }
+            sb.appendLine(cols.joinToString(","))
         }
         return sb.toString()
     }
@@ -90,8 +112,11 @@ object BackupExportCodec {
         categories: List<CategoryEntity>,
         transactions: List<TransactionEntity>,
         settings: BackupSettingsSnapshot,
-        exportedAtEpochMillis: Long = System.currentTimeMillis()
+        exportedAtEpochMillis: Long = System.currentTimeMillis(),
+        simProfiles: List<SimProfileEntity> = emptyList(),
+        simAccounts: List<SimAccountEntity> = emptyList()
     ): String {
+        val profilesById = simProfiles.associateBy { it.id }
         val sb = StringBuilder()
         sb.append("{\n")
         sb.append("  \"app\": ").append(jsonString(APP_IDENTIFIER)).append(",\n")
@@ -103,6 +128,60 @@ object BackupExportCodec {
         sb.append("    \"currencyCode\": ").append(jsonString(settings.currencyCode)).append(",\n")
         sb.append("    \"isDarkTheme\": ").append(settings.isDarkTheme).append("\n")
         sb.append("  },\n")
+
+        if (simProfiles.isNotEmpty()) {
+            sb.append("  \"simProfiles\": [")
+            sb.append('\n')
+            simProfiles.forEachIndexed { idx, profile ->
+                val safeMasked = SimIdentityUtils.maskDigitsOnly(profile.maskedNumber)
+                val safeName = SimIdentityUtils.scrubRawNumbers(profile.name)
+                    .ifBlank { SimProfileEntity.MAIN_SIM_DEFAULT_NAME }
+                val safeCarrier = profile.carrierName?.let { SimIdentityUtils.formatCarrierOrLabel(it) }
+                sb.append("    {\n")
+                sb.append("      \"id\": ").append(profile.id).append(",\n")
+                if (profile.slotIndex != null) {
+                    sb.append("      \"slotIndex\": ").append(profile.slotIndex).append(",\n")
+                }
+                sb.append("      \"name\": ").append(jsonString(safeName)).append(",\n")
+                if (!safeCarrier.isNullOrBlank()) {
+                    sb.append("      \"carrierName\": ").append(jsonString(safeCarrier)).append(",\n")
+                }
+                if (safeMasked != null) {
+                    sb.append("      \"maskedNumber\": ").append(jsonString(safeMasked)).append(",\n")
+                }
+                sb.append("      \"colorHex\": ").append(profile.colorHex).append(",\n")
+                sb.append("      \"iconKey\": ").append(jsonString(profile.iconKey)).append(",\n")
+                sb.append("      \"isDefault\": ").append(profile.isDefault).append(",\n")
+                sb.append("      \"isHidden\": ").append(profile.isHidden).append(",\n")
+                sb.append("      \"isUnknownBucket\": ").append(profile.isUnknownBucket).append("\n")
+                sb.append("    }")
+                if (idx < simProfiles.lastIndex) sb.append(',')
+                sb.append('\n')
+            }
+            sb.append("  ],\n")
+        }
+
+        if (simAccounts.isNotEmpty()) {
+            sb.append("  \"simAccounts\": [")
+            sb.append('\n')
+            simAccounts.forEachIndexed { idx, acc ->
+                val safeSnippet = SimIdentityUtils.scrubRawNumbers(acc.snippetMasked)
+                val safeDigits = SimIdentityUtils.maskDigitsOnly(acc.accountDigitsMasked).orEmpty()
+                val safeReason = SimIdentityUtils.scrubRawNumbers(acc.reason)
+                sb.append("    {\n")
+                sb.append("      \"simProfileId\": ").append(acc.simProfileId).append(",\n")
+                sb.append("      \"senderName\": ").append(jsonString(acc.senderName)).append(",\n")
+                sb.append("      \"balance\": ").append(acc.balance).append(",\n")
+                sb.append("      \"dateEpochMillis\": ").append(acc.dateEpochMillis).append(",\n")
+                sb.append("      \"snippetMasked\": ").append(jsonString(safeSnippet)).append(",\n")
+                sb.append("      \"accountDigitsMasked\": ").append(jsonString(safeDigits)).append(",\n")
+                sb.append("      \"reason\": ").append(jsonString(safeReason)).append("\n")
+                sb.append("    }")
+                if (idx < simAccounts.lastIndex) sb.append(',')
+                sb.append('\n')
+            }
+            sb.append("  ],\n")
+        }
 
         sb.append("  \"categories\": [")
         if (categories.isNotEmpty()) sb.append('\n')
@@ -124,6 +203,11 @@ object BackupExportCodec {
         sb.append("  \"transactions\": [")
         if (transactions.isNotEmpty()) sb.append('\n')
         transactions.forEachIndexed { idx, tx ->
+            val simProfile = profilesById[tx.simProfileId]
+            val simMasked = SimIdentityUtils.maskDigitsOnly(simProfile?.maskedNumber)
+            val safeCounterpartyMasked = SimIdentityUtils.maskDigitsOnly(tx.counterpartyAccountMasked)
+                ?: tx.counterpartyAccountMasked?.takeIf { it.contains("•") || it.contains("*") }
+            val safeNote = SimIdentityUtils.scrubRawNumbers(tx.note)
             sb.append("    {\n")
             sb.append("      \"id\": ").append(tx.id).append(",\n")
             sb.append("      \"title\": ").append(jsonString(tx.title)).append(",\n")
@@ -131,15 +215,22 @@ object BackupExportCodec {
             sb.append("      \"type\": ").append(jsonString(tx.type.name)).append(",\n")
             sb.append("      \"categoryId\": ").append(tx.categoryId).append(",\n")
             sb.append("      \"dateEpochMillis\": ").append(tx.dateEpochMillis).append(",\n")
-            sb.append("      \"note\": ").append(jsonString(tx.note)).append(",\n")
-            sb.append("      \"reason\": ").append(jsonString(tx.note)).append(",\n")
+            sb.append("      \"note\": ").append(jsonString(safeNote)).append(",\n")
+            sb.append("      \"reason\": ").append(jsonString(safeNote)).append(",\n")
             sb.append("      \"paymentMethod\": ").append(jsonString(tx.paymentMethod)).append(",\n")
             sb.append("      \"source\": ").append(jsonString(tx.source.name)).append(",\n")
             sb.append("      \"isApproved\": ").append(tx.isApproved).append(",\n")
             sb.append("      \"isCategoryPinned\": ").append(tx.isCategoryPinned).append(",\n")
+            sb.append("      \"simProfileId\": ").append(tx.simProfileId).append(",\n")
+            if (simProfile != null) {
+                sb.append("      \"simProfileName\": ").append(jsonString(SimIdentityUtils.scrubRawNumbers(simProfile.name))).append(",\n")
+            }
+            if (simMasked != null) {
+                sb.append("      \"simMasked\": ").append(jsonString(simMasked)).append(",\n")
+            }
             sb.append("      \"createdAt\": ").append(tx.createdAt)
-            if (tx.counterpartyAccountMasked != null) {
-                sb.append(",\n      \"counterpartyAccountMasked\": ").append(jsonString(tx.counterpartyAccountMasked))
+            if (safeCounterpartyMasked != null) {
+                sb.append(",\n      \"counterpartyAccountMasked\": ").append(jsonString(safeCounterpartyMasked))
             }
             sb.append("\n    }")
             if (idx < transactions.lastIndex) sb.append(',')
@@ -175,6 +266,79 @@ object BackupExportCodec {
             throw IllegalArgumentException("Invalid currency setting in backup.")
         }
         val isDarkTheme = settingsObj.optionalBoolean("isDarkTheme", true)
+
+        val simProfiles = mutableListOf<SimProfileEntity>()
+        val seenProfileIds = HashSet<Long>()
+        val simProfileArray = parsed.optionalArray("simProfiles")
+        if (simProfileArray != null) {
+            for ((index, element) in simProfileArray.withIndex()) {
+                val obj = element.asObject("SIM profile #$index must be an object.")
+                val id = obj.requireLong("id")
+                if (id <= 0L) throw IllegalArgumentException("SIM profile #$index has invalid ID: $id")
+                if (!seenProfileIds.add(id)) {
+                    throw IllegalArgumentException("Duplicate SIM profile ID in backup: $id")
+                }
+                val rawName = obj.requireString("name")
+                val safeName = SimIdentityUtils.scrubRawNumbers(rawName).ifBlank { "SIM $id" }
+                val slotIndex = obj.optionalNullableInt("slotIndex")
+                val carrier = obj.optionalNullableString("carrierName")?.let {
+                    SimIdentityUtils.formatCarrierOrLabel(it)
+                }?.takeIf { it.isNotBlank() }
+                val maskedNumber = SimIdentityUtils.maskDigitsOnly(obj.optionalNullableString("maskedNumber"))
+                val colorHex = obj.optionalLong("colorHex", SimBadgePalette.nextAccentColor(index))
+                val iconKey = obj.optionalString("iconKey", SimBadgePalette.defaultIconForSlot(slotIndex))
+                val isDefault = obj.optionalBoolean("isDefault", id == SimProfileEntity.MAIN_SIM_ID)
+                val isHidden = obj.optionalBoolean("isHidden", false)
+                val isUnknownBucket = obj.optionalBoolean("isUnknownBucket", false)
+                simProfiles.add(
+                    SimProfileEntity(
+                        id = id,
+                        subscriptionId = null, // hardware subscriptionId is re-bound locally on device
+                        slotIndex = slotIndex,
+                        name = safeName,
+                        carrierName = carrier,
+                        maskedNumber = maskedNumber,
+                        colorHex = colorHex,
+                        iconKey = iconKey,
+                        isDefault = isDefault,
+                        isHidden = isHidden,
+                        isUnknownBucket = isUnknownBucket,
+                        needsNamingPrompt = false
+                    )
+                )
+            }
+        }
+
+        val simAccounts = mutableListOf<SimAccountEntity>()
+        val simAccountArray = parsed.optionalArray("simAccounts")
+        if (simAccountArray != null) {
+            for ((index, element) in simAccountArray.withIndex()) {
+                val obj = element.asObject("SIM account #$index must be an object.")
+                val simProfileId = obj.optionalLong("simProfileId", SimProfileEntity.MAIN_SIM_ID)
+                val senderName = obj.requireString("senderName")
+                val balance = obj.requireDouble("balance")
+                if (!balance.isFinite() || balance < 0.0) {
+                    throw IllegalArgumentException("SIM account #$index has invalid balance.")
+                }
+                val dateEpochMillis = obj.optionalLong("dateEpochMillis", exportedAt)
+                val snippetMasked = SimIdentityUtils.scrubRawNumbers(obj.optionalString("snippetMasked", ""))
+                val accountDigitsMasked = SimIdentityUtils.maskDigitsOnly(
+                    obj.optionalString("accountDigitsMasked", "")
+                ).orEmpty()
+                val reason = SimIdentityUtils.scrubRawNumbers(obj.optionalString("reason", ""))
+                simAccounts.add(
+                    SimAccountEntity(
+                        simProfileId = simProfileId,
+                        senderName = senderName,
+                        balance = balance,
+                        dateEpochMillis = dateEpochMillis,
+                        snippetMasked = snippetMasked,
+                        accountDigitsMasked = accountDigitsMasked,
+                        reason = reason
+                    )
+                )
+            }
+        }
 
         val categoryArray = parsed.requireArray("categories")
         val categories = mutableListOf<CategoryEntity>()
@@ -251,7 +415,7 @@ object BackupExportCodec {
 
             val legacyNote = obj.optionalString("note", "")
             val reasonField = obj.optionalString("reason", "")
-            val note = if (reasonField.isNotEmpty()) reasonField else legacyNote
+            val note = SimIdentityUtils.scrubRawNumbers(if (reasonField.isNotEmpty()) reasonField else legacyNote)
             val paymentMethod = obj.optionalString("paymentMethod", "Cash")
 
             val sourceRaw = obj.requireString("source")
@@ -261,7 +425,11 @@ object BackupExportCodec {
             val isApproved = obj.requireBoolean("isApproved")
             val isCategoryPinned = obj.optionalBoolean("isCategoryPinned", false)
             val createdAt = obj.optionalLong("createdAt", dateEpochMillis)
-            val counterpartyAccountMasked = obj.optionalNullableString("counterpartyAccountMasked")
+            val rawCounterparty = obj.optionalNullableString("counterpartyAccountMasked")
+            val counterpartyAccountMasked = SimIdentityUtils.maskDigitsOnly(rawCounterparty)
+                ?: rawCounterparty?.takeIf { it.contains("•") || it.contains("*") }
+            val simProfileId = obj.optionalLong("simProfileId", SimProfileEntity.MAIN_SIM_ID)
+                .coerceAtLeast(SimProfileEntity.MAIN_SIM_ID)
 
             transactions.add(
                 TransactionEntity(
@@ -277,7 +445,8 @@ object BackupExportCodec {
                     isApproved = isApproved,
                     createdAt = createdAt,
                     counterpartyAccountMasked = counterpartyAccountMasked,
-                    isCategoryPinned = isCategoryPinned
+                    isCategoryPinned = isCategoryPinned,
+                    simProfileId = simProfileId
                 )
             )
         }
@@ -291,7 +460,9 @@ object BackupExportCodec {
                 smsDetectionEnabled = smsDetectionEnabled,
                 currencyCode = currencyCode,
                 isDarkTheme = isDarkTheme
-            )
+            ),
+            simProfiles = simProfiles,
+            simAccounts = simAccounts
         )
     }
 
@@ -344,6 +515,13 @@ private fun JsonNode.Obj.requireArray(key: String): List<JsonNode> {
         ?: throw IllegalArgumentException("Field '$key' must be an array.")
 }
 
+private fun JsonNode.Obj.optionalArray(key: String): List<JsonNode>? {
+    val value = entries[key] ?: return null
+    if (value is JsonNode.Null) return null
+    return (value as? JsonNode.Arr)?.items
+        ?: throw IllegalArgumentException("Field '$key' must be an array.")
+}
+
 private fun JsonNode.Obj.requireString(key: String): String {
     val value = entries[key] ?: throw IllegalArgumentException("Missing required field: $key")
     return (value as? JsonNode.Str)?.value
@@ -380,6 +558,15 @@ private fun JsonNode.Obj.requireInt(key: String): Int {
         throw IllegalArgumentException("Field '$key' is out of range.")
     }
     return longVal.toInt()
+}
+
+private fun JsonNode.Obj.optionalNullableInt(key: String): Int? {
+    val value = entries[key] ?: return null
+    if (value is JsonNode.Null) return null
+    val raw = (value as? JsonNode.Num)?.raw
+        ?: throw IllegalArgumentException("Field '$key' must be an integer.")
+    return raw.toIntOrNull()
+        ?: throw IllegalArgumentException("Field '$key' is not a valid integer.")
 }
 
 private fun JsonNode.Obj.requireLong(key: String): Long {

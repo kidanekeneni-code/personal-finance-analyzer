@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.SimCard
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -62,10 +63,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,6 +91,7 @@ import com.keneni.finance.BuildConfig
 import com.keneni.finance.R
 import com.keneni.finance.data.backup.ValidatedBackupData
 import com.keneni.finance.ui.components.FinanceCard
+import com.keneni.finance.ui.components.SimManagerOverlay
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
@@ -123,6 +127,10 @@ fun SettingsRoute(
 
     var hasSmsPermission by remember { mutableStateOf(checkReceiveSmsPermission()) }
     var smsStatusNotice by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshSimSubscriptions(context)
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -308,7 +316,10 @@ fun SettingsRoute(
                 arrayOf("application/json", "text/plain", "application/octet-stream")
             )
         },
-        onUpdateUserName = viewModel::setUserName
+        onUpdateUserName = viewModel::setUserName,
+        onUpdateSimProfile = viewModel::updateSimProfileConfig,
+        onSetSimHidden = viewModel::setSimProfileHidden,
+        onSetDefaultSim = viewModel::setDefaultSimProfile
     )
 }
 
@@ -328,14 +339,32 @@ fun SettingsScreen(
     onExportCsv: () -> Unit = {},
     onBackupJson: () -> Unit = {},
     onRestoreJson: () -> Unit = {},
-    onUpdateUserName: (String) -> Unit = {}
+    onUpdateUserName: (String) -> Unit = {},
+    onUpdateSimProfile: (Long, String, Long, String) -> Unit = { _, _, _, _ -> },
+    onSetSimHidden: (Long, Boolean) -> Unit = { _, _ -> },
+    onSetDefaultSim: (Long) -> Unit = {}
 ) {
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
     val strings = LocalStrings.current
     var showEditNameDialog by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
+    var showSimManager by rememberSaveable { mutableStateOf(false) }
     var editNameInput by remember(uiState.userName) { mutableStateOf(uiState.userName) }
+
+    if (showSimManager) {
+        SimManagerOverlay(
+            profiles = uiState.simProfiles,
+            accountCounts = uiState.simAccountCounts,
+            transactionCounts = uiState.simTransactionCounts,
+            isDarkTheme = uiState.isDarkTheme,
+            onNavigateBack = { showSimManager = false },
+            onUpdateSimProfile = onUpdateSimProfile,
+            onSetSimHidden = onSetSimHidden,
+            onSetDefaultSim = onSetDefaultSim
+        )
+        return
+    }
 
     if (showLanguageDialog) {
         AlertDialog(
@@ -714,6 +743,55 @@ fun SettingsScreen(
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = strings.settingsCategoriesDesc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+
+                // SIM Profiles Manager card
+                item(key = "settings_sim_profiles") {
+                    FinanceCard(contentPadding = 16.dp) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { showSimManager = true }
+                                .padding(vertical = 4.dp)
+                                .testTag("settings_sim_profiles_row"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SimCard,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.sim.settingsSimProfilesTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                val simCount = uiState.simProfiles.size
+                                val desc = if (simCount > 0) {
+                                    "${strings.sim.settingsSimProfilesDesc} ($simCount)"
+                                } else {
+                                    strings.sim.settingsSimProfilesDesc
+                                }
+                                Text(
+                                    text = desc,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
