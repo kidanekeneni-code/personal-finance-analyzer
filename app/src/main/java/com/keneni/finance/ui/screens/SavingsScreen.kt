@@ -63,8 +63,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.keneni.finance.data.local.entity.SavingsGoalEntity
 import com.keneni.finance.ui.components.AddSavingsContributionDialog
+import com.keneni.finance.ui.components.AdjustDailyLimitDialog
 import com.keneni.finance.ui.components.CategoryDeltaBarsChart
 import com.keneni.finance.ui.components.FinanceCard
+import com.keneni.finance.ui.components.IncomeToSavingsPromptDialog
 import com.keneni.finance.ui.components.PlanComparisonGroupedBarChart
 import com.keneni.finance.ui.components.PlannedVsActualLineChart
 import com.keneni.finance.ui.components.SavingsGoalWizardSheet
@@ -72,6 +74,8 @@ import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.theme.RichPathCardElevated
 import com.keneni.finance.ui.theme.RichPathSurface
+import com.keneni.finance.ui.util.DailyLimitStatus
+import com.keneni.finance.ui.util.DailySpendingLimitSummary
 import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.util.GoalPaceStatus
 import com.keneni.finance.ui.util.LocalStrings
@@ -117,7 +121,12 @@ fun SavingsRoute(
         onDeleteGoal = viewModel::deleteGoal,
         onToggleReserveSavings = viewModel::setReserveSavingsInRunway,
         onDismissTip = viewModel::dismissRoutineTip,
-        onComparePlans = viewModel::compareTwoPlans
+        onComparePlans = viewModel::compareTwoPlans,
+        onSetManualDailyLimit = viewModel::setManualDailyLimit,
+        onApplyIncomeToSavings = { txId, goalId, amount, note ->
+            viewModel.applyIncomeToSavings(context, txId, goalId, amount, note)
+        },
+        onDismissIncomeSavingsPrompt = viewModel::dismissIncomeSavingsPrompt
     )
 }
 
@@ -133,7 +142,10 @@ fun SavingsScreen(
     onDeleteGoal: (Long) -> Unit,
     onToggleReserveSavings: (Boolean) -> Unit,
     onDismissTip: (String) -> Unit,
-    onComparePlans: (Long, Long) -> SavingsPlanComparison?
+    onComparePlans: (Long, Long) -> SavingsPlanComparison?,
+    onSetManualDailyLimit: (Long, Double?) -> Unit = { _, _ -> },
+    onApplyIncomeToSavings: (Long, Long, Double, String) -> Unit = { _, _, _, _ -> },
+    onDismissIncomeSavingsPrompt: (Long) -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val v114 = LocalV114Strings.current
@@ -153,6 +165,7 @@ fun SavingsScreen(
     var editingGoal by remember { mutableStateOf<SavingsGoalEntity?>(null) }
     var contributingGoal by remember { mutableStateOf<SavingsGoalEntity?>(null) }
     var deletingGoal by remember { mutableStateOf<SavingsGoalEntity?>(null) }
+    var showAdjustDailyLimitDialog by remember { mutableStateOf(false) }
 
     val activeDisplayGoal = remember(uiState.goals, selectedGoalId, uiState.activeGoal) {
         uiState.goals.firstOrNull { it.id == selectedGoalId } ?: uiState.activeGoal
@@ -240,6 +253,44 @@ fun SavingsScreen(
             },
             containerColor = if (financeColors.isDark) RichPathSurface else MaterialTheme.colorScheme.surface,
             shape = RoundedCornerShape(20.dp)
+        )
+    }
+
+    if (showAdjustDailyLimitDialog && uiState.activeGoal != null) {
+        val targetGoal = uiState.activeGoal
+        AdjustDailyLimitDialog(
+            summary = uiState.dailySpendingLimit,
+            currencyCode = uiState.currencyCode,
+            onSaveManualLimit = { limit ->
+                onSetManualDailyLimit(targetGoal.id, limit)
+                showAdjustDailyLimitDialog = false
+            },
+            onResetToAuto = {
+                onSetManualDailyLimit(targetGoal.id, null)
+                showAdjustDailyLimitDialog = false
+            },
+            onDismiss = { showAdjustDailyLimitDialog = false }
+        )
+    }
+
+    if (
+        !showWizard &&
+        editingGoal == null &&
+        contributingGoal == null &&
+        deletingGoal == null &&
+        !showAdjustDailyLimitDialog &&
+        uiState.pendingIncomeSavingsPrompt != null &&
+        uiState.activeGoal != null
+    ) {
+        val incomeTx = uiState.pendingIncomeSavingsPrompt
+        val goal = uiState.activeGoal
+        IncomeToSavingsPromptDialog(
+            transaction = incomeTx,
+            goal = goal,
+            currencyCode = uiState.currencyCode,
+            onAddAll = { onApplyIncomeToSavings(incomeTx.id, goal.id, incomeTx.amount, incomeTx.title) },
+            onAddPart = { part -> onApplyIncomeToSavings(incomeTx.id, goal.id, part, incomeTx.title) },
+            onNotNow = { onDismissIncomeSavingsPrompt(incomeTx.id) }
         )
     }
 
@@ -424,6 +475,21 @@ fun SavingsScreen(
                                 }
                             }
 
+                            // 1b. Daily spending limit (full card with manual override + gentle near/over warning)
+                            if (uiState.dailySpendingLimit.hasValidLimit || uiState.activeGoal != null) {
+                                item(key = "daily_spending_limit_card") {
+                                    DailySpendingLimitCard(
+                                        summary = uiState.dailySpendingLimit,
+                                        currencyCode = uiState.currencyCode,
+                                        canAdjust = uiState.activeGoal != null,
+                                        onAdjustClick = { showAdjustDailyLimitDialog = true },
+                                        onResetAutoClick = {
+                                            uiState.activeGoal?.let { onSetManualDailyLimit(it.id, null) }
+                                        }
+                                    )
+                                }
+                            }
+
                             // 2. Money runway & daily routine prediction (NO battery bar)
                             item(key = "money_runway_card") {
                                 MoneyRunwayPredictionCard(
@@ -574,6 +640,173 @@ fun SavingsScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DailySpendingLimitCard(
+    summary: DailySpendingLimitSummary,
+    currencyCode: String,
+    canAdjust: Boolean,
+    onAdjustClick: () -> Unit,
+    onResetAutoClick: () -> Unit
+) {
+    val v114 = LocalV114Strings.current
+    val financeColors = LocalFinanceColors.current
+
+    val limitStr = FinanceFormatters.formatMoney(summary.dailyLimit, currencyCode)
+    val spentStr = FinanceFormatters.formatMoney(summary.spentToday, currencyCode)
+    val remainingStr = FinanceFormatters.formatMoney(summary.remainingToday, currencyCode)
+    val overStr = FinanceFormatters.formatMoney(summary.overByToday, currencyCode)
+    val barProgress = summary.usageRatio.toFloat().coerceIn(0f, 1f)
+    val barColor = when (summary.status) {
+        DailyLimitStatus.OVER_LIMIT -> financeColors.expense
+        DailyLimitStatus.NEAR_LIMIT -> financeColors.warning
+        DailyLimitStatus.SAFE -> MaterialTheme.colorScheme.primary
+    }
+
+    FinanceCard(
+        contentPadding = 18.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("savings_daily_limit_card")
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = v114.dailyLimitCardTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (summary.isManualOverride) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                        } else {
+                            financeColors.chartGrid
+                        }
+                    ) {
+                        Text(
+                            text = if (summary.isManualOverride) v114.manualLimitBadge else v114.autoLimitBadge,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (summary.isManualOverride) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                if (canAdjust) {
+                    TextButton(
+                        onClick = onAdjustClick,
+                        modifier = Modifier.testTag("savings_adjust_daily_limit_button")
+                    ) {
+                        Text(v114.adjustDailyLimitButton, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+
+            if (summary.hasValidLimit) {
+                Text(
+                    text = v114.dailyLimitStatement(limitStr),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.testTag("savings_daily_limit_statement")
+                )
+
+                LinearProgressIndicator(
+                    progress = { barProgress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(7.dp)
+                        .clip(RoundedCornerShape(999.dp)),
+                    color = barColor,
+                    trackColor = financeColors.chartGrid,
+                    strokeCap = StrokeCap.Round
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = v114.dailyLimitSpentOfToday(spentStr, limitStr),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (summary.status != DailyLimitStatus.OVER_LIMIT) {
+                        Text(
+                            text = v114.dailyLimitRemainingToday(remainingStr),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = barColor
+                        )
+                    }
+                }
+
+                if (summary.status == DailyLimitStatus.NEAR_LIMIT || summary.status == DailyLimitStatus.OVER_LIMIT) {
+                    val bannerBg = if (summary.status == DailyLimitStatus.OVER_LIMIT) {
+                        financeColors.expense.copy(alpha = 0.12f)
+                    } else {
+                        financeColors.warningContainer
+                    }
+                    val bannerFg = if (summary.status == DailyLimitStatus.OVER_LIMIT) {
+                        financeColors.expense
+                    } else {
+                        financeColors.warning
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = bannerBg,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("savings_daily_limit_warning_banner")
+                    ) {
+                        Text(
+                            text = if (summary.status == DailyLimitStatus.OVER_LIMIT) {
+                                v114.dailyLimitOverWarning(overStr)
+                            } else {
+                                v114.dailyLimitNearWarning(remainingStr)
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = bannerFg,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                        )
+                    }
+                }
+
+                if (summary.isManualOverride) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(
+                            onClick = onResetAutoClick,
+                            modifier = Modifier.testTag("savings_reset_auto_limit_inline_button")
+                        ) {
+                            Text(
+                                text = v114.resetToAutoLimitButton,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = v114.runwayCalibratingBody,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }

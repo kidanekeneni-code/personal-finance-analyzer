@@ -3,6 +3,7 @@ package com.keneni.finance.ui.util
 import com.keneni.finance.data.local.ReasonCategoryClassifier
 import com.keneni.finance.data.local.entity.SavingsContributionEntity
 import com.keneni.finance.data.local.entity.SavingsGoalEntity
+import com.keneni.finance.data.local.entity.SimProfileEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
@@ -118,6 +119,24 @@ data class SavingsPlanComparison(
     val planA: SavingsGoalResultSummary,
     val planB: SavingsGoalResultSummary,
     val sharedCategoryNames: List<String>
+)
+
+enum class DailyLimitStatus {
+    SAFE,
+    NEAR_LIMIT,
+    OVER_LIMIT
+}
+
+data class DailySpendingLimitSummary(
+    val dailyLimit: Double = 0.0,
+    val autoCalculatedLimit: Double = 0.0,
+    val isManualOverride: Boolean = false,
+    val spentToday: Double = 0.0,
+    val remainingToday: Double = 0.0,
+    val overByToday: Double = 0.0,
+    val usageRatio: Double = 0.0,
+    val status: DailyLimitStatus = DailyLimitStatus.SAFE,
+    val hasValidLimit: Boolean = false
 )
 
 /**
@@ -679,5 +698,168 @@ object SavingsAndRunwayCalculator {
             planB = summaryB,
             sharedCategoryNames = sharedCats
         )
+    }
+
+    const val MIN_INCOME_SAVINGS_PROMPT_AMOUNT: Double = 10.0
+
+    /**
+     * Computes today's recommended daily spending limit from available balance,
+     * goal reserve, remaining days to target, and spending routine — respecting
+     * an optional user manual override on the active goal.
+     */
+    fun computeDailySpendingLimit(
+        simTransactions: List<TransactionWithCategory>,
+        simBalances: List<DetectedAccountBalance>,
+        activeGoal: SavingsGoalEntity?,
+        allSimGoals: List<SavingsGoalEntity> = listOfNotNull(activeGoal),
+        reserveSavingsInRunway: Boolean = true,
+        referenceDate: LocalDate = LocalDate.now(),
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): DailySpendingLimitSummary {
+        val runway = computeMoneyRunway(
+            simTransactions = simTransactions,
+            simBalances = simBalances,
+            activeGoals = allSimGoals,
+            reserveSavingsInRunway = reserveSavingsInRunway,
+            referenceDate = referenceDate,
+            zoneId = zoneId
+        )
+
+        val approved = simTransactions.filter { it.transaction.isApproved }
+        val ownedLabels = simBalances
+            .map { ProviderRegistry.findByKey(it.canonicalAccountKey)?.shortLabel ?: it.accountDisplayName }
+            .toSet()
+
+        val spentToday = approved
+            .filter { item ->
+                val tx = item.transaction
+                if (tx.type != TransactionType.EXPENSE || tx.excludeFromRunway) return@filter false
+                val txDate = Instant.ofEpochMilli(tx.dateEpochMillis).atZone(zoneId).toLocalDate()
+                txDate == referenceDate && !isInternalTransferForRunway(tx, approved, ownedLabels)
+            }
+            .sumOf { it.transaction.amount }
+
+        val spendable = runway.spendableBalance
+        val autoLimitRaw = if (!runway.hasValidBalance || spendable <= 0.0) {
+            0.0
+        } else {
+            val goal = activeGoal?.takeIf { !it.isPaused && it.completedAt == null }
+            val daysLeft = if (goal != null && !goal.isOpenEnded) {
+                val targetDate = Instant.ofEpochMilli(goal.targetDateEpochMillis).atZone(zoneId).toLocalDate()
+                ChronoUnit.DAYS.between(referenceDate, targetDate).toInt().coerceAtLeast(1)
+            } else {
+                runway.predictedDaysPrimary.takeIf { it > 0 }?.coerceIn(7, 30) ?: 14
+            }
+            val goalRemaining = if (goal != null && !goal.isOpenEnded) {
+                (goal.targetAmount - goal.currentSavedAmount).coerceAtLeast(0.0)
+            } else {
+                0.0
+            }
+            val balanceAfterFutureGoal = (spendable - goalRemaining).coerceAtLeast(0.0)
+            val planBudgetPerDay = if (goal != null && !goal.isOpenEnded && balanceAfterFutureGoal > 0.0) {
+                balanceAfterFutureGoal / daysLeft.toDouble()
+            } else {
+                val perDayBalance = spendable / max(1, daysLeft).toDouble()
+                val dailyGoalSave = if (goal != null && !goal.isOpenEnded) goalRemaining / max(1, daysLeft).toDouble() else 0.0
+                (perDayBalance - dailyGoalSave).coerceAtLeast(spendable / max(7, daysLeft).toDouble() * 0.5)
+            }
+            val routine = runway.winsorisedDailyAvg30d
+            val blended = when {
+                routine > 0.0 && planBudgetPerDay > 0.0 -> {
+                    // Respect goal budget while anchoring sensibly to usual daily routine
+                    min(planBudgetPerDay, max(routine * 1.15, planBudgetPerDay * 0.85))
+                }
+                planBudgetPerDay > 0.0 -> planBudgetPerDay
+                routine > 0.0 -> min(routine, spendable)
+                else -> spendable / 14.0
+            }
+            (kotlin.math.round(blended.coerceIn(0.0, spendable) * 100.0) / 100.0)
+        }
+
+        val manualOverride = activeGoal?.manualDailyLimit?.takeIf { it.isFinite() && it > 0.0 }
+        val isManual = manualOverride != null
+        val effectiveLimit = manualOverride ?: autoLimitRaw
+        val hasValidLimit = effectiveLimit > 0.0
+
+        val remainingToday = if (hasValidLimit) (effectiveLimit - spentToday).coerceAtLeast(0.0) else 0.0
+        val overByToday = if (hasValidLimit) (spentToday - effectiveLimit).coerceAtLeast(0.0) else 0.0
+        val usageRatio = if (hasValidLimit) spentToday / effectiveLimit else 0.0
+        val status = when {
+            !hasValidLimit -> DailyLimitStatus.SAFE
+            spentToday > effectiveLimit + 0.005 -> DailyLimitStatus.OVER_LIMIT
+            usageRatio >= 0.80 -> DailyLimitStatus.NEAR_LIMIT
+            else -> DailyLimitStatus.SAFE
+        }
+
+        return DailySpendingLimitSummary(
+            dailyLimit = effectiveLimit,
+            autoCalculatedLimit = autoLimitRaw,
+            isManualOverride = isManual,
+            spentToday = spentToday,
+            remainingToday = remainingToday,
+            overByToday = overByToday,
+            usageRatio = usageRatio,
+            status = status,
+            hasValidLimit = hasValidLimit
+        )
+    }
+
+    /**
+     * Checks whether an incoming transaction should trigger the respectful
+     * "Money came in X ETB. Add some to your saving plan?" prompt/notification.
+     * Excludes own-account transfers, friend/hidden/removed SIMs, tiny/interest/fee credits,
+     * already-handled/dismissed incomes, and transactions older than the active plan.
+     */
+    fun isEligibleIncomeForSavingsPrompt(
+        tx: TransactionEntity,
+        allApprovedForSim: List<TransactionWithCategory>,
+        ownedAccountShortLabels: Set<String>,
+        activeGoal: SavingsGoalEntity?,
+        simProfile: SimProfileEntity?
+    ): Boolean {
+        if (activeGoal == null || activeGoal.isPaused || activeGoal.completedAt != null) return false
+        if (simProfile == null || simProfile.isHidden || simProfile.isRemovedFromDevice || simProfile.isUnknownBucket) return false
+        if (!tx.isApproved || tx.type != TransactionType.INCOME) return false
+        if (tx.simProfileId != activeGoal.simProfileId) return false
+        if (tx.savingsPromptStatus.isNotBlank()) return false
+        if (tx.amount < MIN_INCOME_SAVINGS_PROMPT_AMOUNT) return false
+        // Only prompt for income arriving on or after the active plan was created (1 min grace for clock skew)
+        if (tx.dateEpochMillis < activeGoal.createdAt - 60_000L) return false
+
+        val normalizedTitle = tx.title.trim().lowercase(java.util.Locale.US)
+        val normalizedNote = tx.note.trim().lowercase(java.util.Locale.US)
+        if (normalizedTitle == "interest" ||
+            normalizedTitle.contains("interest credit") ||
+            normalizedTitle.contains("service charge") ||
+            normalizedTitle.contains("bank fee") ||
+            normalizedTitle == "fee" ||
+            normalizedNote.contains("interest credited")
+        ) {
+            return false
+        }
+
+        // Exclude own-account transfer (matching opposite EXPENSE on another account of same SIM within 15 min)
+        val hasMatchingOutflow = allApprovedForSim.any { candidate ->
+            val c = candidate.transaction
+            c.id != tx.id &&
+                c.type == TransactionType.EXPENSE &&
+                c.simProfileId == tx.simProfileId &&
+                abs(c.dateEpochMillis - tx.dateEpochMillis) <= 15L * 60L * 1000L &&
+                abs(c.amount - tx.amount) <= max(15.0, tx.amount * 0.025) &&
+                !c.paymentMethod.equals(tx.paymentMethod, ignoreCase = true)
+        }
+        if (hasMatchingOutflow) return false
+
+        // Exclude pure own-bank transfer where counterpartyBank is one of the user's own accounts and no person name
+        val bank = tx.counterpartyBank?.trim()
+        if (!bank.isNullOrBlank() &&
+            ownedAccountShortLabels.any { it.equals(bank, ignoreCase = true) } &&
+            tx.reasonSource != TransactionEntity.REASON_SOURCE_USER_EDITED
+        ) {
+            val titleBank = ProviderRegistry.resolveBankShortLabel(tx.title)
+            if (titleBank != null) return false
+        }
+
+        return true
     }
 }

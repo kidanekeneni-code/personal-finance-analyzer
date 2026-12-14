@@ -118,8 +118,9 @@ class SmsTransactionReceiver : BroadcastReceiver() {
 
                     val accountKey = parsedBalance?.canonicalAccountKey ?: parsedMovement!!.canonicalAccountKey
                     val displayName = parsedBalance?.accountDisplayName ?: parsedMovement!!.accountDisplayName
-                    val fingerprint = parsedBalance?.simFingerprintMasked
-                        ?: parsedMovement?.simFingerprintMasked.orEmpty()
+                    val fingerprint = SimIdentityUtils.normalizeAccountTail(
+                        parsedBalance?.simFingerprintMasked ?: parsedMovement?.simFingerprintMasked
+                    )
 
                     val simProfile = repository.resolveSimProfileForSms(
                         subscriptionId = subId,
@@ -174,6 +175,23 @@ class SmsTransactionReceiver : BroadcastReceiver() {
                         )
                         if (imported > 0 && !simProfile.isHidden) {
                             postSystemNotification(context, parsedMovement, simProfile)
+                            if (parsedMovement.isIncoming && !simProfile.isRemovedFromDevice) {
+                                val eligiblePair = repository.findEligibleIncomeForSavingsPromptAfterImport(
+                                    simProfileId = simProfile.id,
+                                    importedMovement = parsedMovement
+                                )
+                                if (eligiblePair != null) {
+                                    val (tx, goal) = eligiblePair
+                                    val currency = prefsRepo.userPreferences.first().currencyCode
+                                    postIncomeSavingsPromptNotification(
+                                        context = context,
+                                        transactionId = tx.id,
+                                        amount = tx.amount,
+                                        goalName = goal.name,
+                                        currencyCode = currency
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -246,6 +264,7 @@ class SmsTransactionReceiver : BroadcastReceiver() {
         const val CHANNEL_ID = "finance_sms_channel"
         const val EXTRA_OPEN_ACCOUNT_CANDIDATES = "extra_open_account_candidates"
         const val EXTRA_OPEN_SAVINGS_GOAL_ID = "extra_open_savings_goal_id"
+        const val EXTRA_OPEN_SAVINGS_INCOME_TX_ID = "extra_open_savings_income_tx_id"
 
         fun postNewAccountDetectedNotification(
             context: Context,
@@ -346,6 +365,50 @@ class SmsTransactionReceiver : BroadcastReceiver() {
                 .setContentIntent(pendingIntent)
                 .build()
             notificationManager.notify(("goal_$goalId").hashCode(), notification)
+        }
+
+        fun postIncomeSavingsPromptNotification(
+            context: Context,
+            transactionId: Long,
+            amount: Double,
+            goalName: String,
+            currencyCode: String = "ETB"
+        ) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    return
+                }
+            }
+            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    "PocketNest Bank Alerts",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                )
+                notificationManager.createNotificationChannel(channel)
+            }
+            val intent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(EXTRA_OPEN_SAVINGS_INCOME_TX_ID, transactionId)
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                ("income_save_$transactionId").hashCode(),
+                intent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val amtText = "${String.format(java.util.Locale.US, "%,.2f", amount)} $currencyCode"
+            val title = "Add to $goalName?"
+            val body = "Money came in $amtText. Add some to your saving plan?"
+            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .build()
+            notificationManager.notify(("income_save_$transactionId").hashCode(), notification)
         }
     }
 }

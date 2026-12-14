@@ -423,6 +423,8 @@ data class DashboardUiState(
     val pendingAccountCandidatesCount: Int = 0,
     val activeSavingsGoalProgress: com.keneni.finance.ui.util.SavingsGoalProgressSummary? = null,
     val moneyRunway: com.keneni.finance.ui.util.MoneyRunwaySummary = com.keneni.finance.ui.util.MoneyRunwaySummary(),
+    val dailySpendingLimit: com.keneni.finance.ui.util.DailySpendingLimitSummary = com.keneni.finance.ui.util.DailySpendingLimitSummary(),
+    val pendingIncomeSavingsPrompt: TransactionEntity? = null,
     val hasAnySavingsGoals: Boolean = false,
     val pendingSimReinsertionMerge: FinanceRepository.PendingSimReinsertionMerge? = null
 ) {
@@ -544,7 +546,10 @@ class DashboardViewModel(
 
         val smsMovements = activeHistory?.recentMovements?.values?.flatten().orEmpty() +
             activeHistory?.customRecentMovements?.values?.flatten().orEmpty()
-        val historyLatest = activeHistory?.latestBalances.orEmpty()
+        val roomKeys = roomSimBalances.map { it.canonicalAccountKey.uppercase(java.util.Locale.US) }.toSet()
+        val historyLatest = activeHistory?.latestBalances.orEmpty().filter { hist ->
+            hist.canonicalAccountKey.uppercase(java.util.Locale.US) !in roomKeys
+        }
         val simPendingCount = allPendingList.count { it.simProfileId == effectiveSimId }
 
         val eligibleCandidates = allCandidates.filter { cand ->
@@ -573,6 +578,28 @@ class DashboardViewModel(
             activeGoals = simGoals,
             reserveSavingsInRunway = prefs.reserveSavingsInRunway
         )
+        val dailySpendingLimit = com.keneni.finance.ui.util.SavingsAndRunwayCalculator.computeDailySpendingLimit(
+            simTransactions = simApprovedTxs,
+            simBalances = effectiveBalances,
+            activeGoal = activeGoal,
+            allSimGoals = simGoals,
+            reserveSavingsInRunway = prefs.reserveSavingsInRunway
+        )
+        val ownedAccountLabels = effectiveBalances
+            .map { ProviderRegistry.findByKey(it.canonicalAccountKey)?.shortLabel ?: it.accountDisplayName }
+            .toSet()
+        val pendingIncomePrompt = simApprovedTxs
+            .map { it.transaction }
+            .sortedByDescending { it.dateEpochMillis }
+            .firstOrNull { tx ->
+                com.keneni.finance.ui.util.SavingsAndRunwayCalculator.isEligibleIncomeForSavingsPrompt(
+                    tx = tx,
+                    allApprovedForSim = simApprovedTxs,
+                    ownedAccountShortLabels = ownedAccountLabels,
+                    activeGoal = activeGoal,
+                    simProfile = activeSimProfile
+                )
+            }
 
         computeDashboard(
             month = month,
@@ -603,6 +630,8 @@ class DashboardViewModel(
         ).copy(
             activeSavingsGoalProgress = activeGoalProgress,
             moneyRunway = moneyRunway,
+            dailySpendingLimit = dailySpendingLimit,
+            pendingIncomeSavingsPrompt = pendingIncomePrompt,
             hasAnySavingsGoals = simGoals.isNotEmpty(),
             pendingSimReinsertionMerge = reinsertionMerge
         )
@@ -726,7 +755,39 @@ class DashboardViewModel(
     }
 
     fun dismissCandidateLater(candidateId: Long) {
-        repository.dismissCandidateForSession(candidateId)
+        viewModelScope.launch {
+            repository.markCandidateLater(candidateId)
+        }
+    }
+
+    fun applyIncomeToSavings(
+        context: Context,
+        transactionId: Long,
+        goalId: Long,
+        amountToAdd: Double,
+        note: String = ""
+    ) {
+        viewModelScope.launch {
+            val updated = repository.applyIncomeToSavingsPlan(transactionId, goalId, amountToAdd, note)
+            if (updated != null && updated.currentSavedAmount >= updated.targetAmount) {
+                val due = repository.checkAndRecordGoalOutcomes()
+                due.forEach { g ->
+                    SmsTransactionReceiver.postSavingsOutcomeNotification(
+                        context = context,
+                        goalId = g.id,
+                        goalName = g.name,
+                        savedAmount = g.currentSavedAmount,
+                        targetAmount = g.targetAmount
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissIncomeSavingsPrompt(transactionId: Long) {
+        viewModelScope.launch {
+            repository.dismissIncomeSavingsPrompt(transactionId)
+        }
     }
 
     fun registerCustomAccountAndImport(

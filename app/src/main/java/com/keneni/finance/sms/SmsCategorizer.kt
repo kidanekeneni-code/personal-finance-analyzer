@@ -38,12 +38,16 @@ object SmsCategorizer {
         } else {
             result.name
         }
-        val displayReason = cleanReason.ifBlank {
-            if (safeCategoryName.equals(ReasonCategoryClassifier.CATEGORY_NOT_FOUND, ignoreCase = true)) {
-                ""
-            } else {
-                safeCategoryName
-            }
+        val displayReason = when {
+            !result.personName.isNullOrBlank() -> result.personName
+            safeCategoryName.equals(ReasonCategoryClassifier.CATEGORY_NOT_FOUND, ignoreCase = true) -> ""
+            cleanReason.isBlank() -> safeCategoryName
+            cleanReason.startsWith("Paid for ", ignoreCase = true) ||
+                cleanReason.startsWith("Transfer to ", ignoreCase = true) ||
+                cleanReason.startsWith("Transferred to ", ignoreCase = true) ||
+                cleanReason.startsWith("Received from ", ignoreCase = true) ||
+                cleanReason.startsWith("Payment to ", ignoreCase = true) -> safeCategoryName
+            else -> cleanReason
         }
         val confidence = when {
             safeCategoryName.equals(ReasonCategoryClassifier.CATEGORY_NOT_FOUND, ignoreCase = true) ->

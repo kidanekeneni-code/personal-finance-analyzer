@@ -196,8 +196,17 @@ object UnknownBankDetector {
         "current balance",
         "remaining balance",
         "new balance",
+        "cur bal",
+        "cur. bal",
+        "avail bal",
+        "avail. bal",
+        "net bal",
+        "ledger bal",
+        "acc bal",
+        "a/c bal",
         "bal:",
         "bal=",
+        "bal.",
         "bal ",
         "ቀሪ ሂሳብ",
         "ባላንስ",
@@ -226,16 +235,15 @@ object UnknownBankDetector {
     )
 
     private val balanceRegexes = listOf(
-        Regex("""(?i)\b(?:available|current|remaining|account|your|new)?\s*balance\s*(?:is)?\s*[:=]?\s*(?:ETB|Birr|Br\.?|ብር)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
-        Regex("""(?i)\b(?:available|current|remaining|account|your|new)?\s*balance\s*(?:is)?\s*[:=]?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:ETB|Birr|Br\.?|ብር)"""),
-        Regex("""(?i)\bbal(?:ance|ansii)?\s*[:=]\s*(?:ETB|Birr|Br\.?|ብር|Qarshii)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
-        Regex("""(?i)\bbal\s+(?:ETB|Birr|Br\.?)\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
-        Regex("""(?i)(?:ቀሪ\s*ሂሳብ|ባላንስ|haftee(?:\s+herregaa)?|balansii(?:\s+keessan)?)\s*[:=]?\s*(?:ETB|Birr|Br\.?|ብር|Qarshii)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
+        Regex("""(?i)(?:(?:\b(?:available|avail\.?|current|cur\.?|remaining|rem\.?|account|acc\.?|a/c|net|ledger|your|new)\s+)|\b)bal(?:ance)?\.?\s*(?:is|of)?\s*[:=\-]?\s*(?:ETB|Birr|Br\.?|ብር|Qarshii)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
+        Regex("""(?i)(?:(?:\b(?:available|avail\.?|current|cur\.?|remaining|rem\.?|account|acc\.?|a/c|net|ledger|your|new)\s+)|\b)bal(?:ance)?\.?\s*(?:is|of)?\s*[:=\-]?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:ETB|Birr|Br\.?|ብር|Qarshii)"""),
+        Regex("""(?i)\bbal(?:ance|ansii)?\s*[:=\-]\s*(?:ETB|Birr|Br\.?|ብር|Qarshii)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
+        Regex("""(?i)(?:ቀሪ\s*ሂሳብ|ባላንስ|haftee(?:\s+herregaa)?|balansii(?:\s+keessan)?)\s*[:=\-]?\s*(?:ETB|Birr|Br\.?|ብር|Qarshii)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
         Regex("""(?i)([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:ETB|Birr|Br\.?|ብር|Qarshii)?\s*(?:ቀሪ\s*ሂሳብ|haftee|balansii)""")
     )
 
     private val verbAmountRegex = Regex(
-        """(?i)(?:credited\s+with|credit\s+of|credited|debited\s+with|debit\s+of|debited|received|deposited|deposit\s+of|withdrawn|withdrew|deducted|transferred|sent|paid|galii|baasii)\s+(?:ETB|Birr|Br\.?|ብር|Qarshii)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""
+        """(?i)\b(?:credited\s+(?:with|by|of)|credit\s+(?:of|alert\s*:?|[:=])|credited|debited\s+(?:with|by|of|for)|debit\s+(?:of|alert\s*:?|[:=])|debited|received|deposited|deposit\s+of|withdrawn|withdrew|deducted|transferred|sent|paid|galii|baasii)\s+(?:ETB|Birr|Br\.?|ብር|Qarshii)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""
     )
     private val prefixCurrencyRegex = Regex(
         """(?i)(?:ETB|Birr|Br\.?|ብር|Qarshii)\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""
@@ -324,10 +332,12 @@ object UnknownBankDetector {
             return rejected(senderKey, sender, cleanSnippet, "Promotional or loan advertisement")
         }
 
-        val maskedAccountTail = SimIdentityUtils.extractMaskedAccountFingerprint(
-            matchedProvider?.spec?.builtInSender,
-            normalizedBody
-        ).orEmpty()
+        val maskedAccountTail = SimIdentityUtils.normalizeAccountTail(
+            SimIdentityUtils.extractMaskedAccountFingerprint(
+                matchedProvider?.spec?.builtInSender,
+                normalizedBody
+            )
+        )
         val referenceId = extractReferenceId(normalizedBody)
         val hasMaskedAccount = maskedAccountTail.isNotEmpty() || maskedOrLabeledAccountRegex.containsMatchIn(normalizedBody)
 

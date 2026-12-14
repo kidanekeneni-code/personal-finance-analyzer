@@ -87,6 +87,7 @@ import com.keneni.finance.ui.components.AccountCreditCard
 import com.keneni.finance.ui.components.AccountMissingBalanceCreditCard
 import com.keneni.finance.ui.components.CategoryDetailOverlay
 import com.keneni.finance.ui.components.GlowingIndicatorDot
+import com.keneni.finance.ui.components.IncomeToSavingsPromptDialog
 import com.keneni.finance.ui.components.NewAccountDetectedDialog
 import com.keneni.finance.ui.components.NewSimDetectedDialog
 import com.keneni.finance.ui.components.PendingSmsNoticeBanner
@@ -104,6 +105,8 @@ import com.keneni.finance.ui.theme.PersonalFinanceTheme
 import com.keneni.finance.ui.theme.RichPathSurface
 import com.keneni.finance.ui.util.AccountBalanceCalculator
 import com.keneni.finance.ui.util.DailyFilterType
+import com.keneni.finance.ui.util.DailyLimitStatus
+import com.keneni.finance.ui.util.DailySpendingLimitSummary
 import com.keneni.finance.ui.util.DailyTransactionsRanker
 import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.util.HomeTransactionsMode
@@ -240,7 +243,11 @@ fun DashboardRoute(
         onMergeReinsertedSim = viewModel::mergeReinsertedSim,
         onDismissReinsertedSim = viewModel::dismissSimReinsertionMerge,
         onSaveReasonHint = viewModel::saveReasonHintAndPattern,
-        onToggleExcludeFromRunway = viewModel::setTransactionExcludeFromRunway
+        onToggleExcludeFromRunway = viewModel::setTransactionExcludeFromRunway,
+        onApplyIncomeToSavings = { txId, goalId, amount, note ->
+            viewModel.applyIncomeToSavings(context, txId, goalId, amount, note)
+        },
+        onDismissIncomeSavingsPrompt = viewModel::dismissIncomeSavingsPrompt
     )
 }
 
@@ -274,7 +281,9 @@ fun DashboardScreen(
     onMergeReinsertedSim: (Long, Long) -> Unit = { _, _ -> },
     onDismissReinsertedSim: () -> Unit = {},
     onSaveReasonHint: (Long, String, Boolean, List<Long>) -> Unit = { _, _, _, _ -> },
-    onToggleExcludeFromRunway: (Long, Boolean) -> Unit = { _, _ -> }
+    onToggleExcludeFromRunway: (Long, Boolean) -> Unit = { _, _ -> },
+    onApplyIncomeToSavings: (Long, Long, Double, String) -> Unit = { _, _, _, _ -> },
+    onDismissIncomeSavingsPrompt: (Long) -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val isTotalHidden = uiState.isTotalBalanceHidden
@@ -430,6 +439,28 @@ fun DashboardScreen(
             },
             onLater = {
                 onDismissCandidateLater(candidate.id)
+            }
+        )
+    } else if (
+        uiState.pendingIncomeSavingsPrompt != null &&
+        uiState.activeSavingsGoalProgress != null &&
+        uiState.isPreferencesLoaded &&
+        uiState.hasCompletedHowToUseGuide
+    ) {
+        val incomeTx = uiState.pendingIncomeSavingsPrompt
+        val activeGoal = uiState.activeSavingsGoalProgress.goal
+        IncomeToSavingsPromptDialog(
+            transaction = incomeTx,
+            goal = activeGoal,
+            currencyCode = uiState.currencyCode,
+            onAddAll = {
+                onApplyIncomeToSavings(incomeTx.id, activeGoal.id, incomeTx.amount, incomeTx.title)
+            },
+            onAddPart = { partAmount ->
+                onApplyIncomeToSavings(incomeTx.id, activeGoal.id, partAmount, incomeTx.title)
+            },
+            onNotNow = {
+                onDismissIncomeSavingsPrompt(incomeTx.id)
             }
         )
     }
@@ -923,6 +954,7 @@ fun DashboardScreen(
                     HomeSavingsQuietCard(
                         progress = uiState.activeSavingsGoalProgress,
                         runway = uiState.moneyRunway,
+                        dailyLimit = uiState.dailySpendingLimit,
                         currencyCode = uiState.currencyCode,
                         isDarkTheme = isDarkTheme,
                         cardBg = cardBg,
@@ -1539,6 +1571,7 @@ private fun UnifiedDailyTrendingHomeCard(
 private fun HomeSavingsQuietCard(
     progress: SavingsGoalProgressSummary?,
     runway: MoneyRunwaySummary,
+    dailyLimit: DailySpendingLimitSummary = DailySpendingLimitSummary(),
     currencyCode: String,
     isDarkTheme: Boolean,
     cardBg: Color,
@@ -1705,13 +1738,38 @@ private fun HomeSavingsQuietCard(
                     )
                 }
 
-                Text(
-                    text = runwayLine,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = mutedColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = runwayLine,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = mutedColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (dailyLimit.hasValidLimit) {
+                        val limitTone = when (dailyLimit.status) {
+                            DailyLimitStatus.OVER_LIMIT -> financeColors.expense
+                            DailyLimitStatus.NEAR_LIMIT -> financeColors.warning
+                            DailyLimitStatus.SAFE -> MaterialTheme.colorScheme.primary
+                        }
+                        Text(
+                            text = v114.dailyLimitShortLabel(
+                                FinanceFormatters.formatCompactMoney(dailyLimit.dailyLimit, currencyCode)
+                            ),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = limitTone,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .padding(start = 8.dp)
+                                .testTag("home_savings_daily_limit_text")
+                        )
+                    }
+                }
             }
         }
     }

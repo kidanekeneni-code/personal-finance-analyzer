@@ -81,7 +81,9 @@ data class SimAccountEntity(
     val snippetMasked: String = "",
     val accountDigitsMasked: String = "",
     val reason: String = "",
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val explicitBalance: Double? = null,
+    val explicitBalanceDateMillis: Long = 0L
 )
 
 @Entity(tableName = "categories")
@@ -126,7 +128,9 @@ data class TransactionEntity(
     val reasonConfidence: String = REASON_CONFIDENCE_HIGH,
     val counterpartyBank: String? = null,
     val simAttributionStatus: String = SIM_ATTRIBUTION_CONFIRMED,
-    val excludeFromRunway: Boolean = false
+    val excludeFromRunway: Boolean = false,
+    val accountKey: String? = null,
+    val savingsPromptStatus: String = SAVINGS_PROMPT_NONE
 ) {
     companion object {
         const val REASON_SOURCE_AUTO = "AUTO"
@@ -141,6 +145,10 @@ data class TransactionEntity(
         const val SIM_ATTRIBUTION_CONFIRMED = "CONFIRMED"
         const val SIM_ATTRIBUTION_PROBABLE = "PROBABLE"
         const val SIM_ATTRIBUTION_UNKNOWN = "UNKNOWN"
+
+        const val SAVINGS_PROMPT_NONE = ""
+        const val SAVINGS_PROMPT_ADDED = "ADDED"
+        const val SAVINGS_PROMPT_DISMISSED = "DISMISSED"
     }
 }
 
@@ -277,6 +285,7 @@ data class DetectedAccountCandidateEntity(
         const val STATUS_PENDING = "PENDING"
         const val STATUS_ADDED = "ADDED"
         const val STATUS_IGNORED = "IGNORED"
+        const val STATUS_LATER = "LATER"
     }
 }
 
@@ -343,7 +352,8 @@ data class SavingsGoalEntity(
     val completedAt: Long? = null,
     val outcomeNotifiedAt: Long? = null,
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val manualDailyLimit: Double? = null
 ) {
     companion object {
         const val FREQUENCY_DAILY = "DAILY"

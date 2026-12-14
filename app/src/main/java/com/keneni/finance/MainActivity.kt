@@ -51,6 +51,11 @@ class MainActivity : ComponentActivity() {
         if (goalId > 0L) {
             pendingOpenSavingsGoalId = goalId
         }
+        val incomeTxId = intent.getLongExtra(SmsTransactionReceiver.EXTRA_OPEN_SAVINGS_INCOME_TX_ID, -1L)
+        if (incomeTxId > 0L) {
+            // Opening Home automatically shows the pending income-to-savings dialog for this transaction
+            pendingOpenSavingsGoalId = null
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

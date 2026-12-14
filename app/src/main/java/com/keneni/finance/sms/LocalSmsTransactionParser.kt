@@ -170,8 +170,14 @@ object LocalSmsTransactionParser {
     private val incomingKeywords = listOf(
         "received",
         "credited",
+        "credited by",
+        "credited of",
         "credit of",
         "credit alert",
+        "credit:",
+        "has been credited",
+        "is credited",
+        "added to your",
         "deposited",
         "deposit of",
         "transferred to your",
@@ -187,6 +193,10 @@ object LocalSmsTransactionParser {
         "galii",
         "kuufame",
         "fudhatame"
+    )
+
+    private val primaryCreditRegex = Regex(
+        """(?i)\b(?:cr\.?\s*(?:etb|birr|br\.?|[0-9])|credit\s*(?:alert|of|:|=))\b"""
     )
 
     private val failureOrReversalKeywords = listOf(
@@ -289,7 +299,7 @@ object LocalSmsTransactionParser {
     )
 
     private val verbAmountRegex = Regex(
-        """(?i)(?:credited\s+with|credit\s+of|credited|debited\s+with|debit\s+of|debited|received|deposited|deposit\s+of|interest\s+of|transferred|paid|sent|withdrawn|withdrew|purchased|deducted|galii|baasii)\s+(?:ETB|Birr|Br\.?|ብር|Qarshii)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""
+        """(?i)\b(?:credited\s+(?:with|by|of)|credit\s+(?:of|alert\s*:?|[:=])|credited|debited\s+(?:with|by|of|for)|debit\s+(?:of|alert\s*:?|[:=])|debited|received|deposited|deposit\s+of|interest\s+of|transferred|paid|sent|withdrawn|withdrew|purchased|deducted|cr\.?|dr\.?|galii|baasii)\s+(?:ETB|Birr|Br\.?|ብር|Qarshii)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""
     )
 
     private val prefixCurrencyRegex = Regex(
@@ -306,7 +316,7 @@ object LocalSmsTransactionParser {
 
     private val urlRegex = Regex("""(?i)\b(?:https?://|www\.)\S+|\b[a-z0-9.-]+\.(?:com|et|org|net|gov)/\S*""")
     private val balanceClauseRegex = Regex(
-        """(?i)(?:\byour\s+)?(?:\b(?:available|current|remaining|account|new)\s+)?\bbalance\b(?:[^.;\n]|\.(?=\d))*|\bbal\s*[:=](?:[^.;\n]|\.(?=\d))*|ቀሪ\s*ሂሳብ(?:[^.;\n]|\.(?=\d))*|(?:haftee|balansii)(?:[^.;\n]|\.(?=\d))*"""
+        """(?i)(?:\byour\s+)?(?:\b(?:available|avail\.?|current|cur\.?|remaining|rem\.?|account|acc\.?|a/c|net|ledger|new)\s+)?\bbal(?:ance)?\.?(?:\s*(?:is|of)|[:=]|\s+(?:etb|birr|br\.?|\d))(?:[^.;\n]|\.(?=\d))*|ቀሪ\s*ሂሳብ(?:[^.;\n]|\.(?=\d))*|(?:haftee|balansii)(?:[^.;\n]|\.(?=\d))*"""
     )
     private val refClauseRegex = Regex(
         """(?i)\b(?:ref(?:erence)?(?:\.?\s*(?:no\.?|number|id|#))?|tx(?:n)?(?:\.?\s*(?:id|no\.?|ref))?|transaction(?:\s*(?:id|no\.?|number|ref))?|ft(?:\.?\s*(?:no\.?|id))?|receipt(?:\.?\s*(?:no\.?|id))?)\s*(?:is\s+|[:#.\-]\s*)*[A-Z0-9\-]{4,28}\b"""
@@ -344,6 +354,9 @@ object LocalSmsTransactionParser {
     )
     private val paidForRegex = Regex(
         """(?i)\b(?:paid|payment|bill\s+payment|debited|credited|deducted|withdrawn)\b(?:[^.;\n]|\.(?=\d))*?\bfor\s+((?:[^.;,\n]|\.(?=\d))+)"""
+    )
+    private val debitedToRegex = Regex(
+        """(?i)\b(?:debited|deducted)\b(?:[^.;\n]|\.(?=\d))*?\bto\s+((?:[^.;,\n]|\.(?=\d))+)"""
     )
     private val atmAtLocationRegex = Regex(
         """(?i)\b(?:atm\s+(?:cash\s+)?withdrawal|cash\s+withdrawal(?:\s+at\s+atm)?|withdrawn)\b(?:[^.;\n]|\.(?=\d))*?\bat\s+((?:[^.;,\n]|\.(?=\d))+)"""
@@ -583,6 +596,19 @@ object LocalSmsTransactionParser {
             }
         }
 
+        // 7b. Debited / Deducted "to <person or bank>" (common in Awash / Ethiopian bank debit alerts)
+        debitedToRegex.find(cleanedText)?.groupValues?.getOrNull(1)?.let { raw ->
+            val resolved = resolveCleanReasonFromTarget(raw, isPartyTarget = true)
+            if (resolved.reason.isNotEmpty()) {
+                val label = if (resolved.counterpartyBank != null && resolved.reason == resolved.counterpartyBank) {
+                    resolved.reason
+                } else {
+                    formatFinalReason("Transfer to ${resolved.reason}")
+                }
+                return resolved.copy(reason = label)
+            }
+        }
+
         // 8. Keyword-based purpose detection (EN / AM / Wellega OM)
         return when {
             cleanedLower.contains("salary") || cleanedLower.contains("payroll") || cleanedLower.contains("ደመወዝ") || cleanedLower.contains("mindaa") ->
@@ -769,15 +795,18 @@ object LocalSmsTransactionParser {
         includeAllRegistryBanks = false
     )
 
+    private val balanceKeywordRegex = Regex(
+        """(?i)(?:\b(?:available|avail\.?|current|cur\.?|remaining|rem\.?|account|acc\.?|a/c|net|ledger|your|new)\s+)?\bbal(?:ance|ansii)?\.?(?:\s*(?:is|of)|[:=\-]|\s+(?:etb|birr|br\.?|ብር|qarshii|\d))"""
+    )
+
     private val balanceAlertRegexes = listOf(
-        Regex("""(?i)\b(?:available|current|remaining|account|your|new)?\s*balance\s*(?:is)?\s*[:=]?\s*(?:ETB|Birr|Br\.?|ብር)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
-        Regex("""(?i)\b(?:available|current|remaining|account|your|new)?\s*balance\s*(?:is)?\s*[:=]?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:ETB|Birr|Br\.?|ብር)"""),
-        Regex("""(?i)\bbal(?:ance|ansii)?\s*[:=]\s*(?:ETB|Birr|Br\.?|ብር|Qarshii)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
-        Regex("""(?i)\bbal\s+(?:ETB|Birr|Br\.?)\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
-        Regex("""(?i)(?:ETB|Birr|Br\.?|ብር)\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:available|current|remaining)?\s*balance\b"""),
-        Regex("""(?i)ቀሪ\s*ሂሳብ\s*[:=]?\s*(?:ETB|Birr|Br\.?|ብር)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
+        Regex("""(?i)(?:(?:\b(?:available|avail\.?|current|cur\.?|remaining|rem\.?|account|acc\.?|a/c|net|ledger|your|new)\s+)|\b)bal(?:ance)?\.?\s*(?:is|of)?\s*[:=\-]?\s*(?:ETB|Birr|Br\.?|ብር|Qarshii)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
+        Regex("""(?i)(?:(?:\b(?:available|avail\.?|current|cur\.?|remaining|rem\.?|account|acc\.?|a/c|net|ledger|your|new)\s+)|\b)bal(?:ance)?\.?\s*(?:is|of)?\s*[:=\-]?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:ETB|Birr|Br\.?|ብር|Qarshii)"""),
+        Regex("""(?i)\bbal(?:ance|ansii)?\s*[:=\-]\s*(?:ETB|Birr|Br\.?|ብር|Qarshii)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
+        Regex("""(?i)(?:ETB|Birr|Br\.?|ብር)\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:available|avail\.?|current|cur\.?|remaining|net|ledger)?\s*bal(?:ance)?\b"""),
+        Regex("""(?i)ቀሪ\s*ሂሳብ\s*[:=\-]?\s*(?:ETB|Birr|Br\.?|ብር)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
         Regex("""([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:ETB|Birr|Br\.?|ብር)?\s*ቀሪ\s*ሂሳብ"""),
-        Regex("""(?i)(?:haftee(?:\s+herregaa)?|balansii(?:\s+keessan)?)\s*[:=]?\s*(?:ETB|Birr|Br\.?|Qarshii)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
+        Regex("""(?i)(?:haftee(?:\s+herregaa)?|balansii(?:\s+keessan)?)\s*[:=\-]?\s*(?:ETB|Birr|Br\.?|Qarshii)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
         Regex("""(?i)([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:ETB|Birr|Br\.?|Qarshii)?\s*(?:haftee|balansii)""")
     )
 
@@ -816,9 +845,7 @@ object LocalSmsTransactionParser {
         if (isBlockedOtpOrPromo(normalizedBody, lower)) return null
 
         val hasBalanceKeyword = lower.contains("balance") ||
-            lower.contains("bal:") ||
-            lower.contains("bal=") ||
-            lower.contains("bal ") ||
+            balanceKeywordRegex.containsMatchIn(normalizedBody) ||
             lower.contains("haftee") ||
             lower.contains("balansii") ||
             normalizedBody.contains("ቀሪ ሂሳብ")
@@ -946,12 +973,13 @@ object LocalSmsTransactionParser {
         if (failureOrReversalKeywords.any { lower.contains(it) }) return null
         if (isBlockedOtpOrPromo(normalizedBody, lower)) return null
 
-        val hasIncoming = incomingKeywords.any { lower.contains(it) }
+        val hasIncoming = incomingKeywords.any { lower.contains(it) } ||
+            primaryCreditRegex.containsMatchIn(normalizedBody)
         if (!hasIncoming) return null
 
         // Only reject as non-incoming if there is a primary self-debit verb (not merely "service charge" or "airtime" in footnote/remark)
         val hasPrimaryDebit = primaryDebitRegex.containsMatchIn(normalizedBody)
-        if (hasPrimaryDebit && !lower.contains("credited") && !lower.contains("deposited") && !lower.contains("received")) {
+        if (hasPrimaryDebit && !lower.contains("credited") && !lower.contains("deposited") && !lower.contains("received") && !primaryCreditRegex.containsMatchIn(normalizedBody)) {
             return null
         }
         if (lower.contains("transferred to ") &&
@@ -1069,7 +1097,7 @@ object LocalSmsTransactionParser {
                 reasonConfidence = incoming.reasonConfidence,
                 subscriptionId = subscriptionId,
                 simSlotIndex = simSlotIndex,
-                simFingerprintMasked = incoming.counterpartyAccountMasked ?: smsFingerprint,
+                simFingerprintMasked = smsFingerprint,
                 customAccountKey = provider.customMatch?.accountKey,
                 customDisplayName = provider.customMatch?.displayName,
                 customIconKey = provider.customMatch?.iconKey,
@@ -1126,7 +1154,7 @@ object LocalSmsTransactionParser {
             reasonConfidence = if (reason.isBlank()) TransactionEntity.REASON_CONFIDENCE_NONE else extracted.confidence,
             subscriptionId = subscriptionId,
             simSlotIndex = simSlotIndex,
-            simFingerprintMasked = maskedAcct ?: smsFingerprint,
+            simFingerprintMasked = smsFingerprint,
             customAccountKey = provider.customMatch?.accountKey,
             customDisplayName = provider.customMatch?.displayName,
             customIconKey = provider.customMatch?.iconKey,
@@ -1135,18 +1163,28 @@ object LocalSmsTransactionParser {
     }
 
     private fun extractTransactionAmount(body: String, lower: String): Double? {
+        val balanceMatchIdx = balanceKeywordRegex.find(body)?.range?.first
+        val balanceIdx = listOfNotNull(
+            balanceMatchIdx,
+            lower.indexOf("balance").takeIf { it > 0 },
+            lower.indexOf("bal:").takeIf { it > 0 },
+            lower.indexOf("bal.").takeIf { it > 0 },
+            lower.indexOf("cur bal").takeIf { it > 0 },
+            lower.indexOf("avail bal").takeIf { it > 0 },
+            lower.indexOf("net bal").takeIf { it > 0 },
+            lower.indexOf("ledger bal").takeIf { it > 0 },
+            lower.indexOf("ቀሪ ሂሳብ").takeIf { it > 0 },
+            lower.indexOf("haftee").takeIf { it > 0 },
+            lower.indexOf("balansii").takeIf { it > 0 }
+        ).filter { it > 0 }.minOrNull()
+        val searchSlice = if (balanceIdx != null) body.substring(0, balanceIdx) else body
+
+        verbAmountRegex.find(searchSlice)?.groupValues?.getOrNull(1)?.let { num ->
+            parseNumber(num)?.let { return it }
+        }
         verbAmountRegex.find(body)?.groupValues?.getOrNull(1)?.let { num ->
             parseNumber(num)?.let { return it }
         }
-
-        val balanceIdx = listOf(
-            lower.indexOf("balance"),
-            lower.indexOf("bal:"),
-            lower.indexOf("ቀሪ ሂሳብ"),
-            lower.indexOf("haftee"),
-            lower.indexOf("balansii")
-        ).filter { it > 0 }.minOrNull()
-        val searchSlice = if (balanceIdx != null) body.substring(0, balanceIdx) else body
 
         prefixCurrencyRegex.find(searchSlice)?.groupValues?.getOrNull(1)?.let { num ->
             parseNumber(num)?.let { return it }

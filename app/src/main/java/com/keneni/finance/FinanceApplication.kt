@@ -56,6 +56,8 @@ class FinanceApplication : Application() {
             val currentVersionCode = CURRENT_APP_VERSION_CODE
             if (prefs.lastHandledVersionCode < currentVersionCode) {
                 container.financeRepository.recleanAutoReasonsOnUpgrade()
+                container.financeRepository.cleanupAndMergeDuplicateCandidatesOnUpgrade()
+                container.financeRepository.reconcileAllAccountBalances()
                 val hasReadSms = ContextCompat.checkSelfPermission(
                     this@FinanceApplication,
                     Manifest.permission.READ_SMS
@@ -126,6 +128,6 @@ class FinanceApplication : Application() {
     }
 
     companion object {
-        const val CURRENT_APP_VERSION_CODE = 15
+        const val CURRENT_APP_VERSION_CODE = 16
     }
 }

@@ -179,7 +179,30 @@ data class V114Strings(
     val savedMetricLabel: String,
     val dailyRoutineMetricLabel: String,
     val needTwoPlansNote: String,
-    val tapChartForDetailHint: String
+    val tapChartForDetailHint: String,
+
+    // v1.1.5 Saving mode improvements: Income-to-savings prompt & Daily spending limit
+    val incomeSavingsPromptTitle: String,
+    val incomeSavingsPromptBody: (String) -> String,
+    val addAllButton: String,
+    val addPartButton: String,
+    val notNowButton: String,
+    val enterPartAmountLabel: String,
+    val confirmAddPartButton: String,
+    val dailyLimitCardTitle: String,
+    val dailyLimitStatement: (String) -> String,
+    val dailyLimitShortLabel: (String) -> String,
+    val dailyLimitSpentOfToday: (String, String) -> String,
+    val dailyLimitRemainingToday: (String) -> String,
+    val dailyLimitNearWarning: (String) -> String,
+    val dailyLimitOverWarning: (String) -> String,
+    val adjustDailyLimitButton: String,
+    val resetToAutoLimitButton: String,
+    val manualLimitBadge: String,
+    val autoLimitBadge: String,
+    val dailyLimitDialogTitle: String,
+    val dailyLimitDialogHint: String,
+    val saveLimitButton: String
 )
 
 object V114Localization {
@@ -353,7 +376,29 @@ object V114Localization {
         savedMetricLabel = "Saved",
         dailyRoutineMetricLabel = "Daily spend",
         needTwoPlansNote = "Create at least two saving plans to compare them side by side.",
-        tapChartForDetailHint = "Tap any bar or point for details"
+        tapChartForDetailHint = "Tap any bar or point for details",
+
+        incomeSavingsPromptTitle = "Add to saving plan?",
+        incomeSavingsPromptBody = { amt -> "Money came in $amt. Add some to your saving plan?" },
+        addAllButton = "Add all",
+        addPartButton = "Add part",
+        notNowButton = "Not now",
+        enterPartAmountLabel = "Amount to add (ETB)",
+        confirmAddPartButton = "Add to plan",
+        dailyLimitCardTitle = "Daily spending limit",
+        dailyLimitStatement = { amt -> "Your daily limit you can spend is $amt" },
+        dailyLimitShortLabel = { amt -> "Daily limit: $amt" },
+        dailyLimitSpentOfToday = { spent, limit -> "Spent today: $spent of $limit" },
+        dailyLimitRemainingToday = { rem -> "$rem left today" },
+        dailyLimitNearWarning = { rem -> "Getting close to today's limit — $rem left today." },
+        dailyLimitOverWarning = { over -> "Over today's limit by $over. No worries, you can pace tomorrow." },
+        adjustDailyLimitButton = "Adjust",
+        resetToAutoLimitButton = "Reset to auto",
+        manualLimitBadge = "Manual",
+        autoLimitBadge = "Auto",
+        dailyLimitDialogTitle = "Adjust daily limit",
+        dailyLimitDialogHint = "Set your own daily spending limit in ETB, or reset to PocketNest's automatic calculation.",
+        saveLimitButton = "Save limit"
     )
 
     val am = V114Strings(
@@ -521,7 +566,29 @@ object V114Localization {
         savedMetricLabel = "የተቆጠበ",
         dailyRoutineMetricLabel = "ዕለታዊ ወጪ",
         needTwoPlansNote = "ጎን ለጎን ለማወዳደር ቢያንስ ሁለት የቁጠባ ዕቅዶችን ይፍጠሩ።",
-        tapChartForDetailHint = "ዝርዝር ለማየት ማንኛውንም ነጥብ ይንኩ"
+        tapChartForDetailHint = "ዝርዝር ለማየት ማንኛውንም ነጥብ ይንኩ",
+
+        incomeSavingsPromptTitle = "ወደ ቁጠባ ዕቅድ ይጨምሩ?",
+        incomeSavingsPromptBody = { amt -> "$amt ገቢ ገብቷል። የተወሰነውን ወደ ቁጠባ ዕቅድዎ ይጨምሩ?" },
+        addAllButton = "ሁሉንም ጨምር",
+        addPartButton = "ከፊሉን ጨምር",
+        notNowButton = "አሁን አይደለም",
+        enterPartAmountLabel = "የሚጨመር መጠን (ETB)",
+        confirmAddPartButton = "ወደ ዕቅድ ጨምር",
+        dailyLimitCardTitle = "ዕለታዊ የወጪ ገደብ",
+        dailyLimitStatement = { amt -> "ዛሬ ማውጣት የሚችሉት ዕለታዊ ገደብ $amt ነው" },
+        dailyLimitShortLabel = { amt -> "ዕለታዊ ገደብ: $amt" },
+        dailyLimitSpentOfToday = { spent, limit -> "ዛሬ የወጣ: $spent ከ $limit" },
+        dailyLimitRemainingToday = { rem -> "ዛሬ $rem ቀርቷል" },
+        dailyLimitNearWarning = { rem -> "ወደ ዛሬው ገደብ እየተቃረቡ ነው — $rem ቀርቷል።" },
+        dailyLimitOverWarning = { over -> "ከዛሬው ገደብ በ$over አልፈዋል። ችግር የለም፣ ነገ ማመጣጠን ይችላሉ።" },
+        adjustDailyLimitButton = "አስተካክል",
+        resetToAutoLimitButton = "ወደ ራስ-ሰር መልስ",
+        manualLimitBadge = "በእጅ",
+        autoLimitBadge = "ራስ-ሰር",
+        dailyLimitDialogTitle = "ዕለታዊ ገደብ አስተካክል",
+        dailyLimitDialogHint = "የራስዎን ዕለታዊ የወጪ ገደብ በETB ያስገቡ ወይም ወደ ራስ-ሰር ስሌት ይመልሱ።",
+        saveLimitButton = "ገደቡን አስቀምጥ"
     )
 
     // Wellega / Wallagga Afaan Oromoo — respectful, natural, clear
@@ -690,7 +757,29 @@ object V114Localization {
         savedMetricLabel = "Qusatame",
         dailyRoutineMetricLabel = "Baasii guyyaa",
         needTwoPlansNote = "Wal bira qabdee ilaaluuf yoo xiqqaate karoora qusannaa lama uumi.",
-        tapChartForDetailHint = "Bal'ina ilaaluuf giraafii irra tuqaa"
+        tapChartForDetailHint = "Bal'ina ilaaluuf giraafii irra tuqaa",
+
+        incomeSavingsPromptTitle = "Karoora qusannaatti dabaluu?",
+        incomeSavingsPromptBody = { amt -> "Maallaqni $amt galeera. Gara karoora qusannaa keessaniitti hamma tokko dabaluu?" },
+        addAllButton = "Hunda dabali",
+        addPartButton = "Gartokkee dabali",
+        notNowButton = "Amma miti",
+        enterPartAmountLabel = "Qarshii dabalmu (ETB)",
+        confirmAddPartButton = "Karooratti dabali",
+        dailyLimitCardTitle = "Daangaa baasii guyyaa",
+        dailyLimitStatement = { amt -> "Daangaan baasii guyyaa keessanii $amt dha" },
+        dailyLimitShortLabel = { amt -> "Daangaa guyyaa: $amt" },
+        dailyLimitSpentOfToday = { spent, limit -> "Har'a kan bahe: $spent / $limit" },
+        dailyLimitRemainingToday = { rem -> "Har'aaf $rem hafeera" },
+        dailyLimitNearWarning = { rem -> "Daangaa har'aatti dhiyaattaniittu — $rem hafeera." },
+        dailyLimitOverWarning = { over -> "Daangaa har'aa $over caaltaniittu. Rakkoo hin qabu, boru sirreessuu dandeessu." },
+        adjustDailyLimitButton = "Sirreessi",
+        resetToAutoLimitButton = "Gara ofumaan deebisi",
+        manualLimitBadge = "Harkaan",
+        autoLimitBadge = "Ofumaan",
+        dailyLimitDialogTitle = "Daangaa guyyaa sirreessi",
+        dailyLimitDialogHint = "Daangaa baasii guyyaa keessanii ETB dhaan galchaa ykn gara herrega ofumaatti deebisaa.",
+        saveLimitButton = "Daangaa olkaa'i"
     )
 
     fun get(languageCode: String): V114Strings = when (languageCode.lowercase()) {

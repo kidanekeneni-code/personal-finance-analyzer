@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.keneni.finance.data.local.entity.SavingsContributionEntity
 import com.keneni.finance.data.local.entity.SavingsGoalEntity
 import com.keneni.finance.data.local.entity.SimProfileEntity
+import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionWithCategory
 import com.keneni.finance.data.preferences.UserPreferences
 import com.keneni.finance.data.preferences.UserPreferencesRepository
@@ -14,6 +15,7 @@ import com.keneni.finance.sms.DetectedAccountBalance
 import com.keneni.finance.sms.ProviderRegistry
 import com.keneni.finance.sms.SmsBankSender
 import com.keneni.finance.sms.SmsTransactionReceiver
+import com.keneni.finance.ui.util.DailySpendingLimitSummary
 import com.keneni.finance.ui.util.MoneyRunwaySummary
 import com.keneni.finance.ui.util.SavingsAndRunwayCalculator
 import com.keneni.finance.ui.util.SavingsGoalProgressSummary
@@ -38,6 +40,8 @@ data class SavingsUiState(
     val goalResultsById: Map<Long, SavingsGoalResultSummary> = emptyMap(),
     val contributionsByGoalId: Map<Long, List<SavingsContributionEntity>> = emptyMap(),
     val moneyRunway: MoneyRunwaySummary = MoneyRunwaySummary(),
+    val dailySpendingLimit: DailySpendingLimitSummary = DailySpendingLimitSummary(),
+    val pendingIncomeSavingsPrompt: TransactionEntity? = null,
     val reserveSavingsInRunway: Boolean = true,
     val dismissedTipCategories: Set<String> = emptySet(),
     val simTransactions: List<TransactionWithCategory> = emptyList()
@@ -140,6 +144,28 @@ class SavingsViewModel(
             activeGoals = simGoals,
             reserveSavingsInRunway = prefs.reserveSavingsInRunway
         )
+        val dailyLimit = SavingsAndRunwayCalculator.computeDailySpendingLimit(
+            simTransactions = simTxs,
+            simBalances = simBalances,
+            activeGoal = activeGoal,
+            allSimGoals = simGoals,
+            reserveSavingsInRunway = prefs.reserveSavingsInRunway
+        )
+        val ownedLabels = simBalances
+            .map { ProviderRegistry.findByKey(it.canonicalAccountKey)?.shortLabel ?: it.accountDisplayName }
+            .toSet()
+        val pendingIncomePrompt = simTxs
+            .map { it.transaction }
+            .sortedByDescending { it.dateEpochMillis }
+            .firstOrNull { tx ->
+                SavingsAndRunwayCalculator.isEligibleIncomeForSavingsPrompt(
+                    tx = tx,
+                    allApprovedForSim = simTxs,
+                    ownedAccountShortLabels = ownedLabels,
+                    activeGoal = activeGoal,
+                    simProfile = activeProfile
+                )
+            }
 
         SavingsUiState(
             currencyCode = prefs.currencyCode,
@@ -152,6 +178,8 @@ class SavingsViewModel(
             goalResultsById = resultsMap,
             contributionsByGoalId = contribsByGoal,
             moneyRunway = runway,
+            dailySpendingLimit = dailyLimit,
+            pendingIncomeSavingsPrompt = pendingIncomePrompt,
             reserveSavingsInRunway = prefs.reserveSavingsInRunway,
             dismissedTipCategories = dismissedTips,
             simTransactions = simTxs
@@ -245,6 +273,42 @@ class SavingsViewModel(
 
     fun dismissRoutineTip(categoryName: String) {
         dismissedTipCategoriesFlow.update { it + categoryName.lowercase(java.util.Locale.US) }
+    }
+
+    fun setManualDailyLimit(goalId: Long, manualLimit: Double?) {
+        viewModelScope.launch {
+            repository.updateGoalManualDailyLimit(goalId, manualLimit)
+        }
+    }
+
+    fun applyIncomeToSavings(
+        context: Context,
+        transactionId: Long,
+        goalId: Long,
+        amountToAdd: Double,
+        note: String = ""
+    ) {
+        viewModelScope.launch {
+            val updated = repository.applyIncomeToSavingsPlan(transactionId, goalId, amountToAdd, note)
+            if (updated != null && updated.currentSavedAmount >= updated.targetAmount) {
+                val due = repository.checkAndRecordGoalOutcomes()
+                due.forEach { g ->
+                    SmsTransactionReceiver.postSavingsOutcomeNotification(
+                        context = context,
+                        goalId = g.id,
+                        goalName = g.name,
+                        savedAmount = g.currentSavedAmount,
+                        targetAmount = g.targetAmount
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissIncomeSavingsPrompt(transactionId: Long) {
+        viewModelScope.launch {
+            repository.dismissIncomeSavingsPrompt(transactionId)
+        }
     }
 
     fun checkGoalOutcomes(context: Context) {

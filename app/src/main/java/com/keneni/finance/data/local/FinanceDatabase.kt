@@ -54,7 +54,7 @@ import com.keneni.finance.data.local.entity.TransactionEntity
         SavingsGoalEntity::class,
         SavingsContributionEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 @TypeConverters(FinanceTypeConverters::class)
@@ -376,6 +376,17 @@ abstract class FinanceDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `sim_accounts` ADD COLUMN `explicitBalance` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `sim_accounts` ADD COLUMN `explicitBalanceDateMillis` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE `sim_accounts` SET `explicitBalance` = `balance`, `explicitBalanceDateMillis` = `dateEpochMillis` WHERE `explicitBalance` IS NULL")
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `accountKey` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `savingsPromptStatus` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `savings_goals` ADD COLUMN `manualDailyLimit` REAL DEFAULT NULL")
+            }
+        }
+
         @Volatile
         private var INSTANCE: FinanceDatabase? = null
 
@@ -396,7 +407,8 @@ abstract class FinanceDatabase : RoomDatabase() {
                         MIGRATION_7_8,
                         MIGRATION_8_9,
                         MIGRATION_9_10,
-                        MIGRATION_10_11
+                        MIGRATION_10_11,
+                        MIGRATION_11_12
                     )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()

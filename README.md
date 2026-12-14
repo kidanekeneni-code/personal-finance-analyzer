@@ -1,4 +1,4 @@
-# PocketNest (v1.1.4)
+# PocketNest (v1.1.5)
 
 *(formerly Personal Finance Analyzer)*
 
@@ -12,11 +12,28 @@
 
 **PocketNest** is designed to deliver crystal-clear visibility into your personal cashflow without complexity, account logins, subscriptions, or cloud tracking. All financial records and settings reside exclusively on your physical device.
 
-- **Application ID**: `com.keneni.finance` *(kept unchanged so v1.1.4 updates seamlessly over v1.1.3 with all local data preserved)*
-- **Version**: `1.1.4` (versionCode `15`)
+- **Application ID**: `com.keneni.finance` *(kept unchanged so v1.1.5 updates seamlessly over v1.1.4 with all local data preserved)*
+- **Version**: `1.1.5` (versionCode `16`)
 - **Target OS**: Android 8.0+ (API level 26+)
 - **Primary Currency**: Ethiopian Birr (ETB)
 - **Demo Asset**: [`docs/demo/intro-video.mp4`](docs/demo/intro-video.mp4) *(Demo animation preview; trim to 4–5s if converting to GIF)*
+
+---
+
+## What's New in v1.1.5
+
+1. **Zero False Account Prompts & Strict Account vs. Counterparty Separation**:
+   - Separated **account identity**, **transaction identity**, and **balance state**: an account identity is strictly `bank/provider + canonical own-account tail (from explicit own-account phrases only) + SIM profile`.
+   - Known banks and Telebirr (`127`) with an existing account on that SIM never trigger false "New account detected" or "unregistered sender" prompts when regular transactions arrive.
+   - Counterparty/recipient masked phone numbers (`transferred to Haftu Areya (2519****7002)`), package phone tails (`purchase made for ••••4848`), and sender numbers never create account candidates and never appear in transaction reasons (reason is strictly name-only, e.g. `Haftu Areya`, `Internet`; masked counterparty digits stay in Transaction Detail only).
+   - Detection decisions (**Import** / **Not mine** / **Later**) are persisted per identity in Room across rescans and restarts, and an automatic upgrade cleanup removes stale false v1.1.4 pending candidates and merges duplicates.
+2. **Deterministic Ledger + Snapshot Balance Reconciliation (Awash Bank Balance Fix)**:
+   - Expanded Awash Bank and Ethiopian bank SMS parsing for credit alerts and balance phrasing (`Current Balance`, `Cur Bal`, `Avail Bal`, `Net Bal`, `Ledger Bal`, `Acc Bal`, `A/C Bal`, `Bal.`, `Bal of`, `Cr ETB`, `credited by/of`).
+   - Stores an explicit balance snapshot anchor (`explicitBalance` + timestamp, Room schema v12 with zero-loss `MIGRATION_11_12`) and deterministically folds post-anchor credits/debits in date order (`balance = latest trusted snapshot + signed movements after it`), so amount-only Awash/bank credits always update your balance accurately without double-counting, and older historical balance SMS never overwrite newer balances.
+   - Home Available Balance, My Accounts cards, and Account Detail now always reconcile to the exact same single source of truth.
+3. **Saving Mode Improvements (EN / አማርኛ / Wellega Afaan Oromoo)**:
+   - **Income-to-Savings Prompt & Notification**: When real income arrives (excluding own-account transfers, tiny/fee/interest credits, and friend/hidden/removed SIMs) while a saving plan is active, PocketNest respectfully asks in-app and via local notification: *"Money came in X ETB. Add some to your saving plan?"* with **Add all**, **Add part** (enter amount), or **Not now** (remembered per income so it never nags).
+   - **Daily Spending Limit**: Shows *"Your daily limit you can spend is X ETB"* calculated from spendable balance, goal reserve, days left, and spending routine — compactly on the quiet Home savings card and in full inside the Savings Panel, with gentle no-blame near/over-limit warnings and manual adjustment + reset to automatic.
 
 ---
 

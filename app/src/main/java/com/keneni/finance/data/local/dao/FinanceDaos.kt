@@ -197,6 +197,9 @@ interface TransactionDao {
     @Query("UPDATE transactions SET excludeFromRunway = :exclude WHERE id = :transactionId")
     suspend fun setExcludeFromRunway(transactionId: Long, exclude: Boolean): Int
 
+    @Query("UPDATE transactions SET savingsPromptStatus = :status WHERE id = :transactionId")
+    suspend fun updateSavingsPromptStatus(transactionId: Long, status: String): Int
+
     @Query("DELETE FROM transactions")
     suspend fun deleteAllTransactions()
 }
@@ -347,6 +350,12 @@ interface DetectedAccountCandidateDao {
     @Query("SELECT * FROM detected_account_candidates WHERE status = 'PENDING' ORDER BY latestSmsDateMillis DESC, id DESC")
     suspend fun getPendingCandidatesSnapshot(): List<DetectedAccountCandidateEntity>
 
+    @Query("SELECT * FROM detected_account_candidates ORDER BY latestSmsDateMillis DESC, id DESC")
+    suspend fun getAllCandidatesSnapshot(): List<DetectedAccountCandidateEntity>
+
+    @Query("SELECT * FROM detected_account_candidates WHERE senderKey = :senderKey AND simProfileId = :simProfileId ORDER BY latestSmsDateMillis DESC, id DESC")
+    suspend fun findCandidatesForSenderAndSim(senderKey: String, simProfileId: Long): List<DetectedAccountCandidateEntity>
+
     @Query("SELECT * FROM detected_account_candidates WHERE senderKey = :senderKey AND maskedAccountTail = :maskedAccountTail AND simProfileId = :simProfileId LIMIT 1")
     suspend fun findCandidate(senderKey: String, maskedAccountTail: String, simProfileId: Long): DetectedAccountCandidateEntity?
 
@@ -355,6 +364,9 @@ interface DetectedAccountCandidateDao {
 
     @Query("UPDATE detected_account_candidates SET status = :status, updatedAt = :updatedAt WHERE id = :id")
     suspend fun updateStatus(id: Long, status: String, updatedAt: Long = System.currentTimeMillis())
+
+    @Query("DELETE FROM detected_account_candidates WHERE id = :id")
+    suspend fun deleteById(id: Long)
 
     @Query("DELETE FROM detected_account_candidates WHERE senderKey = :senderKey")
     suspend fun deleteBySenderKey(senderKey: String)
@@ -470,6 +482,13 @@ interface SavingsGoalDao {
 
     @Query("DELETE FROM savings_goals WHERE id = :id")
     suspend fun deleteGoalById(id: Long): Int
+
+    @Query("UPDATE savings_goals SET manualDailyLimit = :limit, updatedAt = :updatedAt WHERE id = :goalId")
+    suspend fun updateManualDailyLimit(
+        goalId: Long,
+        limit: Double?,
+        updatedAt: Long = System.currentTimeMillis()
+    ): Int
 
     @Query("DELETE FROM savings_goals")
     suspend fun deleteAllGoals()

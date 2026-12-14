@@ -56,10 +56,28 @@ object SimIdentityUtils {
 
     private val fullPhoneRegex = Regex("""(?:\+?251[\d\s\-]{7,12}|\b0[79][\d\s\-]{7,10}\b)""")
     private val longDigitRunRegex = Regex("""\b\d{6,24}\b(?!\.\d)""")
-    private val accountMentionRegex = Regex(
-        """(?i)\b(?:your\s+)?(?:account|acct|acc|a/c|wallet|phone|mobile|msisdn|number)\s*(?:no\.?|number|#|:)?\s*([+\d*Xx•\-]{4,24})"""
+
+    private val counterpartyClauseStripRegexes = listOf(
+        Regex("""(?i)\bpurchase\s+made\s+for\s+[+\d*Xx•\s\-]{4,24}"""),
+        Regex("""(?i)\b(?:bought|recharged|purchased|topped\s+up)\s+(?:for|to)\s+[+\d*Xx•\s\-]{4,24}"""),
+        Regex("""(?i)\b(?:transferred|transfer|sent|paid|payment)\b[^.;,\n]*?\bto\s+(?!your\b|you\b)[^.;,\n()]{1,42}\(\s*[+\d*Xx•\s\-]{4,24}\s*\)"""),
+        Regex("""(?i)\b(?:received|credited|deposited|transferred)\b[^.;,\n]*?\b(?:from|by)\s+(?!your\b)[^.;,\n()]{1,42}\(\s*[+\d*Xx•\s\-]{4,24}\s*\)"""),
+        Regex("""(?i)\b(?:transferred|transfer|sent|paid|payment)\b[^.;,\n]*?\bto\s+(?!your\b)(?:account|acct|acc|a/c)\s*(?:no\.?|number|#|:)?\s*[+\d*Xx•\-]{4,24}"""),
+        Regex("""(?i)\b(?:received|credited|deposited|transferred)\b[^.;,\n]*?\bfrom\s+(?!your\b)(?:account|acct|acc|a/c)\s*(?:no\.?|number|#|:)?\s*[+\d*Xx•\-]{4,24}""")
     )
-    private val maskedTailRegex = Regex("""(?:\*{2,}|[Xx]{2,}|•{2,})\s*(\d{2,4})\b""")
+
+    private val ownYourAccountRegex = Regex(
+        """(?i)\byour\s+(?:[A-Za-z]{2,16}\s+)?(?:account|acct|acc|a/c|wallet)\s*(?:no\.?|number|#|:)?\s*([+\d*Xx•\-]{4,24})"""
+    )
+    private val ownAccountActionRegex = Regex(
+        """(?i)(?:^|[.!?\n,;:]\s*|\b(?:in|into|on)\s+)(?:account|acct|acc|a/c|wallet)\s*(?:no\.?|number|#|:)?\s*([+\d*Xx•\-]{4,24})\s+(?:has\s+been|was|is|credited|debited|deducted|deposited|charged|updated|with)\b"""
+    )
+    private val ownAccountLabeledPrefixRegex = Regex(
+        """(?i)(?:^|[.!?\n,;:]\s*)(?:acc(?:ount)?|acct|a/c)\s*(?:no\.?|number|#|:)\s*([+\d*Xx•\-]{4,24})"""
+    )
+    private val ownAmharicOromoAccountRegex = Regex(
+        """(?i)(?:የእርስዎ\s+ሂሳብ|ሂሳብ(?:\s+ቁጥር)?|herrega(?:\s+keessan)?|lakkoofsa\s+herregaa)\s*(?:no\.?|#|:)?\s*([+\d*Xx•\-]{4,24})"""
+    )
 
     /**
      * Converts any raw phone or account string to masked trailing digits only (e.g. "•••• 1234").
@@ -71,6 +89,12 @@ object SimIdentityUtils {
         val tail = if (digits.length >= 4) digits.takeLast(4) else digits.takeLast(2)
         return "•••• $tail"
     }
+
+    /**
+     * Canonical normalized representation for an account tail (e.g. "•••• 1234" or "").
+     * Ensures "••••4848", "****4848", and "•••• 4848" compare identically everywhere.
+     */
+    fun normalizeAccountTail(raw: String?): String = maskDigitsOnly(raw).orEmpty()
 
     /**
      * Scrubs full phone numbers and long account/reference digit runs from SMS snippets/notes
@@ -89,33 +113,30 @@ object SimIdentityUtils {
     }
 
     /**
-     * Extracts a masked own-account or phone tail fingerprint from an allowlisted bank SMS body,
-     * useful when OEM/Android omits SMS subscription_id. Returns e.g. "•••• 5678" or null.
+     * Extracts ONLY the user's OWN masked account tail from explicit own-account phrases
+     * (e.g. "your account 1***4589", "Account 0132****7788 has been credited", "herrega 2***7788").
+     * Never extracts counterparty/recipient/sender/package phone numbers from the body.
      */
     fun extractMaskedAccountFingerprint(sender: SmsBankSender?, body: String?): String? {
         val normalized = body?.trim()?.replace(Regex("\\s+"), " ") ?: return null
         if (normalized.isEmpty()) return null
 
-        // Prefer "your account ..." / "your wallet ..." mentions
-        val mentions = accountMentionRegex.findAll(normalized).toList()
-        for (match in mentions) {
-            val prefix = match.value.lowercase(Locale.US)
-            if (prefix.contains("your ")) {
-                maskDigitsOnly(match.groupValues[1])?.let { return it }
-            }
+        var sanitized = normalized
+        for (stripRegex in counterpartyClauseStripRegexes) {
+            sanitized = stripRegex.replace(sanitized, " ")
         }
-        for (match in mentions) {
-            maskDigitsOnly(match.groupValues[1])?.let { return it }
+
+        ownYourAccountRegex.find(sanitized)?.groupValues?.getOrNull(1)?.let { token ->
+            maskDigitsOnly(token)?.let { return it }
         }
-        maskedTailRegex.find(normalized)?.groupValues?.getOrNull(1)?.let { tail ->
-            maskDigitsOnly(tail)?.let { return it }
+        ownAccountActionRegex.find(sanitized)?.groupValues?.getOrNull(1)?.let { token ->
+            maskDigitsOnly(token)?.let { return it }
         }
-        // Fallback for Telebirr/Ethio Telecom phone mention if explicitly marked as mobile/wallet
-        if (sender == SmsBankSender.TELEBIRR) {
-            val phoneMatch = fullPhoneRegex.find(normalized)
-            if (phoneMatch != null) {
-                return maskDigitsOnly(phoneMatch.value)
-            }
+        ownAccountLabeledPrefixRegex.find(sanitized)?.groupValues?.getOrNull(1)?.let { token ->
+            maskDigitsOnly(token)?.let { return it }
+        }
+        ownAmharicOromoAccountRegex.find(sanitized)?.groupValues?.getOrNull(1)?.let { token ->
+            maskDigitsOnly(token)?.let { return it }
         }
         return null
     }
