@@ -202,7 +202,11 @@ data class V114Strings(
     val autoLimitBadge: String,
     val dailyLimitDialogTitle: String,
     val dailyLimitDialogHint: String,
-    val saveLimitButton: String
+    val saveLimitButton: String,
+
+    // v1.1.6 Balance source date & post-anchor adjustment clarity
+    val balanceFromBankMessageDate: (String, String) -> String,
+    val balanceAdjustedByLaterMessages: (Int, String) -> String
 )
 
 object V114Localization {
@@ -398,7 +402,12 @@ object V114Localization {
         autoLimitBadge = "Auto",
         dailyLimitDialogTitle = "Adjust daily limit",
         dailyLimitDialogHint = "Set your own daily spending limit in ETB, or reset to PocketNest's automatic calculation.",
-        saveLimitButton = "Save limit"
+        saveLimitButton = "Save limit",
+        balanceFromBankMessageDate = { bank, dateStr -> "Balance from $bank message, $dateStr" },
+        balanceAdjustedByLaterMessages = { count, signedDelta ->
+            if (count == 1) "Adjusted by 1 later amount-only message ($signedDelta)"
+            else "Adjusted by $count later amount-only messages ($signedDelta)"
+        }
     )
 
     val am = V114Strings(
@@ -588,7 +597,12 @@ object V114Localization {
         autoLimitBadge = "ራስ-ሰር",
         dailyLimitDialogTitle = "ዕለታዊ ገደብ አስተካክል",
         dailyLimitDialogHint = "የራስዎን ዕለታዊ የወጪ ገደብ በETB ያስገቡ ወይም ወደ ራስ-ሰር ስሌት ይመልሱ።",
-        saveLimitButton = "ገደቡን አስቀምጥ"
+        saveLimitButton = "ገደቡን አስቀምጥ",
+        balanceFromBankMessageDate = { bank, dateStr -> "ቀሪ ሂሳብ ከ$bank መልእክት፣ $dateStr" },
+        balanceAdjustedByLaterMessages = { count, signedDelta ->
+            if (count == 1) "በ1 ቀጣይ መጠን-ብቻ መልእክት ተስተካክሏል ($signedDelta)"
+            else "በ$count ቀጣይ መጠን-ብቻ መልእክቶች ተስተካክሏል ($signedDelta)"
+        }
     )
 
     // Wellega / Wallagga Afaan Oromoo — respectful, natural, clear
@@ -779,7 +793,12 @@ object V114Localization {
         autoLimitBadge = "Ofumaan",
         dailyLimitDialogTitle = "Daangaa guyyaa sirreessi",
         dailyLimitDialogHint = "Daangaa baasii guyyaa keessanii ETB dhaan galchaa ykn gara herrega ofumaatti deebisaa.",
-        saveLimitButton = "Daangaa olkaa'i"
+        saveLimitButton = "Daangaa olkaa'i",
+        balanceFromBankMessageDate = { bank, dateStr -> "Hafteen ergaa $bank irraa, $dateStr" },
+        balanceAdjustedByLaterMessages = { count, signedDelta ->
+            if (count == 1) "Ergaa boodaa hamma qofa qabu 1 tiin sirreeffame ($signedDelta)"
+            else "Ergaawwan boodaa hamma qofa qaban $count tiin sirreeffame ($signedDelta)"
+        }
     )
 
     fun get(languageCode: String): V114Strings = when (languageCode.lowercase()) {

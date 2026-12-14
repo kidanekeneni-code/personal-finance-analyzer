@@ -83,7 +83,9 @@ data class SimAccountEntity(
     val reason: String = "",
     val updatedAt: Long = System.currentTimeMillis(),
     val explicitBalance: Double? = null,
-    val explicitBalanceDateMillis: Long = 0L
+    val explicitBalanceDateMillis: Long = 0L,
+    val postAnchorAdjustmentCount: Int = 0,
+    val postAnchorDelta: Double = 0.0
 )
 
 @Entity(tableName = "categories")
@@ -130,7 +132,8 @@ data class TransactionEntity(
     val simAttributionStatus: String = SIM_ATTRIBUTION_CONFIRMED,
     val excludeFromRunway: Boolean = false,
     val accountKey: String? = null,
-    val savingsPromptStatus: String = SAVINGS_PROMPT_NONE
+    val savingsPromptStatus: String = SAVINGS_PROMPT_NONE,
+    val reportedBalance: Double? = null
 ) {
     companion object {
         const val REASON_SOURCE_AUTO = "AUTO"

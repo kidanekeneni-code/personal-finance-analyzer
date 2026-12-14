@@ -75,6 +75,7 @@ import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.theme.RichPathCardPrimary
 import com.keneni.finance.ui.theme.RichPathSurface
+import com.keneni.finance.ui.util.AccountBalanceCalculator
 import com.keneni.finance.ui.util.AccountMovementsTimeline
 import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.util.LocalStrings
@@ -132,11 +133,12 @@ fun AccountDetailScreen(
     }
 
     val currentBalance = accountBalance?.balance ?: historyPoints.lastOrNull()?.balance ?: 0.0
-    val lastDateStr = accountBalance?.dateEpochMillis?.let {
-        DateTimeFormatter.ofPattern("MMM d, yyyy • HH:mm").format(
-            Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())
-        )
-    } ?: "No recent message"
+    val balanceSourceLine = accountBalance?.let { acc ->
+        AccountBalanceCalculator.formatBalanceSourceLine(acc, v114)
+    }?.takeIf { it.isNotBlank() } ?: "No recent message"
+    val postAnchorAdjustmentNote = accountBalance?.let { acc ->
+        AccountBalanceCalculator.formatPostAnchorAdjustmentLine(acc, currencyCode, v114)
+    }
 
     // Edit transaction modal (for persisted Room transactions)
     editingTransaction?.let { existing ->
@@ -401,10 +403,20 @@ fun AccountDetailScreen(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = lastDateStr,
+                                    text = balanceSourceLine,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("account_detail_balance_source_date")
                                 )
+                                if (postAnchorAdjustmentNote != null) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = postAnchorAdjustmentNote,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
+                                        modifier = Modifier.testTag("account_detail_post_anchor_note")
+                                    )
+                                }
                             }
                         }
                         if (onMoveAccountToSim != null && activeSimProfile != null &&

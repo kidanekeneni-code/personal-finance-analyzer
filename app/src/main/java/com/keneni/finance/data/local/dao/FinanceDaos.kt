@@ -197,6 +197,15 @@ interface TransactionDao {
     @Query("UPDATE transactions SET excludeFromRunway = :exclude WHERE id = :transactionId")
     suspend fun setExcludeFromRunway(transactionId: Long, exclude: Boolean): Int
 
+    @Query("SELECT * FROM transactions WHERE isApproved = 1 AND source = 'SMS' ORDER BY dateEpochMillis ASC, id ASC")
+    suspend fun getApprovedSmsTransactionsSnapshot(): List<TransactionEntity>
+
+    @Query("SELECT * FROM transactions WHERE isApproved = 1 AND source = 'SMS' AND simProfileId = :simProfileId ORDER BY dateEpochMillis ASC, id ASC")
+    suspend fun getApprovedSmsTransactionsForSimSnapshot(simProfileId: Long): List<TransactionEntity>
+
+    @Query("UPDATE transactions SET reportedBalance = :reportedBalance, accountKey = COALESCE(:accountKey, accountKey) WHERE id = :transactionId")
+    suspend fun updateTransactionReportedBalance(transactionId: Long, reportedBalance: Double, accountKey: String?): Int
+
     @Query("UPDATE transactions SET savingsPromptStatus = :status WHERE id = :transactionId")
     suspend fun updateSavingsPromptStatus(transactionId: Long, status: String): Int
 

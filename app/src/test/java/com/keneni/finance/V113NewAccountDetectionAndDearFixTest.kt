@@ -496,8 +496,8 @@ class V113NewAccountDetectionAndDearFixTest {
     @Test
     fun pocketNestBrandingAndTaglines_localizedAndPackageIdUnchanged() {
         assertEquals("com.keneni.finance", BuildConfig.APPLICATION_ID)
-        assertEquals("1.1.5", BuildConfig.VERSION_NAME)
-        assertEquals(16, BuildConfig.VERSION_CODE)
+        assertEquals("1.1.6", BuildConfig.VERSION_NAME)
+        assertEquals(17, BuildConfig.VERSION_CODE)
         assertEquals("PocketNest", BackupExportCodec.APP_IDENTIFIER)
         assertEquals("PocketNest", context.getString(R.string.app_name))
         assertEquals("Your money nest in your pocket", context.getString(R.string.app_tagline))

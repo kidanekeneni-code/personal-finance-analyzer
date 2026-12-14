@@ -1,4 +1,4 @@
-# PocketNest (v1.1.5)
+# PocketNest (v1.1.6)
 
 *(formerly Personal Finance Analyzer)*
 
@@ -12,11 +12,25 @@
 
 **PocketNest** is designed to deliver crystal-clear visibility into your personal cashflow without complexity, account logins, subscriptions, or cloud tracking. All financial records and settings reside exclusively on your physical device.
 
-- **Application ID**: `com.keneni.finance` *(kept unchanged so v1.1.5 updates seamlessly over v1.1.4 with all local data preserved)*
-- **Version**: `1.1.5` (versionCode `16`)
+- **Application ID**: `com.keneni.finance` *(kept unchanged so v1.1.6 updates seamlessly over v1.1.5 with all local data preserved)*
+- **Version**: `1.1.6` (versionCode `17`)
 - **Target OS**: Android 8.0+ (API level 26+)
 - **Primary Currency**: Ethiopian Birr (ETB)
 - **Demo Asset**: [`docs/demo/intro-video.mp4`](docs/demo/intro-video.mp4) *(Demo animation preview; trim to 4–5s if converting to GIF)*
+
+---
+
+## What's New in v1.1.6
+
+1. **Exact Date-Aware Bank Balance Rule (Awash Bank, Telebirr, CBE & All Banks)**:
+   - Treats the current/available balance written inside any bank SMS as the exact truth **at that message's date/time** (reading the bank transaction date inside the SMS body when present and plausible, falling back to SMS receipt date).
+   - Account balance per SIM is anchored strictly to the **latest dated balance-carrying bank SMS** — never double-counting that message's own credited/debited amount, and never letting older or delayed messages overwrite a newer balance regardless of scan/import order.
+   - Only **amount-only** transactions strictly after the latest balance SMS adjust the balance in chronological order; repeated rescans are 100% idempotent, and upgrading to v1.1.6 automatically repairs any previously miscomputed stored balances (Room schema v13 with zero-loss `MIGRATION_12_13`).
+   - **Transparent Balance Date**: Both **Account Detail** and **Total Detail** now show the exact bank message date the balance came from (e.g., *"Balance from Awash message, 14 Dec 2026 19:05"* in EN / አማርኛ / Wellega Afaan Oromoo), plus an honest note whenever later amount-only transactions adjusted it.
+2. **Faster Startup, Incremental SMS Scanning & Smooth Scrolling**:
+   - Eliminated redundant full-inbox 2,000-SMS rescans on app enter/resume: entering Home now defers until after the first frame renders and performs a single guarded **incremental SQL-filtered check** for SMS newer than the last scan watermark (with a 5-minute overlap window + dedupe). Full authoritative rescans run only when you tap **Rescan** in Settings or once on version upgrade.
+   - Moved SMS parsing, balance reconciliation, dashboard/savings/runway calculations, statistics aggregations, and debounced Activity search filtering off the main thread (`Dispatchers.Default` / `Dispatchers.IO`) with coalescing and single-pass inbox parsing.
+   - Eliminated N+1 database queries during balance reconciliation and gated startup greeting cleanup so it runs once per app version instead of on every cold launch.
 
 ---
 

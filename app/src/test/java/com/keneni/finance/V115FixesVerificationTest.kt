@@ -1202,10 +1202,10 @@ class V115FixesVerificationTest {
     }
 
     @Test
-    fun versionBump_is115AndCode16() {
+    fun versionBump_is116AndCode17() {
         assertEquals("com.keneni.finance", BuildConfig.APPLICATION_ID)
-        assertEquals("1.1.5", BuildConfig.VERSION_NAME)
-        assertEquals(16, BuildConfig.VERSION_CODE)
-        assertEquals(16, FinanceApplication.CURRENT_APP_VERSION_CODE)
+        assertEquals("1.1.6", BuildConfig.VERSION_NAME)
+        assertEquals(17, BuildConfig.VERSION_CODE)
+        assertEquals(17, FinanceApplication.CURRENT_APP_VERSION_CODE)
     }
 }

@@ -5,6 +5,8 @@ import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionType
 import java.security.MessageDigest
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.Locale
 
@@ -60,7 +62,10 @@ data class DetectedAccountBalance(
     val customAccountKey: String? = null,
     val customDisplayName: String? = null,
     val customIconKey: String? = null,
-    val customColorHex: Long? = null
+    val customColorHex: Long? = null,
+    val balanceMessageDateMillis: Long = dateEpochMillis,
+    val postAnchorAdjustmentCount: Int = 0,
+    val postAnchorDelta: Double = 0.0
 ) {
     val canonicalAccountKey: String get() = customAccountKey ?: sender.name
     val accountDisplayName: String get() = customDisplayName ?: sender.displayName
@@ -100,7 +105,8 @@ data class ParsedSmsMovement(
     val customAccountKey: String? = null,
     val customDisplayName: String? = null,
     val customIconKey: String? = null,
-    val customColorHex: Long? = null
+    val customColorHex: Long? = null,
+    val reportedBalance: Double? = null
 ) {
     val canonicalAccountKey: String get() = customAccountKey ?: sender.name
     val accountDisplayName: String get() = customDisplayName ?: sender.displayName
@@ -795,13 +801,172 @@ object LocalSmsTransactionParser {
         includeAllRegistryBanks = false
     )
 
+    private val isoDateTimeRegex = Regex(
+        """\b(20\d{2})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s]+(?:at\s+)?(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([AP]M))?)?\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val dmyDateTimeRegex = Regex(
+        """\b(\d{1,2})[-/](\d{1,2})[-/](20\d{2})(?:[\s,]+(?:at\s+)?(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([AP]M))?)?\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val dMonthYDateTimeRegex = Regex(
+        """\b(\d{1,2})[\s\-](Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*[\s\-,]+(20\d{2})(?:[\s,]+(?:at\s+)?(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([AP]M))?)?\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val monthDYDateTimeRegex = Regex(
+        """\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\s+(\d{1,2}),?\s+(20\d{2})(?:[\s,]+(?:at\s+)?(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([AP]M))?)?\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private fun parseMonthAbbrev(raw: String): Int? = when (raw.lowercase(Locale.US).take(3)) {
+        "jan" -> 1
+        "feb" -> 2
+        "mar" -> 3
+        "apr" -> 4
+        "may" -> 5
+        "jun" -> 6
+        "jul" -> 7
+        "aug" -> 8
+        "sep" -> 9
+        "oct" -> 10
+        "nov" -> 11
+        "dec" -> 12
+        else -> null
+    }
+
+    private fun buildCandidateEpochMillis(
+        year: Int,
+        month: Int,
+        day: Int,
+        hourRaw: Int?,
+        minuteRaw: Int?,
+        secondRaw: Int?,
+        ampm: String?,
+        smsTimestampMillis: Long,
+        zoneId: ZoneId
+    ): Long? {
+        if (year !in 2015..2040 || month !in 1..12 || day !in 1..31) return null
+        val localDate = runCatching { LocalDate.of(year, month, day) }.getOrNull() ?: return null
+        val hasTime = hourRaw != null && minuteRaw != null
+        val smsZoned = Instant.ofEpochMilli(smsTimestampMillis).atZone(zoneId)
+        val candidateMillis = if (hasTime) {
+            var hour = hourRaw!!
+            val minute = minuteRaw!!
+            val second = secondRaw ?: 0
+            if (minute !in 0..59 || second !in 0..59) return null
+            if (!ampm.isNullOrBlank()) {
+                if (hour !in 1..12) return null
+                hour = when {
+                    ampm.equals("AM", ignoreCase = true) && hour == 12 -> 0
+                    ampm.equals("PM", ignoreCase = true) && hour < 12 -> hour + 12
+                    else -> hour
+                }
+            } else if (hour !in 0..23) {
+                return null
+            }
+            runCatching {
+                LocalDateTime.of(localDate.year, localDate.monthValue, localDate.dayOfMonth, hour, minute, second)
+                    .atZone(zoneId)
+                    .toInstant()
+                    .toEpochMilli()
+            }.getOrNull() ?: return null
+        } else {
+            // If date-only matches the SMS receipt calendar day, keep SMS time so intra-day order is preserved.
+            if (localDate == smsZoned.toLocalDate()) return null
+            runCatching {
+                LocalDateTime.of(localDate.year, localDate.monthValue, localDate.dayOfMonth, 12, 0, 0)
+                    .atZone(zoneId)
+                    .toInstant()
+                    .toEpochMilli()
+            }.getOrNull() ?: return null
+        }
+
+        // Plausibility guard: accept delayed SMS up to 30 days old or small clock skew up to +12h;
+        // ignore Ethiopian Calendar dates (~7-8 yrs off), future promo dates, or mismatched sample years.
+        val diff = candidateMillis - smsTimestampMillis
+        val maxPastMs = 30L * 86_400_000L
+        val maxFutureMs = 12L * 3_600_000L
+        return if (diff in -maxPastMs..maxFutureMs) candidateMillis else null
+    }
+
+    /**
+     * Resolves the effective timestamp of a bank SMS: prefers the bank transaction date/time written
+     * inside the message body when present and plausible relative to SMS receipt time, otherwise
+     * falls back to [smsTimestampMillis].
+     */
+    fun extractEffectiveMessageTimestamp(
+        body: String?,
+        smsTimestampMillis: Long,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): Long {
+        if (body.isNullOrBlank() || smsTimestampMillis <= 0L) return smsTimestampMillis
+        val normalized = body.trim().replace(Regex("\\s+"), " ")
+
+        isoDateTimeRegex.find(normalized)?.let { m ->
+            val y = m.groupValues[1].toIntOrNull()
+            val mo = m.groupValues[2].toIntOrNull()
+            val d = m.groupValues[3].toIntOrNull()
+            val h = m.groupValues[4].toIntOrNull()
+            val mi = m.groupValues[5].toIntOrNull()
+            val s = m.groupValues[6].toIntOrNull()
+            val ap = m.groupValues[7].ifBlank { null }
+            if (y != null && mo != null && d != null) {
+                buildCandidateEpochMillis(y, mo, d, h, mi, s, ap, smsTimestampMillis, zoneId)?.let { return it }
+            }
+        }
+
+        dmyDateTimeRegex.find(normalized)?.let { m ->
+            val p1 = m.groupValues[1].toIntOrNull()
+            val p2 = m.groupValues[2].toIntOrNull()
+            val y = m.groupValues[3].toIntOrNull()
+            val h = m.groupValues[4].toIntOrNull()
+            val mi = m.groupValues[5].toIntOrNull()
+            val s = m.groupValues[6].toIntOrNull()
+            val ap = m.groupValues[7].ifBlank { null }
+            if (p1 != null && p2 != null && y != null) {
+                // Ethiopian banks predominantly use dd/MM/yyyy; fall back to MM/dd/yyyy only if p2 > 12.
+                val (day, month) = if (p2 > 12 && p1 <= 12) p2 to p1 else p1 to p2
+                buildCandidateEpochMillis(y, month, day, h, mi, s, ap, smsTimestampMillis, zoneId)?.let { return it }
+            }
+        }
+
+        dMonthYDateTimeRegex.find(normalized)?.let { m ->
+            val d = m.groupValues[1].toIntOrNull()
+            val mo = parseMonthAbbrev(m.groupValues[2])
+            val y = m.groupValues[3].toIntOrNull()
+            val h = m.groupValues[4].toIntOrNull()
+            val mi = m.groupValues[5].toIntOrNull()
+            val s = m.groupValues[6].toIntOrNull()
+            val ap = m.groupValues[7].ifBlank { null }
+            if (y != null && mo != null && d != null) {
+                buildCandidateEpochMillis(y, mo, d, h, mi, s, ap, smsTimestampMillis, zoneId)?.let { return it }
+            }
+        }
+
+        monthDYDateTimeRegex.find(normalized)?.let { m ->
+            val mo = parseMonthAbbrev(m.groupValues[1])
+            val d = m.groupValues[2].toIntOrNull()
+            val y = m.groupValues[3].toIntOrNull()
+            val h = m.groupValues[4].toIntOrNull()
+            val mi = m.groupValues[5].toIntOrNull()
+            val s = m.groupValues[6].toIntOrNull()
+            val ap = m.groupValues[7].ifBlank { null }
+            if (y != null && mo != null && d != null) {
+                buildCandidateEpochMillis(y, mo, d, h, mi, s, ap, smsTimestampMillis, zoneId)?.let { return it }
+            }
+        }
+
+        return smsTimestampMillis
+    }
+
     private val balanceKeywordRegex = Regex(
-        """(?i)(?:\b(?:available|avail\.?|current|cur\.?|remaining|rem\.?|account|acc\.?|a/c|net|ledger|your|new)\s+)?\bbal(?:ance|ansii)?\.?(?:\s*(?:is|of)|[:=\-]|\s+(?:etb|birr|br\.?|ብር|qarshii|\d))"""
+        """(?i)(?:\b(?:available|avail\.?|current|cur\.?|remaining|rem\.?|account|acc\.?|a/c|net|ledger|your|new)\s+)?\b(?:bal(?:ance|ansii)?|current\s+amount|available\s+amount)\.?(?:\s*\((?:ETB|Birr|Br\.?)\))?(?:\s*(?:is(?:\s+now)?|stands\s+at|of)|[:=\-]|\s+(?:etb|birr|br\.?|ብር|qarshii|\d))"""
     )
 
     private val balanceAlertRegexes = listOf(
-        Regex("""(?i)(?:(?:\b(?:available|avail\.?|current|cur\.?|remaining|rem\.?|account|acc\.?|a/c|net|ledger|your|new)\s+)|\b)bal(?:ance)?\.?\s*(?:is|of)?\s*[:=\-]?\s*(?:ETB|Birr|Br\.?|ብር|Qarshii)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
-        Regex("""(?i)(?:(?:\b(?:available|avail\.?|current|cur\.?|remaining|rem\.?|account|acc\.?|a/c|net|ledger|your|new)\s+)|\b)bal(?:ance)?\.?\s*(?:is|of)?\s*[:=\-]?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:ETB|Birr|Br\.?|ብር|Qarshii)"""),
+        Regex("""(?i)(?:(?:\b(?:available|avail\.?|current|cur\.?|remaining|rem\.?|account|acc\.?|a/c|net|ledger|your|new)\s+)|\b)bal(?:ance)?\.?(?:\s*\((?:ETB|Birr|Br\.?)\))?\s*(?:is(?:\s+now)?|stands\s+at|of)?\s*[:=\-]?\s*(?:ETB|Birr|Br\.?|ብር|Qarshii)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
+        Regex("""(?i)(?:(?:\b(?:available|avail\.?|current|cur\.?|remaining|rem\.?|account|acc\.?|a/c|net|ledger|your|new)\s+)|\b)bal(?:ance)?\.?(?:\s*\((?:ETB|Birr|Br\.?)\))?\s*(?:is(?:\s+now)?|stands\s+at|of)?\s*[:=\-]?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:ETB|Birr|Br\.?|ብር|Qarshii)"""),
+        Regex("""(?i)\b(?:current|available|avail\.?)\s+amount\s*(?:is(?:\s+now)?|of)?\s*[:=\-]?\s*(?:ETB|Birr|Br\.?|ብር|Qarshii)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
         Regex("""(?i)\bbal(?:ance|ansii)?\s*[:=\-]\s*(?:ETB|Birr|Br\.?|ብር|Qarshii)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
         Regex("""(?i)(?:ETB|Birr|Br\.?|ብር)\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:available|avail\.?|current|cur\.?|remaining|net|ledger)?\s*bal(?:ance)?\b"""),
         Regex("""(?i)ቀሪ\s*ሂሳብ\s*[:=\-]?\s*(?:ETB|Birr|Br\.?|ብር)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
@@ -809,6 +974,31 @@ object LocalSmsTransactionParser {
         Regex("""(?i)(?:haftee(?:\s+herregaa)?|balansii(?:\s+keessan)?)\s*[:=\-]?\s*(?:ETB|Birr|Br\.?|Qarshii)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""),
         Regex("""(?i)([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:ETB|Birr|Br\.?|Qarshii)?\s*(?:haftee|balansii)""")
     )
+
+    private fun extractBalanceAmountFromNormalized(normalizedBody: String, lower: String): Double? {
+        val hasBalanceKeyword = lower.contains("balance") ||
+            lower.contains("current amount") ||
+            lower.contains("available amount") ||
+            balanceKeywordRegex.containsMatchIn(normalizedBody) ||
+            lower.contains("haftee") ||
+            lower.contains("balansii") ||
+            normalizedBody.contains("ቀሪ ሂሳብ")
+        if (!hasBalanceKeyword) return null
+
+        for (regex in balanceAlertRegexes) {
+            val match = regex.find(normalizedBody)
+            if (match != null) {
+                val numStr = match.groupValues.getOrNull(1)
+                if (!numStr.isNullOrEmpty()) {
+                    val amount = parseNumber(numStr)
+                    if (amount != null && amount.isFinite() && amount >= 0.0) {
+                        return amount
+                    }
+                }
+            }
+        }
+        return null
+    }
 
     fun parseBalanceAlert(
         rawSender: String?,
@@ -831,7 +1021,8 @@ object LocalSmsTransactionParser {
         timestampMillis: Long,
         customAccounts: List<CustomAccountMatchSpec>,
         subscriptionId: Int? = null,
-        simSlotIndex: Int? = null
+        simSlotIndex: Int? = null,
+        zoneId: ZoneId = ZoneId.systemDefault()
     ): DetectedAccountBalance? {
         val provider = resolveProvider(rawSender, body, customAccounts, includeAllRegistryBanks = true)
         if (!provider.isMatched) return null
@@ -844,41 +1035,27 @@ object LocalSmsTransactionParser {
         if (failureOrReversalKeywords.any { lower.contains(it) }) return null
         if (isBlockedOtpOrPromo(normalizedBody, lower)) return null
 
-        val hasBalanceKeyword = lower.contains("balance") ||
-            balanceKeywordRegex.containsMatchIn(normalizedBody) ||
-            lower.contains("haftee") ||
-            lower.contains("balansii") ||
-            normalizedBody.contains("ቀሪ ሂሳብ")
-        if (!hasBalanceKeyword) return null
-
+        val amount = extractBalanceAmountFromNormalized(normalizedBody, lower) ?: return null
+        val effectiveDate = extractEffectiveMessageTimestamp(normalizedBody, timestampMillis, zoneId)
         val fingerprint = SimIdentityUtils.extractMaskedAccountFingerprint(provider.allowlisted, normalizedBody)
-        for (regex in balanceAlertRegexes) {
-            val match = regex.find(normalizedBody)
-            if (match != null) {
-                val numStr = match.groupValues.getOrNull(1)
-                if (!numStr.isNullOrEmpty()) {
-                    val amount = parseNumber(numStr)
-                    if (amount != null && amount.isFinite() && amount >= 0.0) {
-                        val reasonRes = extractReasonFromNormalized(normalizedBody, lower)
-                        return DetectedAccountBalance(
-                            sender = provider.allowlisted ?: SmsBankSender.CBE,
-                            balance = amount,
-                            dateEpochMillis = timestampMillis,
-                            snippet = SimIdentityUtils.scrubRawNumbers(normalizedBody.take(160)),
-                            reason = reasonRes.reason,
-                            subscriptionId = subscriptionId,
-                            simSlotIndex = simSlotIndex,
-                            simFingerprintMasked = fingerprint,
-                            customAccountKey = provider.customMatch?.accountKey,
-                            customDisplayName = provider.customMatch?.displayName,
-                            customIconKey = provider.customMatch?.iconKey,
-                            customColorHex = provider.customMatch?.colorHex
-                        )
-                    }
-                }
-            }
-        }
-        return null
+        val reasonRes = extractReasonFromNormalized(normalizedBody, lower)
+        return DetectedAccountBalance(
+            sender = provider.allowlisted ?: SmsBankSender.CBE,
+            balance = amount,
+            dateEpochMillis = effectiveDate,
+            snippet = SimIdentityUtils.scrubRawNumbers(normalizedBody.take(160)),
+            reason = reasonRes.reason,
+            subscriptionId = subscriptionId,
+            simSlotIndex = simSlotIndex,
+            simFingerprintMasked = fingerprint,
+            customAccountKey = provider.customMatch?.accountKey,
+            customDisplayName = provider.customMatch?.displayName,
+            customIconKey = provider.customMatch?.iconKey,
+            customColorHex = provider.customMatch?.colorHex,
+            balanceMessageDateMillis = effectiveDate,
+            postAnchorAdjustmentCount = 0,
+            postAnchorDelta = 0.0
+        )
     }
 
     fun buildDedupeKey(
@@ -1061,7 +1238,8 @@ object LocalSmsTransactionParser {
         timestampMillis: Long,
         customAccounts: List<CustomAccountMatchSpec>,
         subscriptionId: Int? = null,
-        simSlotIndex: Int? = null
+        simSlotIndex: Int? = null,
+        zoneId: ZoneId = ZoneId.systemDefault()
     ): ParsedSmsMovement? {
         val provider = resolveProvider(rawSender, body, customAccounts, includeAllRegistryBanks = true)
         if (!provider.isMatched) return null
@@ -1069,16 +1247,23 @@ object LocalSmsTransactionParser {
         val normalizedBody = body?.trim()?.replace(Regex("\\s+"), " ") ?: return null
         if (normalizedBody.isEmpty()) return null
 
+        val lower = normalizedBody.lowercase(Locale.US)
+        val effectiveDate = extractEffectiveMessageTimestamp(normalizedBody, timestampMillis, zoneId)
         val accountKey = provider.accountKey
         val smsFingerprint = SimIdentityUtils.extractMaskedAccountFingerprint(provider.allowlisted, normalizedBody)
+        val reportedBalance = if (failureOrReversalKeywords.any { lower.contains(it) } || isBlockedOtpOrPromo(normalizedBody, lower)) {
+            null
+        } else {
+            extractBalanceAmountFromNormalized(normalizedBody, lower)
+        }
 
-        val incoming = parseRegisteredIncomingAlert(rawSender, body, timestampMillis, customAccounts)
+        val incoming = parseRegisteredIncomingAlert(rawSender, body, effectiveDate, customAccounts, zoneId)
         if (incoming != null) {
             val key = buildAccountMovementDedupeKey(
                 accountKey = accountKey,
                 isIncoming = true,
                 amount = incoming.amount,
-                timestampMillis = timestampMillis,
+                timestampMillis = effectiveDate,
                 referenceId = incoming.referenceId,
                 reason = incoming.reason
             )
@@ -1087,7 +1272,7 @@ object LocalSmsTransactionParser {
                 rawSender = rawSender.orEmpty(),
                 amount = incoming.amount,
                 isIncoming = true,
-                dateEpochMillis = timestampMillis,
+                dateEpochMillis = effectiveDate,
                 referenceId = incoming.referenceId,
                 dedupeKey = key,
                 reason = incoming.reason,
@@ -1101,11 +1286,11 @@ object LocalSmsTransactionParser {
                 customAccountKey = provider.customMatch?.accountKey,
                 customDisplayName = provider.customMatch?.displayName,
                 customIconKey = provider.customMatch?.iconKey,
-                customColorHex = provider.customMatch?.colorHex
+                customColorHex = provider.customMatch?.colorHex,
+                reportedBalance = reportedBalance
             )
         }
 
-        val lower = normalizedBody.lowercase(Locale.US)
         if (failureOrReversalKeywords.any { lower.contains(it) }) return null
         if (isBlockedOtpOrPromo(normalizedBody, lower)) return null
         if (!outgoingKeywords.any { lower.contains(it) } && !primaryDebitRegex.containsMatchIn(normalizedBody)) return null
@@ -1133,7 +1318,7 @@ object LocalSmsTransactionParser {
             accountKey = accountKey,
             isIncoming = false,
             amount = amount,
-            timestampMillis = timestampMillis,
+            timestampMillis = effectiveDate,
             referenceId = refId,
             reason = reason
         )
@@ -1144,7 +1329,7 @@ object LocalSmsTransactionParser {
             rawSender = rawSender.orEmpty(),
             amount = amount,
             isIncoming = false,
-            dateEpochMillis = timestampMillis,
+            dateEpochMillis = effectiveDate,
             referenceId = refId,
             dedupeKey = key,
             reason = reason,
@@ -1158,7 +1343,8 @@ object LocalSmsTransactionParser {
             customAccountKey = provider.customMatch?.accountKey,
             customDisplayName = provider.customMatch?.displayName,
             customIconKey = provider.customMatch?.iconKey,
-            customColorHex = provider.customMatch?.colorHex
+            customColorHex = provider.customMatch?.colorHex,
+            reportedBalance = reportedBalance
         )
     }
 
@@ -1219,30 +1405,32 @@ object LocalSmsTransactionParser {
         val allMovements = mutableListOf<ParsedSmsMovement>()
         val seenKeys = mutableSetOf<String>()
 
-        val sortedDesc = messages.sortedByDescending { it.dateEpochMillis }
+        val sortedDesc = messages
+            .map { msg -> msg to extractEffectiveMessageTimestamp(msg.body, msg.dateEpochMillis) }
+            .sortedByDescending { it.second }
 
-        for (msg in sortedDesc) {
+        for ((msg, effectiveDate) in sortedDesc) {
             val address = msg.address
             val body = msg.body
-            val date = msg.dateEpochMillis
 
             val detected = parseRegisteredBalanceAlert(
                 rawSender = address,
                 body = body,
-                timestampMillis = date,
+                timestampMillis = msg.dateEpochMillis,
                 customAccounts = customAccounts,
                 subscriptionId = msg.subscriptionId,
                 simSlotIndex = msg.simSlotIndex
             )
             if (detected != null) {
                 val accountKey = detected.canonicalAccountKey
-                if (!latestPerAccountKey.containsKey(accountKey)) {
+                val existingLatest = latestPerAccountKey[accountKey]
+                if (existingLatest == null || detected.dateEpochMillis > existingLatest.dateEpochMillis) {
                     latestPerAccountKey[accountKey] = detected
                 }
                 val point = AccountBalancePoint(
                     sender = detected.sender,
                     balance = detected.balance,
-                    dateEpochMillis = date,
+                    dateEpochMillis = detected.dateEpochMillis,
                     reason = detected.reason,
                     subscriptionId = msg.subscriptionId,
                     simSlotIndex = msg.simSlotIndex,
@@ -1260,7 +1448,7 @@ object LocalSmsTransactionParser {
             val parsedMovement = parseRegisteredMovementAlert(
                 rawSender = address,
                 body = body,
-                timestampMillis = date,
+                timestampMillis = msg.dateEpochMillis,
                 customAccounts = customAccounts,
                 subscriptionId = msg.subscriptionId,
                 simSlotIndex = msg.simSlotIndex

@@ -21,10 +21,14 @@ import com.keneni.finance.ui.util.SavingsAndRunwayCalculator
 import com.keneni.finance.ui.util.SavingsGoalProgressSummary
 import com.keneni.finance.ui.util.SavingsGoalResultSummary
 import com.keneni.finance.ui.util.SavingsPlanComparison
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -79,6 +83,7 @@ class SavingsViewModel(
         val simBalances = simAccounts
             .filter { it.simProfileId == effectiveSimId }
             .mapNotNull { acc ->
+                val effectiveBalDate = acc.explicitBalanceDateMillis.takeIf { it > 0L } ?: acc.dateEpochMillis
                 val builtIn = SmsBankSender.entries.firstOrNull { it.name.equals(acc.senderName, ignoreCase = true) }
                 if (builtIn != null) {
                     DetectedAccountBalance(
@@ -88,7 +93,10 @@ class SavingsViewModel(
                         snippet = acc.snippetMasked,
                         reason = acc.reason,
                         simProfileId = acc.simProfileId,
-                        simFingerprintMasked = acc.accountDigitsMasked.ifBlank { null }
+                        simFingerprintMasked = acc.accountDigitsMasked.ifBlank { null },
+                        balanceMessageDateMillis = effectiveBalDate,
+                        postAnchorAdjustmentCount = acc.postAnchorAdjustmentCount,
+                        postAnchorDelta = acc.postAnchorDelta
                     )
                 } else {
                     val reg = registeredByKey[acc.senderName.uppercase(java.util.Locale.US)]
@@ -105,7 +113,10 @@ class SavingsViewModel(
                         customAccountKey = reg?.accountKey ?: prov?.accountKey ?: acc.senderName,
                         customDisplayName = display,
                         customIconKey = reg?.iconKey ?: prov?.iconKey ?: "bank",
-                        customColorHex = reg?.colorHex ?: prov?.colorHex ?: 0xFF0EA5E9L
+                        customColorHex = reg?.colorHex ?: prov?.colorHex ?: 0xFF0EA5E9L,
+                        balanceMessageDateMillis = effectiveBalDate,
+                        postAnchorAdjustmentCount = acc.postAnchorAdjustmentCount,
+                        postAnchorDelta = acc.postAnchorDelta
                     )
                 }
             }
@@ -184,11 +195,15 @@ class SavingsViewModel(
             dismissedTipCategories = dismissedTips,
             simTransactions = simTxs
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = SavingsUiState()
-    )
+    }
+        .conflate()
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = SavingsUiState()
+        )
 
     private data class SavingsSimInputs(
         val activeSimId: Long,

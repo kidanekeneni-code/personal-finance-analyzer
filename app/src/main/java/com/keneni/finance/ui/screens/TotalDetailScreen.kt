@@ -64,6 +64,7 @@ import com.keneni.finance.ui.util.AccountBalanceCalculator
 import com.keneni.finance.ui.util.AccountMovementsTimeline
 import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.util.LocalStrings
+import com.keneni.finance.ui.util.LocalV114Strings
 import com.keneni.finance.ui.util.MovementFilterMode
 import com.keneni.finance.ui.util.TimelineMovementItem
 
@@ -87,6 +88,7 @@ fun TotalDetailScreen(
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
     val strings = LocalStrings.current
+    val v114 = LocalV114Strings.current
     val totalDetected = detectedBalances.sumOf { it.balance }
 
     var activeFilterMode by remember { mutableStateOf<MovementFilterMode?>(null) }
@@ -405,7 +407,17 @@ fun TotalDetailScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        val sourceDateLine = AccountBalanceCalculator.formatBalanceSourceLine(account, v114)
+                                            .ifBlank { strings.tapToInspectDetailsLabel() }
+                                        val adjustmentNote = AccountBalanceCalculator.formatPostAnchorAdjustmentLine(
+                                            account = account,
+                                            currencyCode = currencyCode,
+                                            v114 = v114
+                                        )
                                         Row(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
@@ -423,17 +435,31 @@ fun TotalDetailScreen(
                                                     showInitialBadge = true
                                                 )
                                             }
-                                            Column {
+                                            Column(modifier = Modifier.weight(1f, fill = false)) {
                                                 Text(
                                                     text = account.accountDisplayName,
                                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                                    color = MaterialTheme.colorScheme.onSurface
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
-                                                    text = strings.tapToInspectDetailsLabel(),
+                                                    text = sourceDateLine,
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.testTag("total_detail_account_date_${account.canonicalAccountKey.lowercase()}")
                                                 )
+                                                if (adjustmentNote != null) {
+                                                    Text(
+                                                        text = adjustmentNote,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
                                             }
                                         }
                                         Column(horizontalAlignment = Alignment.End) {

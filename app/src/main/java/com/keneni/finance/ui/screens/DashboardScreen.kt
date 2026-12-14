@@ -55,6 +55,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -152,15 +153,22 @@ fun DashboardRoute(
 
     // Synchronous permission check on frame 1 so the prompt never flashes if already granted.
     var hasSmsPermission by remember { mutableStateOf(checkReadSmsGranted()) }
+    var hasPausedOnce by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                val granted = checkReadSmsGranted()
-                hasSmsPermission = granted
-                if (granted) {
-                    viewModel.refreshBalances(context)
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    hasPausedOnce = true
                 }
+                Lifecycle.Event.ON_RESUME -> {
+                    val granted = checkReadSmsGranted()
+                    hasSmsPermission = granted
+                    if (granted && hasPausedOnce) {
+                        viewModel.refreshIncrementalOnEnter(context)
+                    }
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -176,23 +184,23 @@ fun DashboardRoute(
         hasSmsPermission = readGranted
         if (readGranted) {
             viewModel.onSmsPermissionGranted(context)
-            viewModel.loadAccountHistory(context)
         } else {
             viewModel.dismissSmsPermissionPrompt()
         }
     }
 
-    LaunchedEffect(Unit) {
+    // Defer non-essential startup refresh until after the first Home frame renders
+    LaunchedEffect(hasSmsPermission) {
+        withFrameNanos { }
         viewModel.refreshSimSubscriptions(context)
+        if (hasSmsPermission) {
+            viewModel.refreshIncrementalOnEnter(context)
+        }
     }
 
     LaunchedEffect(hasSmsPermission, uiState.isPreferencesLoaded, uiState.hasPromptedSmsPermissions) {
-        if (hasSmsPermission) {
-            if (uiState.isPreferencesLoaded && !uiState.hasPromptedSmsPermissions) {
-                viewModel.dismissSmsPermissionPrompt()
-            }
-            viewModel.refreshBalances(context)
-            viewModel.loadAccountHistory(context)
+        if (hasSmsPermission && uiState.isPreferencesLoaded && !uiState.hasPromptedSmsPermissions) {
+            viewModel.dismissSmsPermissionPrompt()
         }
     }
 

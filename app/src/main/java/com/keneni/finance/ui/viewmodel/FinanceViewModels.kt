@@ -56,16 +56,22 @@ import com.keneni.finance.ui.util.TrendingExpenditureAggregator
 import com.keneni.finance.ui.util.TrendingExpenditureSummary
 import com.keneni.finance.ui.util.WeeklyReviewSummary
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.concurrent.atomic.AtomicBoolean
 
 // ---------------- Shared App Settings & Privacy ----------------
 
@@ -141,11 +147,15 @@ class AppSettingsViewModel(
             lastScanProviderSummary = prefs.lastScanProviderSummary,
             activeSimProfileId = extra.activeSimId
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = SettingsUiState(isPreferencesLoaded = false)
-    )
+    }
+        .conflate()
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = SettingsUiState(isPreferencesLoaded = false)
+        )
 
     private data class SettingsExtraInputs(
         val ignoredSenders: List<IgnoredSenderEntity>,
@@ -256,8 +266,16 @@ class AppSettingsViewModel(
                 repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId, hasPhoneState)
             }
             val customSpecs = repository.getRegisteredCustomAccountSpecs()
-            val rawMessages = SmsInboxScanner.scanRawInboxMessages(context, customAccounts = customSpecs)
-            val result = repository.scanAndImportInbox(rawMessages, isUserTriggered = true)
+            val rawMessages = SmsInboxScanner.scanRawInboxMessages(
+                context = context,
+                customAccounts = customSpecs,
+                sinceEpochMillis = null
+            )
+            val result = repository.scanAndImportInbox(
+                messages = rawMessages,
+                isUserTriggered = true,
+                isAuthoritativeFullScan = true
+            )
             val now = System.currentTimeMillis()
             val summaryText = result.foundCountsByProvider.entries
                 .sortedByDescending { it.value }
@@ -444,6 +462,9 @@ class DashboardViewModel(
     private val _accountHistoryBySim = MutableStateFlow<Map<Long, ParsedAccountHistory>>(emptyMap())
     private val _accountHistory = MutableStateFlow<ParsedAccountHistory?>(null)
     val accountHistory: StateFlow<ParsedAccountHistory?> = _accountHistory
+    private val isIncrementalScanInFlight = AtomicBoolean(false)
+    @Volatile
+    private var lastIncrementalCheckMillis: Long = 0L
 
     val uiState: StateFlow<DashboardUiState> = combine(
         combine(
@@ -495,6 +516,7 @@ class DashboardViewModel(
         val registeredByKey = registeredAccounts.associateBy { it.accountKey.uppercase(java.util.Locale.US) }
         val simAccountsForActive = simAccounts.filter { it.simProfileId == effectiveSimId }
         val roomSimBalances = simAccountsForActive.mapNotNull { acc ->
+            val effectiveBalDate = acc.explicitBalanceDateMillis.takeIf { it > 0L } ?: acc.dateEpochMillis
             val builtIn = SmsBankSender.entries.firstOrNull {
                 it.name.equals(acc.senderName, ignoreCase = true)
             }
@@ -506,7 +528,10 @@ class DashboardViewModel(
                     snippet = acc.snippetMasked,
                     reason = acc.reason,
                     simProfileId = acc.simProfileId,
-                    simFingerprintMasked = acc.accountDigitsMasked.ifBlank { null }
+                    simFingerprintMasked = acc.accountDigitsMasked.ifBlank { null },
+                    balanceMessageDateMillis = effectiveBalDate,
+                    postAnchorAdjustmentCount = acc.postAnchorAdjustmentCount,
+                    postAnchorDelta = acc.postAnchorDelta
                 )
             } else {
                 val reg = registeredByKey[acc.senderName.uppercase(java.util.Locale.US)]
@@ -524,7 +549,10 @@ class DashboardViewModel(
                         customAccountKey = reg?.accountKey ?: prov?.accountKey ?: acc.senderName,
                         customDisplayName = display,
                         customIconKey = reg?.iconKey ?: prov?.iconKey ?: "bank",
-                        customColorHex = reg?.colorHex ?: prov?.colorHex ?: 0xFF0EA5E9L
+                        customColorHex = reg?.colorHex ?: prov?.colorHex ?: 0xFF0EA5E9L,
+                        balanceMessageDateMillis = effectiveBalDate,
+                        postAnchorAdjustmentCount = acc.postAnchorAdjustmentCount,
+                        postAnchorDelta = acc.postAnchorDelta
                     )
                 } else {
                     null
@@ -635,11 +663,15 @@ class DashboardViewModel(
             hasAnySavingsGoals = simGoals.isNotEmpty(),
             pendingSimReinsertionMerge = reinsertionMerge
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = DashboardUiState(isPreferencesLoaded = false)
-    )
+    }
+        .conflate()
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = DashboardUiState(isPreferencesLoaded = false)
+        )
 
     private data class BudgetAndSavingsInputs(
         val budgets: List<BudgetEntity>,
@@ -722,30 +754,81 @@ class DashboardViewModel(
         viewModelScope.launch {
             preferencesRepository.setHasPromptedSmsPermissions(true)
             preferencesRepository.setSmsDetectionEnabled(true)
-            loadAccountHistory(context)
+            refreshIncrementalOnEnter(context, force = true)
+        }
+    }
+
+    /**
+     * Incremental inbox check used on Home enter/resume:
+     * - Guarded by an in-flight lock and short cooldown so lifecycle callbacks never overlap.
+     * - When a prior scan watermark exists, queries ONLY SMS newer than `lastScan - 5min`
+     *   instead of re-scanning and re-parsing the entire inbox on every app enter.
+     * - Full inbox rescans are reserved for initial permission setup, version upgrades,
+     *   and explicit manual Rescan taps in Settings.
+     */
+    fun refreshIncrementalOnEnter(context: Context, force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && (now - lastIncrementalCheckMillis) < INCREMENTAL_COOLDOWN_MILLIS) return
+        if (!isIncrementalScanInFlight.compareAndSet(false, true)) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val prefs = preferencesRepository.userPreferences.first()
+                val hasPhoneState = SimSubscriptionHelper.hasPhoneStatePermission(context)
+                val (activeSubs, defaultSmsSubId) = SimSubscriptionHelper.readActiveSubscriptions(context)
+                if (activeSubs.isNotEmpty() || hasPhoneState) {
+                    repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId, hasPhoneState)
+                }
+                val isFirstScan = prefs.lastScanEpochMillis <= 0L
+                val sinceCutoff = if (isFirstScan) {
+                    null
+                } else {
+                    SmsInboxScanner.computeIncrementalCutoffMillis(prefs.lastScanEpochMillis)
+                }
+                val customSpecs = repository.getRegisteredCustomAccountSpecs()
+                val rawMessages = SmsInboxScanner.scanRawInboxMessages(
+                    context = context,
+                    customAccounts = customSpecs,
+                    sinceEpochMillis = sinceCutoff
+                )
+                val scanTimestamp = System.currentTimeMillis()
+                lastIncrementalCheckMillis = scanTimestamp
+
+                if (rawMessages.isNotEmpty()) {
+                    val result = repository.scanAndImportInbox(
+                        messages = rawMessages,
+                        isUserTriggered = false,
+                        isAuthoritativeFullScan = isFirstScan
+                    )
+                    if (result.historyBySim.isNotEmpty()) {
+                        _accountHistoryBySim.update { existing ->
+                            if (isFirstScan) result.historyBySim else existing + result.historyBySim
+                        }
+                        val activeId = repository.activeSimProfileId.value
+                        _accountHistory.value = _accountHistoryBySim.value[activeId]
+                        val mainBalances = result.historyBySim[SimProfileEntity.MAIN_SIM_ID]?.latestBalances.orEmpty()
+                        if (mainBalances.isNotEmpty()) {
+                            preferencesRepository.setDetectedBalances(mainBalances)
+                        }
+                    }
+                    val summary = result.foundCountsByProvider.entries
+                        .sortedByDescending { it.value }
+                        .joinToString(", ") { "${it.key}: ${it.value}" }
+                        .ifBlank { prefs.lastScanProviderSummary }
+                    preferencesRepository.setLastScanSummary(scanTimestamp, summary)
+                } else if (isFirstScan) {
+                    preferencesRepository.setLastScanSummary(scanTimestamp, prefs.lastScanProviderSummary)
+                } else {
+                    preferencesRepository.setLastScanSummary(scanTimestamp, prefs.lastScanProviderSummary)
+                }
+            } finally {
+                isIncrementalScanInFlight.set(false)
+            }
         }
     }
 
     fun loadAccountHistory(context: Context) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val hasPhoneState = SimSubscriptionHelper.hasPhoneStatePermission(context)
-            val (activeSubs, defaultSmsSubId) = SimSubscriptionHelper.readActiveSubscriptions(context)
-            if (activeSubs.isNotEmpty() || hasPhoneState) {
-                repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId, hasPhoneState)
-            }
-            val customSpecs = repository.getRegisteredCustomAccountSpecs()
-            val rawMessages = SmsInboxScanner.scanRawInboxMessages(context, customAccounts = customSpecs)
-            if (rawMessages.isNotEmpty()) {
-                val result = repository.scanAndImportInbox(rawMessages, isUserTriggered = false)
-                _accountHistoryBySim.value = result.historyBySim
-                val activeId = repository.activeSimProfileId.value
-                _accountHistory.value = result.historyBySim[activeId]
-                val mainBalances = result.historyBySim[SimProfileEntity.MAIN_SIM_ID]?.latestBalances.orEmpty()
-                if (mainBalances.isNotEmpty()) {
-                    preferencesRepository.setDetectedBalances(mainBalances)
-                }
-            }
-        }
+        refreshIncrementalOnEnter(context, force = false)
     }
 
     fun markCandidateNotMine(candidate: DetectedAccountCandidateEntity) {
@@ -821,9 +904,6 @@ class DashboardViewModel(
                     inboxMessages = rawMessages,
                     fallbackSimProfileId = targetSimProfileId ?: repository.activeSimProfileId.value
                 )
-            }
-            if (result.isSuccess) {
-                loadAccountHistory(context)
             }
             kotlinx.coroutines.withContext(Dispatchers.Main) {
                 onResult(result)
@@ -920,7 +1000,7 @@ class DashboardViewModel(
     }
 
     fun refreshBalances(context: Context) {
-        loadAccountHistory(context)
+        refreshIncrementalOnEnter(context, force = false)
     }
 
     fun previousMonth() {
@@ -980,6 +1060,8 @@ class DashboardViewModel(
     }
 
     companion object {
+        private const val INCREMENTAL_COOLDOWN_MILLIS = 15_000L
+
         fun computeDashboard(
             month: YearMonth,
             currencyCode: String,
@@ -1131,13 +1213,18 @@ data class TransactionsUiState(
     val allSimProfiles: List<SimProfileEntity> = emptyList()
 )
 
+@OptIn(FlowPreview::class)
 class TransactionsViewModel(
     private val repository: FinanceRepository,
     private val preferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
     private val filterStateFlow = MutableStateFlow(ActivityFilterState())
+    private val searchQueryFlow = MutableStateFlow("")
+    private val debouncedSearchQueryFlow = searchQueryFlow
+        .debounce(120L)
+        .distinctUntilChanged()
 
-    val uiState: StateFlow<TransactionsUiState> = combine(
+    private val heavyResultFlow = combine(
         combine(
             repository.activeSimProfileId,
             repository.allSimProfiles,
@@ -1148,7 +1235,9 @@ class TransactionsViewModel(
         repository.allTransactions,
         repository.allCategories,
         repository.allPendingSms,
-        filterStateFlow
+        combine(filterStateFlow, debouncedSearchQueryFlow) { filters, debouncedQuery ->
+            filters.copy(searchQuery = debouncedQuery)
+        }.distinctUntilChanged()
     ) { (activeSimId, profiles, prefs), allTxs, allCats, pendingList, filters ->
         val activeProfile = profiles.firstOrNull { it.id == activeSimId }
             ?: profiles.firstOrNull { it.isDefault && !it.isHidden }
@@ -1179,14 +1268,29 @@ class TransactionsViewModel(
             activeSimProfile = activeProfile,
             allSimProfiles = profiles
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = TransactionsUiState()
-    )
+    }
+        .conflate()
+        .flowOn(Dispatchers.Default)
+
+    val uiState: StateFlow<TransactionsUiState> = combine(
+        heavyResultFlow,
+        searchQueryFlow
+    ) { computed, liveQuery ->
+        if (computed.filterState.searchQuery == liveQuery) {
+            computed
+        } else {
+            computed.copy(filterState = computed.filterState.copy(searchQuery = liveQuery))
+        }
+    }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = TransactionsUiState()
+        )
 
     fun setSearchQuery(query: String) {
-        filterStateFlow.update { it.copy(searchQuery = query) }
+        searchQueryFlow.value = query
     }
 
     fun setCategoryFilter(categoryName: String?) {
@@ -1206,6 +1310,7 @@ class TransactionsViewModel(
     }
 
     fun clearFilters() {
+        searchQueryFlow.value = ""
         filterStateFlow.value = ActivityFilterState()
     }
 
@@ -1363,6 +1468,7 @@ class AnalyticsViewModel(
         val simBalances = simAccounts
             .filter { it.simProfileId == effectiveSimId }
             .mapNotNull { acc ->
+                val effectiveBalDate = acc.explicitBalanceDateMillis.takeIf { it > 0L } ?: acc.dateEpochMillis
                 val builtIn = SmsBankSender.entries.firstOrNull {
                     it.name.equals(acc.senderName, ignoreCase = true)
                 }
@@ -1373,7 +1479,10 @@ class AnalyticsViewModel(
                         dateEpochMillis = acc.dateEpochMillis,
                         snippet = acc.snippetMasked,
                         reason = acc.reason,
-                        simProfileId = acc.simProfileId
+                        simProfileId = acc.simProfileId,
+                        balanceMessageDateMillis = effectiveBalDate,
+                        postAnchorAdjustmentCount = acc.postAnchorAdjustmentCount,
+                        postAnchorDelta = acc.postAnchorDelta
                     )
                 } else {
                     val reg = registeredByKey[acc.senderName.uppercase(java.util.Locale.US)]
@@ -1389,7 +1498,10 @@ class AnalyticsViewModel(
                             customAccountKey = reg?.accountKey ?: acc.senderName,
                             customDisplayName = display,
                             customIconKey = reg?.iconKey ?: "bank",
-                            customColorHex = reg?.colorHex ?: 0xFF0EA5E9L
+                            customColorHex = reg?.colorHex ?: 0xFF0EA5E9L,
+                            balanceMessageDateMillis = effectiveBalDate,
+                            postAnchorAdjustmentCount = acc.postAnchorAdjustmentCount,
+                            postAnchorDelta = acc.postAnchorDelta
                         )
                     } else {
                         null
@@ -1421,11 +1533,15 @@ class AnalyticsViewModel(
             allSimProfiles = profiles,
             registeredAccounts = registeredAccounts
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = AnalyticsUiState()
-    )
+    }
+        .conflate()
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = AnalyticsUiState()
+        )
 
     private data class AnalyticsSimInputs(
         val activeSimId: Long,
@@ -1709,11 +1825,15 @@ class BudgetsViewModel(
             categoryBudgets = categoryBudgetItems,
             expenseCategories = allCats.filter { it.type == TransactionType.EXPENSE }
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = BudgetsUiState()
-    )
+    }
+        .conflate()
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = BudgetsUiState()
+        )
 
     fun previousMonth() {
         selectedMonthFlow.update { it.minusMonths(1) }
@@ -1791,11 +1911,15 @@ class CategoriesViewModel(
             categoryTotals = totals,
             pendingEditError = editError
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = CategoriesUiState()
-    )
+    }
+        .conflate()
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = CategoriesUiState()
+        )
 
     fun selectType(type: TransactionType) {
         selectedTypeFlow.value = type
@@ -1890,11 +2014,14 @@ class NotificationsViewModel(
     ) { allNotifs, activeSimId, profiles ->
         val hiddenIds = profiles.filter { it.isHidden }.map { it.id }.toSet()
         allNotifs.filter { it.simProfileId == activeSimId && it.simProfileId !in hiddenIds }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
 
     val unreadCount: StateFlow<Int> = combine(
         repository.allNotifications,
@@ -1903,11 +2030,14 @@ class NotificationsViewModel(
     ) { allNotifs, activeSimId, profiles ->
         val hiddenIds = profiles.filter { it.isHidden }.map { it.id }.toSet()
         allNotifs.count { !it.isRead && it.simProfileId == activeSimId && it.simProfileId !in hiddenIds }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = 0
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = 0
+        )
 
     fun markAllRead() {
         val activeSimId = repository.activeSimProfileId.value

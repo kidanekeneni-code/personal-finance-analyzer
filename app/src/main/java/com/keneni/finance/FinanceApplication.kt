@@ -40,7 +40,6 @@ class FinanceApplication : Application() {
         registerSimChangeListener()
         appScope.launch {
             container.financeRepository.ensureDefaultCategories()
-            container.financeRepository.cleanGreetingDerivedData()
             container.financeRepository.ensureMainSimProfile()
             val prefs = container.userPreferencesRepository.userPreferences.first()
             if (prefs.detectedBalances.isNotEmpty()) {
@@ -55,9 +54,9 @@ class FinanceApplication : Application() {
 
             val currentVersionCode = CURRENT_APP_VERSION_CODE
             if (prefs.lastHandledVersionCode < currentVersionCode) {
+                container.financeRepository.cleanGreetingDerivedData()
                 container.financeRepository.recleanAutoReasonsOnUpgrade()
                 container.financeRepository.cleanupAndMergeDuplicateCandidatesOnUpgrade()
-                container.financeRepository.reconcileAllAccountBalances()
                 val hasReadSms = ContextCompat.checkSelfPermission(
                     this@FinanceApplication,
                     Manifest.permission.READ_SMS
@@ -67,9 +66,14 @@ class FinanceApplication : Application() {
                     val rawMsgs = SmsInboxScanner.scanRawInboxMessages(
                         context = this@FinanceApplication,
                         maxMessagesToInspect = SmsInboxScanner.DEFAULT_MAX_MESSAGES_TO_INSPECT,
-                        customAccounts = customSpecs
+                        customAccounts = customSpecs,
+                        sinceEpochMillis = null
                     )
-                    val scanRes = container.financeRepository.scanAndImportInbox(rawMsgs, isUserTriggered = false)
+                    val scanRes = container.financeRepository.scanAndImportInbox(
+                        messages = rawMsgs,
+                        isUserTriggered = false,
+                        isAuthoritativeFullScan = true
+                    )
                     val summary = scanRes.foundCountsByProvider.entries
                         .sortedByDescending { it.value }
                         .joinToString(", ") { "${it.key}: ${it.value}" }
@@ -81,6 +85,8 @@ class FinanceApplication : Application() {
                             SmsTransactionReceiver.postNewAccountDetectedNotification(this@FinanceApplication, candidate, sim)
                         }
                     }
+                } else {
+                    container.financeRepository.reconcileAllAccountBalances()
                 }
                 container.userPreferencesRepository.setLastHandledVersionCode(currentVersionCode)
             }
@@ -128,6 +134,6 @@ class FinanceApplication : Application() {
     }
 
     companion object {
-        const val CURRENT_APP_VERSION_CODE = 16
+        const val CURRENT_APP_VERSION_CODE = 17
     }
 }

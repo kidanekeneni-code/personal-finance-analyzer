@@ -9,6 +9,9 @@ import com.keneni.finance.sms.SmsBankSender
 import com.keneni.finance.sms.accountDisplayName
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 data class ResolvedBalanceSummary(
@@ -160,6 +163,39 @@ object AccountBalanceCalculator {
             return "No true balance found in SMS ($missingNames)"
         }
         return if (hasManualEntries) "From manual entries" else "Updated from messages"
+    }
+
+    private val balanceDateFormatter: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("d MMM yyyy HH:mm", Locale.US)
+
+    fun formatBalanceSourceDate(
+        epochMillis: Long,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): String {
+        if (epochMillis <= 0L) return ""
+        return balanceDateFormatter.format(Instant.ofEpochMilli(epochMillis).atZone(zoneId))
+    }
+
+    fun formatBalanceSourceLine(
+        account: DetectedAccountBalance,
+        v114: V114Strings,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): String {
+        val anchorDate = account.balanceMessageDateMillis.takeIf { it > 0L } ?: account.dateEpochMillis
+        val dateStr = formatBalanceSourceDate(anchorDate, zoneId)
+        if (dateStr.isBlank()) return ""
+        return v114.balanceFromBankMessageDate(account.accountDisplayName, dateStr)
+    }
+
+    fun formatPostAnchorAdjustmentLine(
+        account: DetectedAccountBalance,
+        currencyCode: String,
+        v114: V114Strings
+    ): String? {
+        if (account.postAnchorAdjustmentCount <= 0) return null
+        val sign = if (account.postAnchorDelta >= 0.0) "+" else "-"
+        val formattedDelta = "$sign${FinanceFormatters.formatMoney(kotlin.math.abs(account.postAnchorDelta), currencyCode)}"
+        return v114.balanceAdjustedByLaterMessages(account.postAnchorAdjustmentCount, formattedDelta)
     }
 
     private fun inferSender(paymentMethod: String): SmsBankSender? {
