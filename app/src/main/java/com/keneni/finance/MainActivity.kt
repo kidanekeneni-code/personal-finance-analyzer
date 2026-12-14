@@ -1,5 +1,6 @@
 package com.keneni.finance
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -10,15 +11,20 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.keneni.finance.sms.SmsTransactionReceiver
 import com.keneni.finance.ui.components.PaynoBackground
 import com.keneni.finance.ui.navigation.FinanceAppShell
 import com.keneni.finance.ui.screens.OnboardingScreen
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
 import com.keneni.finance.ui.util.LocalStrings
+import com.keneni.finance.ui.util.LocalV114Strings
 import com.keneni.finance.ui.util.LocalizationProvider
 import com.keneni.finance.ui.util.StartupPromptGate
+import com.keneni.finance.ui.util.V114Localization
 import com.keneni.finance.ui.viewmodel.AppSettingsViewModel
 import com.keneni.finance.ui.viewmodel.FinanceViewModelFactory
 
@@ -33,6 +39,25 @@ private enum class AppRootRoute {
 
 class MainActivity : ComponentActivity() {
     private var wasStoppedInBackground = false
+    private var pendingOpenAccountCandidates by mutableStateOf(false)
+    private var pendingOpenSavingsGoalId by mutableStateOf<Long?>(null)
+
+    private fun extractDeepLinkExtras(intent: Intent?) {
+        if (intent == null) return
+        if (intent.getBooleanExtra(SmsTransactionReceiver.EXTRA_OPEN_ACCOUNT_CANDIDATES, false)) {
+            pendingOpenAccountCandidates = true
+        }
+        val goalId = intent.getLongExtra(SmsTransactionReceiver.EXTRA_OPEN_SAVINGS_GOAL_ID, -1L)
+        if (goalId > 0L) {
+            pendingOpenSavingsGoalId = goalId
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractDeepLinkExtras(intent)
+    }
 
     override fun onStart() {
         super.onStart()
@@ -50,6 +75,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        extractDeepLinkExtras(intent)
 
         val appContainer = (application as FinanceApplication).container
         if (savedInstanceState == null) {
@@ -79,7 +105,8 @@ class MainActivity : ComponentActivity() {
 
             PersonalFinanceTheme(darkTheme = settingsState.isDarkTheme) {
                 CompositionLocalProvider(
-                    LocalStrings provides LocalizationProvider.get(settingsState.languageCode)
+                    LocalStrings provides LocalizationProvider.get(settingsState.languageCode),
+                    LocalV114Strings provides V114Localization.get(settingsState.languageCode)
                 ) {
                     val rootRoute = when {
                         !settingsState.isPreferencesLoaded -> AppRootRoute.LOADING
@@ -144,7 +171,13 @@ class MainActivity : ComponentActivity() {
                             AppRootRoute.MAIN -> {
                                 FinanceAppShell(
                                     viewModelFactory = viewModelFactory,
-                                    settingsViewModel = settingsViewModel
+                                    settingsViewModel = settingsViewModel,
+                                    pendingOpenAccountCandidates = pendingOpenAccountCandidates,
+                                    pendingOpenSavingsGoalId = pendingOpenSavingsGoalId,
+                                    onConsumeDeepLinks = {
+                                        pendingOpenAccountCandidates = false
+                                        pendingOpenSavingsGoalId = null
+                                    }
                                 )
                             }
                         }

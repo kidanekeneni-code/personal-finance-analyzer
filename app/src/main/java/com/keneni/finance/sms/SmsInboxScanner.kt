@@ -10,19 +10,22 @@ import androidx.core.content.ContextCompat
 
 /**
  * Scans the device's local SMS inbox to extract balances & history while probing
- * subscription identity (`sub_id` / `subscription_id`) safely with fallback for OEMs
- * or older providers that omit those columns.
+ * OEM subscription/slot columns (`sub_id`, `subscription_id`, `sim_slot`, `phone_id`) safely.
  * Completely offline, local-only, never transmits data over the network.
  */
 object SmsInboxScanner {
 
+    const val DEFAULT_MAX_MESSAGES_TO_INSPECT = 2000
     private val INBOX_URI: Uri = Telephony.Sms.Inbox.CONTENT_URI
 
     private fun openInboxCursor(context: Context): Cursor? {
         val sortOrder = "${Telephony.Sms.DATE} DESC"
         val candidateProjections = listOf(
+            arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.SUBSCRIPTION_ID, "sim_slot", "phone_id"),
+            arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.SUBSCRIPTION_ID, "sim_slot"),
             arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.SUBSCRIPTION_ID),
             arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, "subscription_id"),
+            arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, "sim_id"),
             arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE)
         )
         for (projection in candidateProjections) {
@@ -40,7 +43,8 @@ object SmsInboxScanner {
         val subCol = listOf(
             Telephony.Sms.SUBSCRIPTION_ID,
             "subscription_id",
-            "sim_id"
+            "sim_id",
+            "phone_id"
         ).firstNotNullOfOrNull { name ->
             val idx = cursor.getColumnIndex(name)
             if (idx >= 0) idx else null
@@ -50,9 +54,23 @@ object SmsInboxScanner {
         return value.takeIf { it >= 0 }
     }
 
+    private fun readSimSlotIndex(cursor: Cursor): Int? {
+        val slotCol = listOf(
+            "sim_slot",
+            "slot",
+            "slot_id"
+        ).firstNotNullOfOrNull { name ->
+            val idx = cursor.getColumnIndex(name)
+            if (idx >= 0) idx else null
+        } ?: return null
+
+        val value = runCatching { cursor.getInt(slotCol) }.getOrNull() ?: return null
+        return value.takeIf { it >= 0 }
+    }
+
     fun scanRawInboxMessages(
         context: Context,
-        maxMessagesToInspect: Int = 500,
+        maxMessagesToInspect: Int = DEFAULT_MAX_MESSAGES_TO_INSPECT,
         customAccounts: List<CustomAccountMatchSpec> = emptyList()
     ): List<RawSmsMessage> {
         val hasPermission = ContextCompat.checkSelfPermission(
@@ -78,10 +96,12 @@ object SmsInboxScanner {
                     val body = if (bodyIdx >= 0) cursor.getString(bodyIdx) else null
                     val date = if (dateIdx >= 0) cursor.getLong(dateIdx) else System.currentTimeMillis()
                     val subId = readSubscriptionId(cursor)
-                    val sender = LocalSmsTransactionParser.matchAllowlistedSender(address)
+                    val simSlot = readSimSlotIndex(cursor)
+                    val matched = ProviderRegistry.matchProvider(address, body)
+                    val sender = matched?.spec?.builtInSender ?: LocalSmsTransactionParser.matchAllowlistedSender(address)
                     val fingerprint = when {
                         sender != null -> SimIdentityUtils.extractMaskedAccountFingerprint(sender, body)
-                        LocalSmsTransactionParser.matchRegisteredCustomSender(address, customAccounts) != null ->
+                        matched != null || LocalSmsTransactionParser.matchRegisteredCustomSender(address, customAccounts) != null ->
                             SimIdentityUtils.extractMaskedAccountFingerprint(null, body)?.ifBlank { null }
                         else -> null
                     }
@@ -91,7 +111,7 @@ object SmsInboxScanner {
                             body = body,
                             dateEpochMillis = date,
                             subscriptionId = subId,
-                            simSlotIndex = null,
+                            simSlotIndex = simSlot,
                             simFingerprintMasked = fingerprint
                         )
                     )
@@ -107,7 +127,7 @@ object SmsInboxScanner {
      */
     fun scanLatestBalances(
         context: Context,
-        maxMessagesToInspect: Int = 500,
+        maxMessagesToInspect: Int = DEFAULT_MAX_MESSAGES_TO_INSPECT,
         customAccounts: List<CustomAccountMatchSpec> = emptyList()
     ): List<DetectedAccountBalance> {
         val messages = scanRawInboxMessages(context, maxMessagesToInspect, customAccounts)
@@ -136,7 +156,7 @@ object SmsInboxScanner {
 
     fun scanAccountHistory(
         context: Context,
-        maxMessagesToInspect: Int = 500,
+        maxMessagesToInspect: Int = DEFAULT_MAX_MESSAGES_TO_INSPECT,
         customAccounts: List<CustomAccountMatchSpec> = emptyList()
     ): ParsedAccountHistory {
         val messages = scanRawInboxMessages(context, maxMessagesToInspect, customAccounts)

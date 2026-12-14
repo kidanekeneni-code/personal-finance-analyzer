@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.TrendingDown
@@ -59,6 +60,7 @@ import com.keneni.finance.sms.DetectedAccountBalance
 import com.keneni.finance.sms.SmsBankSender
 import com.keneni.finance.ui.components.BalanceHistoryLineChart
 import com.keneni.finance.ui.components.CustomProviderIcon
+import com.keneni.finance.ui.components.DeleteAccountCardDialog
 import com.keneni.finance.ui.components.FinanceCard
 import com.keneni.finance.ui.components.MoveToSimDialog
 import com.keneni.finance.ui.components.MovementsTimelineOverlay
@@ -76,6 +78,7 @@ import com.keneni.finance.ui.theme.RichPathSurface
 import com.keneni.finance.ui.util.AccountMovementsTimeline
 import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.util.LocalStrings
+import com.keneni.finance.ui.util.LocalV114Strings
 import com.keneni.finance.ui.util.MovementFilterMode
 import com.keneni.finance.ui.util.TimelineMovementItem
 import java.time.Instant
@@ -98,6 +101,7 @@ fun AccountDetailScreen(
     allSimProfiles: List<SimProfileEntity> = emptyList(),
     activeSimProfile: SimProfileEntity? = null,
     onMoveAccountToSim: ((Long) -> Unit)? = null,
+    onDeleteAccountCard: ((deleteTransactions: Boolean) -> Unit)? = null,
     accountKey: String = sender.name,
     accountDisplayName: String = sender.displayName,
     customIconKey: String? = null,
@@ -106,9 +110,11 @@ fun AccountDetailScreen(
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
     val strings = LocalStrings.current
+    val v114 = LocalV114Strings.current
     val isCustom = accountKey.startsWith("CUSTOM_", ignoreCase = true)
     var showEditReasonDialog by remember { mutableStateOf(false) }
     var showMoveAccountDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
     var draftReason by remember(accountBalance?.reason) { mutableStateOf(accountBalance?.reason ?: "") }
     var activeFilterMode by remember(accountKey) { mutableStateOf<MovementFilterMode?>(null) }
     var selectedMovement by remember { mutableStateOf<TimelineMovementItem?>(null) }
@@ -175,6 +181,28 @@ fun AccountDetailScreen(
                 }
             } else {
                 null
+            }
+        )
+    }
+
+    if (showDeleteAccountDialog && onDeleteAccountCard != null) {
+        val canMove = onMoveAccountToSim != null && activeSimProfile != null &&
+            allSimProfiles.any { it.id != activeSimProfile.id }
+        DeleteAccountCardDialog(
+            accountDisplayName = accountDisplayName,
+            canMoveToOtherSim = canMove,
+            onDismiss = { showDeleteAccountDialog = false },
+            onDeleteCardAndData = {
+                showDeleteAccountDialog = false
+                onDeleteAccountCard(true)
+            },
+            onRemoveCardKeepData = {
+                showDeleteAccountDialog = false
+                onDeleteAccountCard(false)
+            },
+            onMoveAccountToOtherSim = {
+                showDeleteAccountDialog = false
+                showMoveAccountDialog = true
             }
         )
     }
@@ -401,6 +429,29 @@ fun AccountDetailScreen(
                                     text = strings.sim.moveAccountToSim,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                        if (onDeleteAccountCard != null) {
+                            OutlinedButton(
+                                onClick = { showDeleteAccountDialog = true },
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, financeColors.expense.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("account_detail_delete_card_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = financeColors.expense,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = v114.deleteAccountButton,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = financeColors.expense
                                 )
                             }
                         }

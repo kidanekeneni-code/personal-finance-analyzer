@@ -61,8 +61,9 @@ class SmsTransactionReceiver : BroadcastReceiver() {
                     ?: FinanceRepository(FinanceDatabase.getInstance(context.applicationContext))
 
                 val (activeSubs, defaultSmsSubId) = SimSubscriptionHelper.readActiveSubscriptions(context.applicationContext)
-                if (activeSubs.isNotEmpty()) {
-                    repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId)
+                val hasPhoneState = SimSubscriptionHelper.hasPhoneStatePermission(context.applicationContext)
+                if (activeSubs.isNotEmpty() || hasPhoneState) {
+                    repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId, hasPhoneState)
                 }
                 val matchedSub = subId?.let { id -> activeSubs.firstOrNull { it.subscriptionId == id } }
                 val customSpecs = repository.getRegisteredCustomAccountSpecs()
@@ -108,21 +109,55 @@ class SmsTransactionReceiver : BroadcastReceiver() {
                                 val targetProfile = repository.allSimProfiles.first()
                                     .firstOrNull { it.id == candidate.simProfileId }
                                 if (targetProfile?.isHidden != true) {
-                                    postUnknownAccountNotification(context, candidate, targetProfile)
+                                    postNewAccountDetectedNotification(context, candidate, targetProfile)
                                 }
                             }
                         }
                         continue
                     }
 
+                    val accountKey = parsedBalance?.canonicalAccountKey ?: parsedMovement!!.canonicalAccountKey
+                    val displayName = parsedBalance?.accountDisplayName ?: parsedMovement!!.accountDisplayName
+                    val fingerprint = parsedBalance?.simFingerprintMasked
+                        ?: parsedMovement?.simFingerprintMasked.orEmpty()
+
                     val simProfile = repository.resolveSimProfileForSms(
                         subscriptionId = subId,
                         slotIndex = resolvedSlot,
                         carrierName = matchedSub?.carrierName,
                         maskedNumber = matchedSub?.maskedNumber,
-                        smsFingerprintMasked = parsedBalance?.simFingerprintMasked
-                            ?: parsedMovement?.simFingerprintMasked
+                        smsFingerprintMasked = fingerprint.ifBlank { null }
                     )
+
+                    if (repository.isSenderIgnoredForSim(accountKey, simProfile.id, fingerprint)) {
+                        continue
+                    }
+
+                    val isConfirmed = repository.isAccountConfirmedOnSim(
+                        simProfileId = simProfile.id,
+                        accountKey = accountKey,
+                        displayName = displayName,
+                        maskedTail = fingerprint
+                    )
+                    if (!isConfirmed) {
+                        val recorded = repository.recordCandidateForUnconfirmedAccount(
+                            senderKey = accountKey,
+                            rawSender = sender.trim().ifBlank { displayName },
+                            suggestedName = displayName,
+                            maskedAccountTail = fingerprint,
+                            cleanSnippet = SimIdentityUtils.scrubRawNumbers(fullBody.take(160)),
+                            detectedBalance = parsedBalance?.balance,
+                            detectedAmount = parsedMovement?.amount,
+                            isIncoming = parsedMovement?.isIncoming,
+                            confidenceScore = 100,
+                            timestampMillis = timestampMillis,
+                            simProfileId = simProfile.id
+                        )
+                        if (recorded != null && recorded.isNewlyDiscovered && !simProfile.isHidden) {
+                            postNewAccountDetectedNotification(context, recorded.candidate, simProfile)
+                        }
+                        continue
+                    }
 
                     if (parsedBalance != null) {
                         repository.saveSimAccountBalance(
@@ -157,7 +192,7 @@ class SmsTransactionReceiver : BroadcastReceiver() {
                 "PocketNest Bank Alerts",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "PocketNest notifications for detected bank and Telebirr money movements."
+                description = "PocketNest notifications for detected accounts and money movements."
             }
             notificationManager.createNotificationChannel(channel)
         }
@@ -207,50 +242,110 @@ class SmsTransactionReceiver : BroadcastReceiver() {
         notificationManager.notify(System.currentTimeMillis().toInt(), notification)
     }
 
-    private fun postUnknownAccountNotification(
-        context: Context,
-        candidate: DetectedAccountCandidateEntity,
-        simProfile: SimProfileEntity?
-    ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                return
-            }
-        }
-        val notificationManager = ensureChannel(context)
-
-        val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            context,
-            candidate.senderKey.hashCode(),
-            intent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-
-        val simTag = simProfile?.name?.let { SimIdentityUtils.scrubRawNumbers(it) }
-            ?.takeIf { it.isNotBlank() }
-            ?: SimProfileEntity.MAIN_SIM_DEFAULT_NAME
-        val tailPart = candidate.maskedAccountTail.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
-        val summaryPart = when {
-            candidate.detectedBalance != null -> String.format(java.util.Locale.US, " · Bal ETB %,.2f", candidate.detectedBalance)
-            candidate.detectedAmount != null -> String.format(java.util.Locale.US, " · ETB %,.2f", candidate.detectedAmount)
-            else -> ""
-        }
-
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("PocketNest · New account detected")
-            .setContentText("${candidate.suggestedName}$tailPart$summaryPart · [$simTag] Tap to add or ignore.")
-            .setAutoCancel(true)
-            .setContentIntent(pendingIntent)
-            .build()
-
-        notificationManager.notify(("unknown_" + candidate.senderKey).hashCode(), notification)
-    }
-
     companion object {
-        private const val CHANNEL_ID = "finance_sms_channel"
+        const val CHANNEL_ID = "finance_sms_channel"
+        const val EXTRA_OPEN_ACCOUNT_CANDIDATES = "extra_open_account_candidates"
+        const val EXTRA_OPEN_SAVINGS_GOAL_ID = "extra_open_savings_goal_id"
+
+        fun postNewAccountDetectedNotification(
+            context: Context,
+            candidate: DetectedAccountCandidateEntity,
+            simProfile: SimProfileEntity?
+        ) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    return
+                }
+            }
+            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    "PocketNest Bank Alerts",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                ).apply {
+                    description = "PocketNest notifications for detected accounts and money movements."
+                }
+                notificationManager.createNotificationChannel(channel)
+            }
+
+            val intent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(EXTRA_OPEN_ACCOUNT_CANDIDATES, true)
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                ("acct_" + candidate.simProfileId + "_" + candidate.senderKey).hashCode(),
+                intent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+
+            val simTag = simProfile?.name?.let { SimIdentityUtils.scrubRawNumbers(it) }
+                ?.takeIf { it.isNotBlank() }
+                ?: SimProfileEntity.MAIN_SIM_DEFAULT_NAME
+            val tailPart = candidate.maskedAccountTail.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+
+            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle("New account detected: ${candidate.suggestedName} — tap to import")
+                .setContentText("${candidate.suggestedName}$tailPart · [$simTag]")
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .build()
+
+            notificationManager.notify(("acct_" + candidate.simProfileId + "_" + candidate.senderKey + "_" + candidate.maskedAccountTail).hashCode(), notification)
+        }
+
+        fun postSavingsOutcomeNotification(
+            context: Context,
+            goalId: Long,
+            goalName: String,
+            savedAmount: Double,
+            targetAmount: Double
+        ) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    return
+                }
+            }
+            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    "PocketNest Bank Alerts",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                )
+                notificationManager.createNotificationChannel(channel)
+            }
+            val intent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(EXTRA_OPEN_SAVINGS_GOAL_ID, goalId)
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                ("goal_$goalId").hashCode(),
+                intent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val achieved = savedAmount >= targetAmount
+            val title = if (achieved) {
+                "Congratulations, you saved ${String.format(java.util.Locale.US, "%,.0f", savedAmount)} ETB"
+            } else {
+                "Saving goal result ready: $goalName"
+            }
+            val body = if (achieved) {
+                "$goalName target reached. Tap to view your saving summary."
+            } else {
+                "You reached ${String.format(java.util.Locale.US, "%,.0f", savedAmount)} of ${String.format(java.util.Locale.US, "%,.0f", targetAmount)} ETB. Tap to review."
+            }
+            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .build()
+            notificationManager.notify(("goal_$goalId").hashCode(), notification)
+        }
     }
 }

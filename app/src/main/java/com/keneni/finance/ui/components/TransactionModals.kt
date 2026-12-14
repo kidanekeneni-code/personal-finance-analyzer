@@ -42,6 +42,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -75,6 +76,7 @@ import com.keneni.finance.ui.theme.RichPathCardPrimary
 import com.keneni.finance.ui.util.CategoryIcons
 import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.util.LocalStrings
+import com.keneni.finance.ui.util.LocalV114Strings
 import com.keneni.finance.ui.util.TransactionValidator
 import java.time.Instant
 import java.time.LocalDate
@@ -620,10 +622,16 @@ fun TransactionDetailSheet(
     maskedReference: String? = null,
     onDelete: ((Long) -> Unit)? = null,
     simProfiles: List<SimProfileEntity> = emptyList(),
-    onMoveToSim: ((Long, Long) -> Unit)? = null
+    onMoveToSim: ((Long, Long) -> Unit)? = null,
+    onAskReasonHint: (() -> Unit)? = null,
+    onToggleExcludeFromRunway: ((Long, Boolean) -> Unit)? = null
 ) {
     val financeColors = LocalFinanceColors.current
     val strings = LocalStrings.current
+    val v114 = LocalV114Strings.current
+    var excludeFromRunwayChecked by remember(item.transaction.id, item.transaction.excludeFromRunway) {
+        mutableStateOf(item.transaction.excludeFromRunway)
+    }
     val resolvedCategory = remember(item) {
         ReasonCategoryClassifier.resolveForTransaction(item)
     }
@@ -929,6 +937,70 @@ fun TransactionDetailSheet(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
+                    }
+                }
+            }
+
+            if (onAskReasonHint != null && tx.id > 0L) {
+                OutlinedButton(
+                    onClick = onAskReasonHint,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("tx_detail_reason_hint_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Notes,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = v114.whatWasThisForTitle,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            if (onToggleExcludeFromRunway != null && tx.id > 0L && tx.type == TransactionType.EXPENSE) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (financeColors.isDark) RichPathCardElevated else MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, financeColors.cardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = v114.excludeFromRunwayLabel,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = v114.excludeFromRunwayDesc,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = excludeFromRunwayChecked,
+                            onCheckedChange = { checked ->
+                                excludeFromRunwayChecked = checked
+                                onToggleExcludeFromRunway(tx.id, checked)
+                            },
+                            modifier = Modifier.testTag("tx_detail_exclude_runway_switch")
+                        )
                     }
                 }
             }

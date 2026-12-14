@@ -12,9 +12,12 @@ import com.keneni.finance.data.local.entity.CategoryEntity
 import com.keneni.finance.data.local.entity.DetectedAccountCandidateEntity
 import com.keneni.finance.data.local.entity.HandledSmsKeyEntity
 import com.keneni.finance.data.local.entity.IgnoredSenderEntity
+import com.keneni.finance.data.local.entity.LearnedReasonPatternEntity
 import com.keneni.finance.data.local.entity.NotificationEntity
 import com.keneni.finance.data.local.entity.PendingSmsEntity
 import com.keneni.finance.data.local.entity.RegisteredAccountEntity
+import com.keneni.finance.data.local.entity.SavingsContributionEntity
+import com.keneni.finance.data.local.entity.SavingsGoalEntity
 import com.keneni.finance.data.local.entity.SimAccountEntity
 import com.keneni.finance.data.local.entity.SimProfileEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
@@ -57,6 +60,9 @@ interface SimProfileDao {
     @Query("UPDATE sim_profiles SET isDefault = 1, isHidden = 0 WHERE id = :id")
     suspend fun setDefaultFlag(id: Long)
 
+    @Query("DELETE FROM sim_profiles WHERE id = :id")
+    suspend fun deleteSimProfileById(id: Long): Int
+
     @Query("DELETE FROM sim_profiles")
     suspend fun deleteAllSimProfiles()
 }
@@ -89,6 +95,9 @@ interface SimAccountDao {
 
     @Query("DELETE FROM sim_accounts WHERE simProfileId = :simProfileId AND senderName = :senderName")
     suspend fun deleteAccount(simProfileId: Long, senderName: String)
+
+    @Query("DELETE FROM sim_accounts WHERE simProfileId = :simProfileId")
+    suspend fun deleteAccountsForSim(simProfileId: Long): Int
 
     @Query("DELETE FROM sim_accounts")
     suspend fun deleteAllSimAccounts()
@@ -176,6 +185,18 @@ interface TransactionDao {
     @Query("UPDATE transactions SET simProfileId = :targetSimProfileId WHERE simProfileId = :sourceSimProfileId AND LOWER(paymentMethod) = LOWER(:paymentMethod)")
     suspend fun moveAccountTransactionsToSim(sourceSimProfileId: Long, paymentMethod: String, targetSimProfileId: Long): Int
 
+    @Query("UPDATE transactions SET simProfileId = :targetSimProfileId WHERE simProfileId = :sourceSimProfileId")
+    suspend fun moveAllTransactionsToSim(sourceSimProfileId: Long, targetSimProfileId: Long): Int
+
+    @Query("DELETE FROM transactions WHERE simProfileId = :simProfileId")
+    suspend fun deleteTransactionsForSim(simProfileId: Long): Int
+
+    @Query("DELETE FROM transactions WHERE simProfileId = :simProfileId AND (LOWER(paymentMethod) = LOWER(:paymentMethod) OR LOWER(paymentMethod) = LOWER(:accountKey))")
+    suspend fun deleteTransactionsForAccount(simProfileId: Long, paymentMethod: String, accountKey: String): Int
+
+    @Query("UPDATE transactions SET excludeFromRunway = :exclude WHERE id = :transactionId")
+    suspend fun setExcludeFromRunway(transactionId: Long, exclude: Boolean): Int
+
     @Query("DELETE FROM transactions")
     suspend fun deleteAllTransactions()
 }
@@ -203,6 +224,9 @@ interface BudgetDao {
     @Query("DELETE FROM budgets WHERE categoryId = :categoryId")
     suspend fun deleteBudgetsByCategory(categoryId: Long)
 
+    @Query("DELETE FROM budgets WHERE simProfileId = :simProfileId")
+    suspend fun deleteBudgetsForSim(simProfileId: Long): Int
+
     @Query("DELETE FROM budgets")
     suspend fun deleteAllBudgets()
 }
@@ -215,6 +239,9 @@ interface PendingSmsDao {
     @Query("SELECT * FROM pending_sms ORDER BY dateEpochMillis DESC, createdAt DESC")
     fun observeAllPendingSms(): Flow<List<PendingSmsEntity>>
 
+    @Query("SELECT * FROM pending_sms WHERE simProfileId = :simProfileId")
+    suspend fun getPendingForSimSnapshot(simProfileId: Long): List<PendingSmsEntity>
+
     @Query("SELECT * FROM pending_sms WHERE id = :id LIMIT 1")
     suspend fun getPendingById(id: Long): PendingSmsEntity?
 
@@ -226,6 +253,15 @@ interface PendingSmsDao {
 
     @Query("UPDATE pending_sms SET simProfileId = :targetSimProfileId WHERE simProfileId = :sourceSimProfileId AND LOWER(senderName) = LOWER(:senderName)")
     suspend fun movePendingAccountToSim(sourceSimProfileId: Long, senderName: String, targetSimProfileId: Long): Int
+
+    @Query("UPDATE pending_sms SET simProfileId = :targetSimProfileId WHERE simProfileId = :sourceSimProfileId")
+    suspend fun moveAllPendingToSim(sourceSimProfileId: Long, targetSimProfileId: Long): Int
+
+    @Query("DELETE FROM pending_sms WHERE simProfileId = :simProfileId")
+    suspend fun deletePendingForSim(simProfileId: Long): Int
+
+    @Query("DELETE FROM pending_sms WHERE simProfileId = :simProfileId AND (LOWER(senderName) = LOWER(:senderName) OR LOWER(senderName) = LOWER(:accountKey))")
+    suspend fun deletePendingForAccount(simProfileId: Long, senderName: String, accountKey: String): Int
 
     @Query("DELETE FROM pending_sms WHERE id = :id")
     suspend fun deleteById(id: Long): Int
@@ -265,6 +301,15 @@ interface NotificationDao {
 
     @Query("UPDATE notifications SET simProfileId = :targetSimProfileId WHERE simProfileId = :sourceSimProfileId AND (title LIKE '%' || :senderToken || '%' OR message LIKE '%' || :senderToken || '%')")
     suspend fun moveAccountNotificationsToSim(sourceSimProfileId: Long, targetSimProfileId: Long, senderToken: String): Int
+
+    @Query("UPDATE notifications SET simProfileId = :targetSimProfileId WHERE simProfileId = :sourceSimProfileId")
+    suspend fun moveAllNotificationsToSim(sourceSimProfileId: Long, targetSimProfileId: Long): Int
+
+    @Query("DELETE FROM notifications WHERE simProfileId = :simProfileId")
+    suspend fun deleteNotificationsForSim(simProfileId: Long): Int
+
+    @Query("SELECT * FROM notifications WHERE simProfileId = :simProfileId")
+    suspend fun getNotificationsForSimSnapshot(simProfileId: Long): List<NotificationEntity>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertNotification(notification: NotificationEntity): Long
@@ -314,6 +359,15 @@ interface DetectedAccountCandidateDao {
     @Query("DELETE FROM detected_account_candidates WHERE senderKey = :senderKey")
     suspend fun deleteBySenderKey(senderKey: String)
 
+    @Query("DELETE FROM detected_account_candidates WHERE simProfileId = :simProfileId")
+    suspend fun deleteForSim(simProfileId: Long)
+
+    @Query("UPDATE detected_account_candidates SET simProfileId = :targetSimProfileId WHERE simProfileId = :sourceSimProfileId")
+    suspend fun moveForSim(sourceSimProfileId: Long, targetSimProfileId: Long)
+
+    @Query("DELETE FROM detected_account_candidates WHERE simProfileId = :simProfileId AND senderKey = :senderKey")
+    suspend fun deleteForSimAndSenderKey(simProfileId: Long, senderKey: String)
+
     @Query("DELETE FROM detected_account_candidates")
     suspend fun deleteAllCandidates()
 }
@@ -326,6 +380,22 @@ interface IgnoredSenderDao {
     @Query("SELECT * FROM ignored_senders ORDER BY createdAt DESC, id DESC")
     suspend fun getAllIgnoredSendersSnapshot(): List<IgnoredSenderEntity>
 
+    @Query(
+        """
+        SELECT EXISTS(
+            SELECT 1 FROM ignored_senders
+            WHERE senderKey = :senderKey
+              AND simProfileId = :simProfileId
+              AND (maskedAccountTail = :maskedAccountTail OR maskedAccountTail = '')
+        )
+        """
+    )
+    suspend fun isSenderIgnoredForSim(
+        senderKey: String,
+        simProfileId: Long,
+        maskedAccountTail: String
+    ): Boolean
+
     @Query("SELECT EXISTS(SELECT 1 FROM ignored_senders WHERE senderKey = :senderKey)")
     suspend fun isSenderIgnored(senderKey: String): Boolean
 
@@ -335,9 +405,103 @@ interface IgnoredSenderDao {
     @Query("DELETE FROM ignored_senders WHERE senderKey = :senderKey")
     suspend fun deleteBySenderKey(senderKey: String)
 
+    @Query("DELETE FROM ignored_senders WHERE simProfileId = :simProfileId")
+    suspend fun deleteForSim(simProfileId: Long)
+
     @Query("DELETE FROM ignored_senders WHERE id = :id")
     suspend fun deleteById(id: Long)
 
     @Query("DELETE FROM ignored_senders")
     suspend fun deleteAllIgnoredSenders()
 }
+
+@Dao
+interface LearnedReasonPatternDao {
+    @Query("SELECT * FROM learned_reason_patterns ORDER BY updatedAt DESC, id DESC")
+    fun observeAllPatterns(): Flow<List<LearnedReasonPatternEntity>>
+
+    @Query("SELECT * FROM learned_reason_patterns ORDER BY updatedAt DESC, id DESC")
+    suspend fun getAllPatternsSnapshot(): List<LearnedReasonPatternEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPattern(pattern: LearnedReasonPatternEntity): Long
+
+    @Update
+    suspend fun updatePattern(pattern: LearnedReasonPatternEntity)
+
+    @Query("UPDATE learned_reason_patterns SET matchCount = matchCount + 1, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun incrementMatchCount(id: Long, updatedAt: Long = System.currentTimeMillis())
+
+    @Query("DELETE FROM learned_reason_patterns WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM learned_reason_patterns")
+    suspend fun deleteAllPatterns()
+}
+
+@Dao
+interface SavingsGoalDao {
+    @Query("SELECT * FROM savings_goals ORDER BY isPaused ASC, createdAt DESC")
+    fun observeAllGoals(): Flow<List<SavingsGoalEntity>>
+
+    @Query("SELECT * FROM savings_goals WHERE simProfileId = :simProfileId ORDER BY isPaused ASC, createdAt DESC")
+    fun observeGoalsForSim(simProfileId: Long): Flow<List<SavingsGoalEntity>>
+
+    @Query("SELECT * FROM savings_goals ORDER BY createdAt DESC")
+    suspend fun getAllGoalsSnapshot(): List<SavingsGoalEntity>
+
+    @Query("SELECT * FROM savings_goals WHERE simProfileId = :simProfileId ORDER BY createdAt DESC")
+    suspend fun getGoalsForSimSnapshot(simProfileId: Long): List<SavingsGoalEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertGoal(goal: SavingsGoalEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(goals: List<SavingsGoalEntity>)
+
+    @Update
+    suspend fun updateGoal(goal: SavingsGoalEntity)
+
+    @Query("UPDATE savings_goals SET simProfileId = :targetSimProfileId WHERE simProfileId = :sourceSimProfileId")
+    suspend fun moveGoalsToSim(sourceSimProfileId: Long, targetSimProfileId: Long): Int
+
+    @Query("DELETE FROM savings_goals WHERE simProfileId = :simProfileId")
+    suspend fun deleteGoalsForSim(simProfileId: Long): Int
+
+    @Query("DELETE FROM savings_goals WHERE id = :id")
+    suspend fun deleteGoalById(id: Long): Int
+
+    @Query("DELETE FROM savings_goals")
+    suspend fun deleteAllGoals()
+}
+
+@Dao
+interface SavingsContributionDao {
+    @Query("SELECT * FROM savings_contributions ORDER BY dateEpochMillis ASC, id ASC")
+    fun observeAllContributions(): Flow<List<SavingsContributionEntity>>
+
+    @Query("SELECT * FROM savings_contributions WHERE goalId = :goalId ORDER BY dateEpochMillis ASC, id ASC")
+    fun observeContributionsForGoal(goalId: Long): Flow<List<SavingsContributionEntity>>
+
+    @Query("SELECT * FROM savings_contributions ORDER BY dateEpochMillis ASC, id ASC")
+    suspend fun getAllContributionsSnapshot(): List<SavingsContributionEntity>
+
+    @Query("SELECT * FROM savings_contributions WHERE goalId = :goalId ORDER BY dateEpochMillis ASC, id ASC")
+    suspend fun getContributionsForGoalSnapshot(goalId: Long): List<SavingsContributionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertContribution(contribution: SavingsContributionEntity): Long
+
+    @Query("UPDATE savings_contributions SET simProfileId = :targetSimProfileId WHERE simProfileId = :sourceSimProfileId")
+    suspend fun moveContributionsToSim(sourceSimProfileId: Long, targetSimProfileId: Long): Int
+
+    @Query("DELETE FROM savings_contributions WHERE goalId = :goalId")
+    suspend fun deleteForGoal(goalId: Long): Int
+
+    @Query("DELETE FROM savings_contributions WHERE simProfileId = :simProfileId")
+    suspend fun deleteForSim(simProfileId: Long): Int
+
+    @Query("DELETE FROM savings_contributions")
+    suspend fun deleteAllContributions()
+}
+

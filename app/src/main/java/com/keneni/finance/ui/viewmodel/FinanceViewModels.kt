@@ -10,9 +10,11 @@ import com.keneni.finance.data.local.entity.BudgetEntity
 import com.keneni.finance.data.local.entity.CategoryEntity
 import com.keneni.finance.data.local.entity.DetectedAccountCandidateEntity
 import com.keneni.finance.data.local.entity.IgnoredSenderEntity
+import com.keneni.finance.data.local.entity.LearnedReasonPatternEntity
 import com.keneni.finance.data.local.entity.NotificationEntity
 import com.keneni.finance.data.local.entity.PendingSmsEntity
 import com.keneni.finance.data.local.entity.RegisteredAccountEntity
+import com.keneni.finance.data.local.entity.SavingsGoalEntity
 import com.keneni.finance.data.local.entity.SimAccountEntity
 import com.keneni.finance.data.local.entity.SimProfileEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
@@ -25,9 +27,13 @@ import com.keneni.finance.data.repository.FinanceRepository.CategoryMutationResu
 import com.keneni.finance.sms.AccountMovement
 import com.keneni.finance.sms.DetectedAccountBalance
 import com.keneni.finance.sms.ParsedAccountHistory
+import com.keneni.finance.sms.ProviderRegistry
+import com.keneni.finance.sms.RawSmsMessage
+import com.keneni.finance.sms.ReasonPatternLearner
 import com.keneni.finance.sms.SimSubscriptionHelper
 import com.keneni.finance.sms.SmsBankSender
 import com.keneni.finance.sms.SmsInboxScanner
+import com.keneni.finance.sms.SmsTransactionReceiver
 import com.keneni.finance.ui.components.CategorySlice
 import com.keneni.finance.ui.components.MonthlyChartPoint
 import com.keneni.finance.ui.util.AccountBalanceCalculator
@@ -80,7 +86,11 @@ data class SettingsUiState(
     val simAccountCounts: Map<Long, Int> = emptyMap(),
     val simTransactionCounts: Map<Long, Int> = emptyMap(),
     val ignoredSenders: List<IgnoredSenderEntity> = emptyList(),
-    val registeredAccounts: List<RegisteredAccountEntity> = emptyList()
+    val registeredAccounts: List<RegisteredAccountEntity> = emptyList(),
+    val learnedPatterns: List<LearnedReasonPatternEntity> = emptyList(),
+    val lastScanEpochMillis: Long = 0L,
+    val lastScanProviderSummary: String = "",
+    val activeSimProfileId: Long = SimProfileEntity.MAIN_SIM_ID
 ) {
     val hasAnyHiddenBalance: Boolean
         get() = isTotalBalanceHidden || hiddenAccountIds.isNotEmpty()
@@ -95,10 +105,15 @@ class AppSettingsViewModel(
         repository.allSimProfiles,
         repository.allSimAccounts,
         repository.allTransactions,
-        combine(repository.allIgnoredSenders, repository.allRegisteredAccounts) { ignored, registered ->
-            ignored to registered
+        combine(
+            repository.allIgnoredSenders,
+            repository.allRegisteredAccounts,
+            repository.allLearnedPatterns,
+            repository.activeSimProfileId
+        ) { ignored, registered, patterns, activeSimId ->
+            SettingsExtraInputs(ignored, registered, patterns, activeSimId)
         }
-    ) { prefs, profiles, accounts, txs, (ignoredSenders, registeredAccounts) ->
+    ) { prefs, profiles, accounts, txs, extra ->
         val accCounts = accounts.groupingBy { it.simProfileId }.eachCount()
         val txCounts = txs.filter { it.transaction.isApproved }
             .groupingBy { it.transaction.simProfileId }
@@ -119,13 +134,24 @@ class AppSettingsViewModel(
             simProfiles = profiles,
             simAccountCounts = accCounts,
             simTransactionCounts = txCounts,
-            ignoredSenders = ignoredSenders,
-            registeredAccounts = registeredAccounts
+            ignoredSenders = extra.ignoredSenders,
+            registeredAccounts = extra.registeredAccounts,
+            learnedPatterns = extra.learnedPatterns,
+            lastScanEpochMillis = prefs.lastScanEpochMillis,
+            lastScanProviderSummary = prefs.lastScanProviderSummary,
+            activeSimProfileId = extra.activeSimId
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = SettingsUiState(isPreferencesLoaded = false)
+    )
+
+    private data class SettingsExtraInputs(
+        val ignoredSenders: List<IgnoredSenderEntity>,
+        val registeredAccounts: List<RegisteredAccountEntity>,
+        val learnedPatterns: List<LearnedReasonPatternEntity>,
+        val activeSimId: Long
     )
 
     fun completeOnboarding() {
@@ -184,9 +210,10 @@ class AppSettingsViewModel(
 
     fun refreshSimSubscriptions(context: Context) {
         viewModelScope.launch(Dispatchers.IO) {
+            val hasPhoneState = SimSubscriptionHelper.hasPhoneStatePermission(context)
             val (activeSubs, defaultSmsSubId) = SimSubscriptionHelper.readActiveSubscriptions(context)
-            if (activeSubs.isNotEmpty()) {
-                repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId)
+            if (activeSubs.isNotEmpty() || hasPhoneState) {
+                repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId, hasPhoneState)
             }
         }
     }
@@ -218,6 +245,96 @@ class AppSettingsViewModel(
     fun allowIgnoredSenderAgain(senderKey: String) {
         viewModelScope.launch {
             repository.allowIgnoredSenderAgain(senderKey)
+        }
+    }
+
+    suspend fun rescanInboxMessages(context: Context): FinanceRepository.InboxImportResult =
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val hasPhoneState = SimSubscriptionHelper.hasPhoneStatePermission(context)
+            val (activeSubs, defaultSmsSubId) = SimSubscriptionHelper.readActiveSubscriptions(context)
+            if (activeSubs.isNotEmpty() || hasPhoneState) {
+                repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId, hasPhoneState)
+            }
+            val customSpecs = repository.getRegisteredCustomAccountSpecs()
+            val rawMessages = SmsInboxScanner.scanRawInboxMessages(context, customAccounts = customSpecs)
+            val result = repository.scanAndImportInbox(rawMessages, isUserTriggered = true)
+            val now = System.currentTimeMillis()
+            val summaryText = result.foundCountsByProvider.entries
+                .sortedByDescending { it.value }
+                .joinToString(" • ") { (provider, found) ->
+                    val imp = result.importedCountsByProvider[provider] ?: 0
+                    if (imp > 0) "$provider: $found (+$imp)" else "$provider: $found"
+                }
+            preferencesRepository.setLastScanSummary(now, summaryText)
+            val profiles = repository.allSimProfiles.first()
+            result.newlyCreatedCandidates.forEach { cand ->
+                val sim = profiles.firstOrNull { it.id == cand.simProfileId }
+                if (sim?.isHidden != true) {
+                    SmsTransactionReceiver.postNewAccountDetectedNotification(context, cand, sim)
+                }
+            }
+            result
+        }
+
+    suspend fun loadRecentInboxMessages(context: Context, limit: Int = 60): List<RawSmsMessage> =
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val customSpecs = repository.getRegisteredCustomAccountSpecs()
+            SmsInboxScanner.scanRawInboxMessages(
+                context = context,
+                maxMessagesToInspect = limit,
+                customAccounts = customSpecs
+            )
+        }
+
+    suspend fun previewManualSmsImport(
+        rawSender: String?,
+        body: String,
+        timestampMillis: Long,
+        chosenSimProfileId: Long
+    ): FinanceRepository.ManualSmsPreviewResult =
+        repository.previewManualSmsImport(
+            rawSender = rawSender,
+            body = body,
+            timestampMillis = timestampMillis,
+            chosenSimProfileId = chosenSimProfileId
+        )
+
+    suspend fun commitManualSmsImport(
+        preview: FinanceRepository.ManualSmsPreviewResult,
+        chosenSimProfileId: Long,
+        confirmAddNewAccount: Boolean,
+        userReasonHint: String? = null,
+        applyPatternAlways: Boolean = false
+    ): FinanceRepository.ManualSmsCommitResult =
+        repository.commitManualSmsImport(
+            preview = preview,
+            chosenSimProfileId = chosenSimProfileId,
+            confirmAddNewAccount = confirmAddNewAccount,
+            userReasonHint = userReasonHint,
+            applyPatternAlways = applyPatternAlways
+        )
+
+    suspend fun deleteSimProfileAndData(simProfileId: Long): Result<FinanceRepository.DeletedSimUndoSnapshot> =
+        repository.deleteSimProfileAndData(simProfileId)
+
+    suspend fun moveSimDataAndDelete(
+        sourceSimProfileId: Long,
+        targetSimProfileId: Long
+    ): Result<FinanceRepository.DeletedSimUndoSnapshot> =
+        repository.moveSimDataAndDelete(sourceSimProfileId, targetSimProfileId)
+
+    suspend fun restoreDeletedSim(snapshot: FinanceRepository.DeletedSimUndoSnapshot): Result<Unit> =
+        repository.restoreDeletedSim(snapshot)
+
+    fun updateLearnedPattern(pattern: LearnedReasonPatternEntity) {
+        viewModelScope.launch {
+            repository.updateLearnedPattern(pattern)
+        }
+    }
+
+    fun deleteLearnedPattern(id: Long) {
+        viewModelScope.launch {
+            repository.deleteLearnedPattern(id)
         }
     }
 
@@ -303,7 +420,11 @@ data class DashboardUiState(
     val pendingNewSimPrompt: SimProfileEntity? = null,
     val registeredAccounts: List<RegisteredAccountEntity> = emptyList(),
     val pendingNewAccountCandidate: DetectedAccountCandidateEntity? = null,
-    val pendingAccountCandidatesCount: Int = 0
+    val pendingAccountCandidatesCount: Int = 0,
+    val activeSavingsGoalProgress: com.keneni.finance.ui.util.SavingsGoalProgressSummary? = null,
+    val moneyRunway: com.keneni.finance.ui.util.MoneyRunwaySummary = com.keneni.finance.ui.util.MoneyRunwaySummary(),
+    val hasAnySavingsGoals: Boolean = false,
+    val pendingSimReinsertionMerge: FinanceRepository.PendingSimReinsertionMerge? = null
 ) {
     fun isAccountHidden(sender: SmsBankSender): Boolean =
         UserPreferences.accountVisibilityKey(sender, activeSimProfileId) in hiddenAccountIds
@@ -341,14 +462,20 @@ class DashboardViewModel(
         ) { txs, pendingList, candidates, dismissedIds ->
             TxAndCandidateInputs(txs, pendingList, candidates, dismissedIds)
         },
-        combine(repository.allBudgets, repository.allCategories) { budgets, cats ->
-            budgets to cats
+        combine(
+            repository.allBudgets,
+            repository.allCategories,
+            repository.allSavingsGoals,
+            repository.allSavingsContributions,
+            repository.pendingSimReinsertionMerge
+        ) { budgets, cats, goals, contribs, reinsertionMerge ->
+            BudgetAndSavingsInputs(budgets, cats, goals, contribs, reinsertionMerge)
         },
         _accountHistoryBySim
-    ) { simInputs, prefs, txAndCandidates, budgetsAndCats, historyBySim ->
+    ) { simInputs, prefs, txAndCandidates, budgetAndSavings, historyBySim ->
         val (month, activeSimId, simProfiles, simAccounts, registeredAccounts) = simInputs
         val (rawAllTxs, allPendingList, allCandidates, dismissedIds) = txAndCandidates
-        val (allBudgets, allCats) = budgetsAndCats
+        val (allBudgets, allCats, allGoals, allContribs, reinsertionMerge) = budgetAndSavings
 
         val activeSimProfile = simProfiles.firstOrNull { it.id == activeSimId }
             ?: simProfiles.firstOrNull { it.isDefault && !it.isHidden }
@@ -381,8 +508,9 @@ class DashboardViewModel(
                 )
             } else {
                 val reg = registeredByKey[acc.senderName.uppercase(java.util.Locale.US)]
-                if (reg != null || acc.senderName.startsWith("CUSTOM_", ignoreCase = true)) {
-                    val display = reg?.displayName ?: acc.senderName.removePrefix("CUSTOM_").ifBlank { acc.senderName }
+                val prov = ProviderRegistry.findByKey(acc.senderName)
+                if (reg != null || prov != null || acc.senderName.startsWith("CUSTOM_", ignoreCase = true)) {
+                    val display = reg?.displayName ?: prov?.shortLabel ?: acc.senderName.removePrefix("CUSTOM_").ifBlank { acc.senderName }
                     DetectedAccountBalance(
                         sender = SmsBankSender.CBE,
                         balance = acc.balance,
@@ -391,10 +519,10 @@ class DashboardViewModel(
                         reason = acc.reason,
                         simProfileId = acc.simProfileId,
                         simFingerprintMasked = acc.accountDigitsMasked.ifBlank { null },
-                        customAccountKey = reg?.accountKey ?: acc.senderName,
+                        customAccountKey = reg?.accountKey ?: prov?.accountKey ?: acc.senderName,
                         customDisplayName = display,
-                        customIconKey = reg?.iconKey ?: "bank",
-                        customColorHex = reg?.colorHex ?: 0xFF0EA5E9L
+                        customIconKey = reg?.iconKey ?: prov?.iconKey ?: "bank",
+                        customColorHex = reg?.colorHex ?: prov?.colorHex ?: 0xFF0EA5E9L
                     )
                 } else {
                     null
@@ -422,11 +550,29 @@ class DashboardViewModel(
         val eligibleCandidates = allCandidates.filter { cand ->
             cand.status == DetectedAccountCandidateEntity.STATUS_PENDING &&
                 cand.id !in dismissedIds &&
-                cand.simProfileId !in hiddenSimIds &&
-                registeredByKey[cand.senderKey.uppercase(java.util.Locale.US)] == null
+                cand.simProfileId !in hiddenSimIds
         }
         val activeCandidate = eligibleCandidates.firstOrNull { it.simProfileId == effectiveSimId }
             ?: eligibleCandidates.firstOrNull()
+
+        val effectiveBalances = if (roomSimBalances.isNotEmpty()) roomSimBalances else legacyFallbackBalances
+        val simGoals = allGoals.filter { it.simProfileId == effectiveSimId }
+        val activeGoal = simGoals
+            .sortedWith(compareBy<SavingsGoalEntity> { it.completedAt != null }.thenBy { it.isPaused }.thenByDescending { it.updatedAt })
+            .firstOrNull { it.completedAt == null }
+        val activeGoalProgress = activeGoal?.let { g ->
+            com.keneni.finance.ui.util.SavingsAndRunwayCalculator.computeGoalProgress(
+                goal = g,
+                contributions = allContribs.filter { it.goalId == g.id }
+            )
+        }
+        val simApprovedTxs = rawAllTxs.filter { it.transaction.isApproved && it.transaction.simProfileId == effectiveSimId }
+        val moneyRunway = com.keneni.finance.ui.util.SavingsAndRunwayCalculator.computeMoneyRunway(
+            simTransactions = simApprovedTxs,
+            simBalances = effectiveBalances,
+            activeGoals = simGoals,
+            reserveSavingsInRunway = prefs.reserveSavingsInRunway
+        )
 
         computeDashboard(
             month = month,
@@ -436,7 +582,7 @@ class DashboardViewModel(
             allBudgets = allBudgets,
             allCats = allCats,
             hasPromptedSmsPermissions = prefs.hasPromptedSmsPermissions,
-            detectedBalances = if (roomSimBalances.isNotEmpty()) roomSimBalances else legacyFallbackBalances,
+            detectedBalances = effectiveBalances,
             smsMovements = smsMovements,
             historyLatestBalances = historyLatest,
             userName = prefs.userName,
@@ -454,11 +600,24 @@ class DashboardViewModel(
             registeredAccounts = registeredAccounts,
             pendingNewAccountCandidate = activeCandidate,
             pendingAccountCandidatesCount = eligibleCandidates.size
+        ).copy(
+            activeSavingsGoalProgress = activeGoalProgress,
+            moneyRunway = moneyRunway,
+            hasAnySavingsGoals = simGoals.isNotEmpty(),
+            pendingSimReinsertionMerge = reinsertionMerge
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = DashboardUiState(isPreferencesLoaded = false)
+    )
+
+    private data class BudgetAndSavingsInputs(
+        val budgets: List<BudgetEntity>,
+        val categories: List<CategoryEntity>,
+        val goals: List<SavingsGoalEntity>,
+        val contributions: List<com.keneni.finance.data.local.entity.SavingsContributionEntity>,
+        val reinsertionMerge: FinanceRepository.PendingSimReinsertionMerge?
     )
 
     private fun hasSimData(
@@ -497,9 +656,10 @@ class DashboardViewModel(
 
     fun refreshSimSubscriptions(context: Context) {
         viewModelScope.launch(Dispatchers.IO) {
+            val hasPhoneState = SimSubscriptionHelper.hasPhoneStatePermission(context)
             val (activeSubs, defaultSmsSubId) = SimSubscriptionHelper.readActiveSubscriptions(context)
-            if (activeSubs.isNotEmpty()) {
-                repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId)
+            if (activeSubs.isNotEmpty() || hasPhoneState) {
+                repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId, hasPhoneState)
             }
         }
     }
@@ -539,9 +699,10 @@ class DashboardViewModel(
 
     fun loadAccountHistory(context: Context) {
         viewModelScope.launch(Dispatchers.IO) {
+            val hasPhoneState = SimSubscriptionHelper.hasPhoneStatePermission(context)
             val (activeSubs, defaultSmsSubId) = SimSubscriptionHelper.readActiveSubscriptions(context)
-            if (activeSubs.isNotEmpty()) {
-                repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId)
+            if (activeSubs.isNotEmpty() || hasPhoneState) {
+                repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId, hasPhoneState)
             }
             val customSpecs = repository.getRegisteredCustomAccountSpecs()
             val rawMessages = SmsInboxScanner.scanRawInboxMessages(context, customAccounts = customSpecs)
@@ -575,19 +736,31 @@ class DashboardViewModel(
         rawSender: String,
         iconKey: String,
         colorHex: Long,
+        targetSimProfileId: Long? = null,
         onResult: (Result<FinanceRepository.RegisteredAccountImportResult>) -> Unit = {}
     ) {
         viewModelScope.launch(Dispatchers.IO) {
             val rawMessages = SmsInboxScanner.scanRawInboxMessages(context)
-            val result = repository.registerCustomAccountAndImport(
-                candidate = candidate,
-                customName = customName,
-                rawSender = rawSender,
-                iconKey = iconKey,
-                colorHex = colorHex,
-                inboxMessages = rawMessages,
-                fallbackSimProfileId = candidate?.simProfileId ?: repository.activeSimProfileId.value
-            )
+            val result = if (candidate != null) {
+                repository.importDetectedAccountCandidate(
+                    candidate = candidate,
+                    customName = customName,
+                    iconKey = iconKey,
+                    colorHex = colorHex,
+                    inboxMessages = rawMessages,
+                    targetSimProfileId = targetSimProfileId ?: candidate.simProfileId
+                )
+            } else {
+                repository.registerCustomAccountAndImport(
+                    candidate = null,
+                    customName = customName,
+                    rawSender = rawSender,
+                    iconKey = iconKey,
+                    colorHex = colorHex,
+                    inboxMessages = rawMessages,
+                    fallbackSimProfileId = targetSimProfileId ?: repository.activeSimProfileId.value
+                )
+            }
             if (result.isSuccess) {
                 loadAccountHistory(context)
             }
@@ -595,6 +768,59 @@ class DashboardViewModel(
                 onResult(result)
             }
         }
+    }
+
+    fun mergeReinsertedSim(oldSimId: Long, newSimId: Long) {
+        viewModelScope.launch {
+            repository.moveSimDataAndDelete(sourceSimProfileId = newSimId, targetSimProfileId = oldSimId)
+            repository.dismissSimReinsertionMerge()
+        }
+    }
+
+    fun dismissSimReinsertionMerge() {
+        repository.dismissSimReinsertionMerge()
+    }
+
+    suspend fun deleteSimAccountCard(
+        simProfileId: Long,
+        accountKey: String,
+        displayName: String,
+        deleteTransactions: Boolean
+    ): Result<FinanceRepository.DeletedAccountUndoSnapshot> =
+        repository.deleteSimAccountCard(
+            simProfileId = simProfileId,
+            accountKey = accountKey,
+            displayName = displayName,
+            deleteTransactions = deleteTransactions
+        )
+
+    suspend fun restoreDeletedAccount(snapshot: FinanceRepository.DeletedAccountUndoSnapshot): Result<Unit> =
+        repository.restoreDeletedAccount(snapshot)
+
+    fun saveReasonHintAndPattern(
+        transactionId: Long,
+        userReason: String,
+        applyAlways: Boolean,
+        alsoUpdatePastIds: List<Long> = emptyList()
+    ) {
+        viewModelScope.launch {
+            repository.saveUserReasonHintAndPattern(
+                transactionId = transactionId,
+                userReason = userReason,
+                applyAlways = applyAlways,
+                alsoUpdatePastIds = alsoUpdatePastIds
+            )
+        }
+    }
+
+    fun setTransactionExcludeFromRunway(transactionId: Long, exclude: Boolean) {
+        viewModelScope.launch {
+            repository.setTransactionExcludeFromRunway(transactionId, exclude)
+        }
+    }
+
+    fun resetDismissedCandidatesForDeepLink() {
+        repository.resetSessionDismissedCandidates()
     }
 
     fun updateAccountReason(sender: SmsBankSender, newReason: String, context: Context) {
@@ -967,6 +1193,28 @@ class TransactionsViewModel(
     fun rejectPendingSms(pendingId: Long) {
         viewModelScope.launch {
             repository.rejectPendingSms(pendingId)
+        }
+    }
+
+    fun saveReasonHintAndPattern(
+        transactionId: Long,
+        userReason: String,
+        applyAlways: Boolean,
+        alsoUpdatePastIds: List<Long> = emptyList()
+    ) {
+        viewModelScope.launch {
+            repository.saveUserReasonHintAndPattern(
+                transactionId = transactionId,
+                userReason = userReason,
+                applyAlways = applyAlways,
+                alsoUpdatePastIds = alsoUpdatePastIds
+            )
+        }
+    }
+
+    fun setTransactionExcludeFromRunway(transactionId: Long, exclude: Boolean) {
+        viewModelScope.launch {
+            repository.setTransactionExcludeFromRunway(transactionId, exclude)
         }
     }
 

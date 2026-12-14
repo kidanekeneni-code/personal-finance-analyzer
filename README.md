@@ -1,4 +1,4 @@
-# PocketNest (v1.1.3)
+# PocketNest (v1.1.4)
 
 *(formerly Personal Finance Analyzer)*
 
@@ -12,11 +12,35 @@
 
 **PocketNest** is designed to deliver crystal-clear visibility into your personal cashflow without complexity, account logins, subscriptions, or cloud tracking. All financial records and settings reside exclusively on your physical device.
 
-- **Application ID**: `com.keneni.finance` *(kept unchanged so v1.1.3 updates seamlessly over v1.1.2 with all local data preserved)*
-- **Version**: `1.1.3` (versionCode `14`)
+- **Application ID**: `com.keneni.finance` *(kept unchanged so v1.1.4 updates seamlessly over v1.1.3 with all local data preserved)*
+- **Version**: `1.1.4` (versionCode `15`)
 - **Target OS**: Android 8.0+ (API level 26+)
 - **Primary Currency**: Ethiopian Birr (ETB)
 - **Demo Asset**: [`docs/demo/intro-video.mp4`](docs/demo/intro-video.mp4) *(Demo animation preview; trim to 4–5s if converting to GIF)*
+
+---
+
+## What's New in v1.1.4
+
+1. **Awash Bank & Expanded Ethiopian Bank Registry (`ProviderRegistry`)**:
+   - Supports 33+ Ethiopian banks and mobile wallets (including Awash Bank / AwashBirr Pro variants `AwashBank`, `AIB`, `A.W.A.S.H.`, `AwashBirrPro`, `AwashB`, `+251889`, CBE, Telebirr, BOA, Dashen, Cooperative Bank / eBirr, Oromia Bank, Nib, Wegagen, Hibret, Zemen, Bunna, Berhan, Abay, Enat, Siinqee, Amhara, Ahadu, Tsehay, Goh, Gadaa, Hijra, ZamZam, Shabelle, M-Pesa, Kacha, and more) with punctuation/case-insensitive matching and safe body-based fallback (while rejecting OTPs and promotions).
+   - Scans up to 2,000 recent inbox messages with OEM SIM slot column awareness.
+2. **Settings → Rescan SMS Inbox & Manual Message Import**:
+   - **Rescan SMS inbox**: On-demand rescan with honest last-scan timestamp and per-provider counts; duplicates are always skipped cleanly.
+   - **Import messages manually**: Three workflows — **Rescan**, **Paste SMS**, and **Recent inbox picker** — with a full **Parse preview** (bank, masked account, amount, balance, name-only reason, date, and SIM profile chooser), duplicate check, new-account confirmation flow, and inline reason hint option.
+3. **Strict Dual-SIM Attribution, Removed-SIM Tracking & Deletion with Undo**:
+   - Prevents friend/guest SIM messages from contaminating your Main SIM: Main SIM only receives messages explicitly on slot 0 (or uniquely matched to a Main SIM account tail); ambiguous slot-less messages stay isolated in **Unknown SIM**.
+   - Tracks removed SIM cards (`Removed` badge) and offers a **Merge with previous SIM / Keep separate** prompt when a removed SIM is reinserted.
+   - **Delete SIM profile** (choose **Delete data** or **Move data then delete**, plus **Undo**) and **Delete bank account card** (choose **Delete card & data** or **Remove card only**, plus **Undo**).
+4. **Smarter Reason Extraction, "What Was This For?" Hint & Learned Rules**:
+   - Distinguishes bank/wallet transfers (e.g. Telebirr → CBE shows `CBE` cleanly) from person names (name-only, never showing full phone/account digits).
+   - Tapping **"What was this for?"** in Transaction Detail lets you label unclear transactions with quick chips or custom text, choose **Only this one** or **Always for similar** (with safe retroactive updates that never overwrite manually edited transactions), and manage/edit/delete saved rules under **Settings → Learned reason rules**.
+   - Adds an **"Exclude from spending routine"** toggle per transaction for one-off spikes.
+5. **Savings Plan, Winsorised Money Runway, Result Breakdown & Plan Comparison**:
+   - **Quiet Home Card**: Before starting, Home shows only a quiet **"Saving plan — Start when you're ready"** card with no questions or pressure. Once active, Home shows only a compact progress card (goal name, `%`, saved/target, remaining, quiet progress bar, and honest runway estimate); tapping opens the dedicated **Savings Panel**.
+   - **Explain-on-Enter & 3-Step Wizard**: Explains how savings works in English, Amharic, and Wellega Afaan Oromoo before creating a goal (name + target ETB, target date/open-ended, daily/weekly/monthly frequency, starting amount). Supports adding contributions, editing, pausing/resuming, deleting, and tracking multiple plans.
+   - **Winsorised Money Runway**: Uses an outlier-capped (3× non-zero median) 30-day average including zero-spend calendar days (excluding income, own-account internal transfers, and excluded one-offs) to show an honest whole-day range (*"At your usual spending, your money may last about X–Y days"*), cold-start calibration notice, stale-balance honesty, safe-to-spend today, and one dismissible kind routine tip.
+   - **Destination Result & Two-Plan Comparison**: Automatically computes goal outcome statistics on the target day or early completion (with local destination-day notification), featuring clean Payno/coal charts: **Planned vs Actual** line chart, **Category routine change** bars (e.g. Coffee -30%), best saving days, highest spending days, and side-by-side **Compare two plans** grouped bar charts.
 
 ---
 

@@ -163,13 +163,6 @@ object AccountBalanceCalculator {
     }
 
     private fun inferSender(paymentMethod: String): SmsBankSender? {
-        val lower = paymentMethod.lowercase(Locale.US)
-        return when {
-            "telebirr" in lower -> SmsBankSender.TELEBIRR
-            "cbe" in lower || "commercial bank" in lower -> SmsBankSender.CBE
-            "awash" in lower -> SmsBankSender.AWASH
-            "abyssinia" in lower || "boa" in lower -> SmsBankSender.BOA
-            else -> null
-        }
+        return com.keneni.finance.sms.ProviderRegistry.inferByPaymentMethod(paymentMethod)?.builtInSender
     }
 }

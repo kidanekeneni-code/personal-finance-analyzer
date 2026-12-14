@@ -35,13 +35,19 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -52,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +74,7 @@ import com.keneni.finance.ui.screens.AnalyticsRoute
 import com.keneni.finance.ui.screens.CategoriesRoute
 import com.keneni.finance.ui.screens.DashboardRoute
 import com.keneni.finance.ui.screens.HowToUseGuideScreen
+import com.keneni.finance.ui.screens.SavingsRoute
 import com.keneni.finance.ui.screens.SettingsRoute
 import com.keneni.finance.ui.screens.TransactionsRoute
 import com.keneni.finance.ui.theme.LocalFinanceColors
@@ -74,12 +82,15 @@ import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.theme.RichPathOrangePrimary
 import com.keneni.finance.ui.theme.RichPathSurface
 import com.keneni.finance.ui.util.LocalStrings
+import com.keneni.finance.ui.util.LocalV114Strings
 import com.keneni.finance.ui.viewmodel.AnalyticsViewModel
 import com.keneni.finance.ui.viewmodel.AppSettingsViewModel
 import com.keneni.finance.ui.viewmodel.CategoriesViewModel
 import com.keneni.finance.ui.viewmodel.DashboardViewModel
 import com.keneni.finance.ui.viewmodel.FinanceViewModelFactory
+import com.keneni.finance.ui.viewmodel.SavingsViewModel
 import com.keneni.finance.ui.viewmodel.TransactionsViewModel
+import kotlinx.coroutines.launch
 
 enum class FinanceTab(
     val route: String,
@@ -126,6 +137,9 @@ sealed class DetailDestination {
     data class TrendingList(
         val initialPeriod: com.keneni.finance.ui.util.HomeTransactionsPeriod = com.keneni.finance.ui.util.HomeTransactionsPeriod.DAILY,
         val initialFilter: com.keneni.finance.ui.util.DailyFilterType = com.keneni.finance.ui.util.DailyFilterType.EXPENSES
+    ) : DetailDestination()
+    data class Savings(
+        val initialResultGoalId: Long? = null
     ) : DetailDestination()
 }
 
@@ -320,18 +334,41 @@ fun FinanceAppShell(
     settingsViewModel: AppSettingsViewModel,
     navState: FinanceNavigationState = rememberSaveable(saver = FinanceNavigationState.Saver) {
         FinanceNavigationState()
-    }
+    },
+    pendingOpenAccountCandidates: Boolean = false,
+    pendingOpenSavingsGoalId: Long? = null,
+    onConsumeDeepLinks: () -> Unit = {}
 ) {
     // Intercept back button when categories, detail, guide, settings, notifications open, or not on Home
     BackHandler(enabled = navState.isCategoriesOpen || navState.currentDetail != null || navState.isGuideOpen || navState.isSettingsOpen || navState.isNotificationsOpen || navState.selectedTab != FinanceTab.HOME) {
         navState.handleBack()
     }
 
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     val dashboardViewModel: DashboardViewModel = viewModel(factory = viewModelFactory)
     val transactionsViewModel: TransactionsViewModel = viewModel(factory = viewModelFactory)
     val analyticsViewModel: AnalyticsViewModel = viewModel(factory = viewModelFactory)
     val categoriesViewModel: CategoriesViewModel = viewModel(factory = viewModelFactory)
     val notificationsViewModel: com.keneni.finance.ui.viewmodel.NotificationsViewModel = viewModel(factory = viewModelFactory)
+    val savingsViewModel: SavingsViewModel = viewModel(factory = viewModelFactory)
+
+    LaunchedEffect(Unit) {
+        savingsViewModel.checkGoalOutcomes(context)
+    }
+
+    LaunchedEffect(pendingOpenAccountCandidates, pendingOpenSavingsGoalId) {
+        if (pendingOpenSavingsGoalId != null && pendingOpenSavingsGoalId > 0L) {
+            navState.selectTab(FinanceTab.HOME)
+            navState.openDetail(DetailDestination.Savings(initialResultGoalId = pendingOpenSavingsGoalId))
+            onConsumeDeepLinks()
+        } else if (pendingOpenAccountCandidates) {
+            dashboardViewModel.resetDismissedCandidatesForDeepLink()
+            navState.selectTab(FinanceTab.HOME)
+            onConsumeDeepLinks()
+        }
+    }
 
     val dashboardUiState by dashboardViewModel.uiState.collectAsStateWithLifecycle()
     var showAddSheet by remember { mutableStateOf(false) }
@@ -414,7 +451,17 @@ fun FinanceAppShell(
                             categoriesViewModel = categoriesViewModel,
                             settingsViewModel = settingsViewModel,
                             notificationsViewModel = notificationsViewModel,
+                            savingsViewModel = savingsViewModel,
+                            snackbarHostState = snackbarHostState,
+                            scope = scope,
                             fadeMs = fadeMs
+                        )
+                        SnackbarHost(
+                            hostState = snackbarHostState,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(12.dp)
                         )
                     }
                 }
@@ -422,6 +469,7 @@ fun FinanceAppShell(
                 Scaffold(
                     containerColor = Color.Transparent,
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                     bottomBar = {
                         if (!navState.isCategoriesOpen && !navState.isGuideOpen && !navState.isSettingsOpen && !navState.isNotificationsOpen && navState.currentDetail == null) {
                             PaynoBottomBar(
@@ -447,6 +495,9 @@ fun FinanceAppShell(
                             categoriesViewModel = categoriesViewModel,
                             settingsViewModel = settingsViewModel,
                             notificationsViewModel = notificationsViewModel,
+                            savingsViewModel = savingsViewModel,
+                            snackbarHostState = snackbarHostState,
+                            scope = scope,
                             fadeMs = fadeMs
                         )
                     }
@@ -465,10 +516,14 @@ private fun FinanceContentArea(
     categoriesViewModel: CategoriesViewModel,
     settingsViewModel: AppSettingsViewModel,
     notificationsViewModel: com.keneni.finance.ui.viewmodel.NotificationsViewModel,
+    savingsViewModel: SavingsViewModel,
+    snackbarHostState: SnackbarHostState,
+    scope: kotlinx.coroutines.CoroutineScope,
     fadeMs: Int
 ) {
     val currentDetail = navState.currentDetail
     val context = androidx.compose.ui.platform.LocalContext.current
+    val v114 = LocalV114Strings.current
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     val unreadNotifCount by notificationsViewModel.unreadCount.collectAsStateWithLifecycle()
 
@@ -521,6 +576,31 @@ private fun FinanceContentArea(
                             displayName = currentDetail.displayName,
                             targetSimProfileId = targetSimId
                         )
+                    },
+                    onDeleteAccountCard = { deleteTxs ->
+                        val simId = uiState.activeSimProfileId
+                        val accKey = currentDetail.accountKey
+                        val accName = currentDetail.displayName
+                        navState.closeDetail()
+                        scope.launch {
+                            val res = dashboardViewModel.deleteSimAccountCard(
+                                simProfileId = simId,
+                                accountKey = accKey,
+                                displayName = accName,
+                                deleteTransactions = deleteTxs
+                            )
+                            res.onSuccess { snapshot ->
+                                val action = snackbarHostState.showSnackbar(
+                                    message = v114.accountDeletedUndoToast,
+                                    actionLabel = v114.undoLabel,
+                                    duration = SnackbarDuration.Long
+                                )
+                                if (action == SnackbarResult.ActionPerformed) {
+                                    dashboardViewModel.restoreDeletedAccount(snapshot)
+                                    snackbarHostState.showSnackbar(v114.accountRestoredToast)
+                                }
+                            }
+                        }
                     },
                     accountKey = currentDetail.accountKey,
                     accountDisplayName = currentDetail.displayName,
@@ -593,6 +673,13 @@ private fun FinanceContentArea(
                     }
                 )
             }
+            is DetailDestination.Savings -> {
+                SavingsRoute(
+                    viewModel = savingsViewModel,
+                    initialResultGoalId = currentDetail.initialResultGoalId,
+                    onNavigateBack = { navState.closeDetail() }
+                )
+            }
         }
     } else if (navState.isNotificationsOpen) {
         com.keneni.finance.ui.screens.NotificationsRoute(
@@ -659,6 +746,9 @@ private fun FinanceContentArea(
                     },
                     onEditCategory = { catName, txType ->
                         navState.openCategories(editCategoryName = catName, editCategoryType = txType)
+                    },
+                    onOpenSavings = {
+                        navState.openDetail(DetailDestination.Savings())
                     }
                 )
                 FinanceTab.ACTIVITY -> TransactionsRoute(viewModel = transactionsViewModel)

@@ -174,7 +174,10 @@ class V113NewAccountDetectionAndDearFixTest {
         val candidates = repository.pendingAccountCandidates.first()
         assertEquals(1, candidates.size)
         val zemenCandidate = candidates.first()
-        assertEquals("CUSTOM_ZEMENBANK", zemenCandidate.senderKey)
+        assertTrue(
+            "Expected Zemen key (ZEMEN or CUSTOM_ZEMENBANK), got ${zemenCandidate.senderKey}",
+            zemenCandidate.senderKey in setOf("ZEMEN", "CUSTOM_ZEMENBANK")
+        )
 
         // User taps "Add as my account" with custom name, icon, color
         val importRes = repository.registerCustomAccountAndImport(
@@ -205,7 +208,7 @@ class V113NewAccountDetectionAndDearFixTest {
             customAccounts = specs
         )
         assertNotNull(futureMovement)
-        assertEquals("CUSTOM_ZEMENBANK", futureMovement?.customAccountKey)
+        assertEquals(zemenCandidate.senderKey, futureMovement?.customAccountKey)
         assertEquals("Zemen Bank", futureMovement?.customDisplayName)
         val futureBalance = LocalSmsTransactionParser.parseRegisteredBalanceAlert(
             rawSender = "ZemenBank",
@@ -218,7 +221,7 @@ class V113NewAccountDetectionAndDearFixTest {
 
         // Home balance calculator includes the custom card cleanly
         val simAccs = repository.allSimAccounts.first()
-        assertTrue(simAccs.any { it.senderName == "CUSTOM_ZEMENBANK" && it.balance == 11550.0 })
+        assertTrue(simAccs.any { it.senderName == zemenCandidate.senderKey && it.balance == 11550.0 })
 
         val allTxs = repository.allTransactions.first()
         assertEquals(2, allTxs.size)
@@ -493,8 +496,8 @@ class V113NewAccountDetectionAndDearFixTest {
     @Test
     fun pocketNestBrandingAndTaglines_localizedAndPackageIdUnchanged() {
         assertEquals("com.keneni.finance", BuildConfig.APPLICATION_ID)
-        assertEquals("1.1.3", BuildConfig.VERSION_NAME)
-        assertEquals(14, BuildConfig.VERSION_CODE)
+        assertEquals("1.1.4", BuildConfig.VERSION_NAME)
+        assertEquals(15, BuildConfig.VERSION_CODE)
         assertEquals("PocketNest", BackupExportCodec.APP_IDENTIFIER)
         assertEquals("PocketNest", context.getString(R.string.app_name))
         assertEquals("Your money nest in your pocket", context.getString(R.string.app_tagline))

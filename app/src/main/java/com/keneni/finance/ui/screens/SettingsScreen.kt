@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Category
@@ -42,12 +43,14 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.SimCard
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,7 +58,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
@@ -91,19 +96,28 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.keneni.finance.BuildConfig
 import com.keneni.finance.R
 import com.keneni.finance.data.backup.ValidatedBackupData
+import com.keneni.finance.data.local.entity.LearnedReasonPatternEntity
+import com.keneni.finance.data.repository.FinanceRepository
+import com.keneni.finance.sms.RawSmsMessage
 import com.keneni.finance.ui.components.FinanceCard
+import com.keneni.finance.ui.components.LearnedPatternsOverlay
+import com.keneni.finance.ui.components.ManualSmsImportOverlay
 import com.keneni.finance.ui.components.SimManagerOverlay
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
 import com.keneni.finance.ui.util.LocalStrings
+import com.keneni.finance.ui.util.LocalV114Strings
 import com.keneni.finance.ui.util.UserProfileHelper
 import com.keneni.finance.ui.viewmodel.AppSettingsViewModel
 import com.keneni.finance.ui.viewmodel.SettingsUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun SettingsRoute(
@@ -114,11 +128,13 @@ fun SettingsRoute(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val strings = LocalStrings.current
+    val v114 = LocalV114Strings.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var pendingRestoreData by remember { mutableStateOf<ValidatedBackupData?>(null) }
+    var isRescanning by remember { mutableStateOf(false) }
 
     fun checkReceiveSmsPermission(): Boolean =
         ContextCompat.checkSelfPermission(
@@ -126,8 +142,40 @@ fun SettingsRoute(
             Manifest.permission.RECEIVE_SMS
         ) == PackageManager.PERMISSION_GRANTED
 
+    fun checkReadSmsPermission(): Boolean =
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_SMS
+        ) == PackageManager.PERMISSION_GRANTED
+
     var hasSmsPermission by remember { mutableStateOf(checkReceiveSmsPermission()) }
+    var hasReadSmsPermission by remember { mutableStateOf(checkReadSmsPermission()) }
     var smsStatusNotice by remember { mutableStateOf<String?>(null) }
+
+    fun triggerRescanInbox() {
+        scope.launch {
+            isRescanning = true
+            val result = viewModel.rescanInboxMessages(context)
+            isRescanning = false
+            val msg = if (result.importedCount > 0) {
+                v114.importedCountToast(result.importedCount)
+            } else if (result.foundCountsByProvider.isNotEmpty()) {
+                result.foundCountsByProvider.entries.joinToString(" • ") { "${it.key}: ${it.value}" }
+            } else {
+                v114.noBankMessagesFound
+            }
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    val readSmsRescanLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasReadSmsPermission = granted
+        if (granted) {
+            triggerRescanInbox()
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.refreshSimSubscriptions(context)
@@ -137,6 +185,7 @@ fun SettingsRoute(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasSmsPermission = checkReceiveSmsPermission()
+                hasReadSmsPermission = checkReadSmsPermission()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -321,7 +370,58 @@ fun SettingsRoute(
         onUpdateSimProfile = viewModel::updateSimProfileConfig,
         onSetSimHidden = viewModel::setSimProfileHidden,
         onSetDefaultSim = viewModel::setDefaultSimProfile,
-        onAllowIgnoredSenderAgain = viewModel::allowIgnoredSenderAgain
+        onAllowIgnoredSenderAgain = viewModel::allowIgnoredSenderAgain,
+        isRescanning = isRescanning,
+        onRescanNow = {
+            hasReadSmsPermission = checkReadSmsPermission()
+            if (hasReadSmsPermission) {
+                triggerRescanInbox()
+            } else {
+                readSmsRescanLauncher.launch(Manifest.permission.READ_SMS)
+            }
+        },
+        onRescanInboxSuspend = { viewModel.rescanInboxMessages(context) },
+        onLoadRecentInbox = { viewModel.loadRecentInboxMessages(context) },
+        onPreviewManualSms = { sender, body, ts, simId ->
+            viewModel.previewManualSmsImport(sender, body, ts, simId)
+        },
+        onCommitManualSms = { preview, simId, confirmAdd, hint, applyAlways ->
+            viewModel.commitManualSmsImport(preview, simId, confirmAdd, hint, applyAlways)
+        },
+        onDeleteSimAndData = { simId ->
+            scope.launch {
+                val res = viewModel.deleteSimProfileAndData(simId)
+                res.onSuccess { snapshot ->
+                    val action = snackbarHostState.showSnackbar(
+                        message = v114.simDeletedUndoToast,
+                        actionLabel = v114.undoLabel,
+                        duration = SnackbarDuration.Long
+                    )
+                    if (action == SnackbarResult.ActionPerformed) {
+                        viewModel.restoreDeletedSim(snapshot)
+                        snackbarHostState.showSnackbar(v114.simRestoredToast)
+                    }
+                }
+            }
+        },
+        onMoveSimDataAndDelete = { srcId, dstId ->
+            scope.launch {
+                val res = viewModel.moveSimDataAndDelete(srcId, dstId)
+                res.onSuccess { snapshot ->
+                    val action = snackbarHostState.showSnackbar(
+                        message = v114.simDeletedUndoToast,
+                        actionLabel = v114.undoLabel,
+                        duration = SnackbarDuration.Long
+                    )
+                    if (action == SnackbarResult.ActionPerformed) {
+                        viewModel.restoreDeletedSim(snapshot)
+                        snackbarHostState.showSnackbar(v114.simRestoredToast)
+                    }
+                }
+            }
+        },
+        onUpdateLearnedPattern = viewModel::updateLearnedPattern,
+        onDeleteLearnedPattern = viewModel::deleteLearnedPattern
     )
 }
 
@@ -345,16 +445,84 @@ fun SettingsScreen(
     onUpdateSimProfile: (Long, String, Long, String) -> Unit = { _, _, _, _ -> },
     onSetSimHidden: (Long, Boolean) -> Unit = { _, _ -> },
     onSetDefaultSim: (Long) -> Unit = {},
-    onAllowIgnoredSenderAgain: (String) -> Unit = {}
+    onAllowIgnoredSenderAgain: (String) -> Unit = {},
+    isRescanning: Boolean = false,
+    onRescanNow: () -> Unit = {},
+    onRescanInboxSuspend: suspend () -> FinanceRepository.InboxImportResult = {
+        FinanceRepository.InboxImportResult(importedCount = 0, historyBySim = emptyMap())
+    },
+    onLoadRecentInbox: suspend () -> List<RawSmsMessage> = { emptyList() },
+    onPreviewManualSms: suspend (String?, String, Long, Long) -> FinanceRepository.ManualSmsPreviewResult = { _, _, ts, simId ->
+        FinanceRepository.ManualSmsPreviewResult(
+            isRecognized = false,
+            isDuplicate = false,
+            isNewAccountOnSim = false,
+            rawSender = "",
+            senderKey = "",
+            bankDisplayName = "",
+            maskedAccountTail = "",
+            amount = null,
+            balance = null,
+            isIncoming = null,
+            reason = "",
+            needsReasonHint = false,
+            categoryName = "",
+            counterpartyBank = null,
+            counterpartyAccountMasked = null,
+            dateEpochMillis = ts,
+            chosenSimProfileId = simId,
+            cleanSnippet = ""
+        )
+    },
+    onCommitManualSms: suspend (
+        FinanceRepository.ManualSmsPreviewResult,
+        Long,
+        Boolean,
+        String?,
+        Boolean
+    ) -> FinanceRepository.ManualSmsCommitResult = { _, _, _, _, _ -> FinanceRepository.ManualSmsCommitResult.Failed },
+    onDeleteSimAndData: (Long) -> Unit = {},
+    onMoveSimDataAndDelete: (Long, Long) -> Unit = { _, _ -> },
+    onUpdateLearnedPattern: (LearnedReasonPatternEntity) -> Unit = {},
+    onDeleteLearnedPattern: (Long) -> Unit = {}
 ) {
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
     val strings = LocalStrings.current
+    val v114 = LocalV114Strings.current
     var showEditNameDialog by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showSimManager by rememberSaveable { mutableStateOf(false) }
+    var showManualImport by rememberSaveable { mutableStateOf(false) }
+    var showLearnedPatterns by rememberSaveable { mutableStateOf(false) }
     var showIgnoredSendersDialog by remember { mutableStateOf(false) }
     var editNameInput by remember(uiState.userName) { mutableStateOf(uiState.userName) }
+
+    if (showManualImport) {
+        ManualSmsImportOverlay(
+            currencyCode = uiState.currencyCode,
+            simProfiles = uiState.simProfiles,
+            activeSimProfileId = uiState.activeSimProfileId,
+            lastScanEpochMillis = uiState.lastScanEpochMillis,
+            lastScanProviderSummary = uiState.lastScanProviderSummary,
+            onNavigateBack = { showManualImport = false },
+            onRescanInbox = onRescanInboxSuspend,
+            onLoadRecentInbox = onLoadRecentInbox,
+            onPreviewSms = onPreviewManualSms,
+            onCommitSms = onCommitManualSms
+        )
+        return
+    }
+
+    if (showLearnedPatterns) {
+        LearnedPatternsOverlay(
+            patterns = uiState.learnedPatterns,
+            onNavigateBack = { showLearnedPatterns = false },
+            onUpdatePattern = onUpdateLearnedPattern,
+            onDeletePattern = onDeleteLearnedPattern
+        )
+        return
+    }
 
     if (showSimManager) {
         SimManagerOverlay(
@@ -365,7 +533,9 @@ fun SettingsScreen(
             onNavigateBack = { showSimManager = false },
             onUpdateSimProfile = onUpdateSimProfile,
             onSetSimHidden = onSetSimHidden,
-            onSetDefaultSim = onSetDefaultSim
+            onSetDefaultSim = onSetDefaultSim,
+            onDeleteSimAndData = onDeleteSimAndData,
+            onMoveSimDataAndDelete = onMoveSimDataAndDelete
         )
         return
     }
@@ -1084,6 +1254,178 @@ fun SettingsScreen(
                                 checked = effectiveSmsEnabled,
                                 onCheckedChange = onToggleSmsDetection,
                                 modifier = Modifier.testTag("settings_sms_detection_switch")
+                            )
+                        }
+                    }
+                }
+
+                // 1b. Rescan SMS Inbox card with honest last-scan timestamp & per-provider counts
+                item(key = "settings_rescan_sms") {
+                    val scanDateFormatter = remember { DateTimeFormatter.ofPattern("MMM d, yyyy • HH:mm") }
+                    FinanceCard(contentPadding = 16.dp) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = v114.rescanMessagesTitle,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = v114.rescanMessagesDesc,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            val lastScanLine = if (uiState.lastScanEpochMillis > 0L) {
+                                "${v114.lastScanPrefix}: ${
+                                    scanDateFormatter.format(
+                                        Instant.ofEpochMilli(uiState.lastScanEpochMillis).atZone(ZoneId.systemDefault())
+                                    )
+                                }"
+                            } else {
+                                v114.neverScannedYet
+                            }
+                            Text(
+                                text = lastScanLine,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.testTag("settings_last_scan_time")
+                            )
+                            if (uiState.lastScanProviderSummary.isNotBlank()) {
+                                Text(
+                                    text = "${v114.scanFoundSummaryLabel}: ${uiState.lastScanProviderSummary}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("settings_last_scan_counts")
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = onRescanNow,
+                                enabled = !isRescanning,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("settings_rescan_now_button")
+                            ) {
+                                if (isRescanning) {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(v114.rescanningLabel)
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(v114.rescanNowButton, color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 1c. Import Messages Manually (Rescan / Paste SMS / Pick Recent Inbox)
+                item(key = "settings_manual_sms_import") {
+                    FinanceCard(contentPadding = 16.dp) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { showManualImport = true }
+                                .padding(vertical = 4.dp)
+                                .testTag("settings_manual_import_row"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Sms,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = v114.manualImportTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = v114.manualImportDesc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+
+                // 1d. Learned Reason Rules Manager
+                item(key = "settings_learned_patterns") {
+                    FinanceCard(contentPadding = 16.dp) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { showLearnedPatterns = true }
+                                .padding(vertical = 4.dp)
+                                .testTag("settings_learned_patterns_row"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = v114.learnedPatternsTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                val count = uiState.learnedPatterns.size
+                                val desc = if (count > 0) "${v114.learnedPatternsDesc} ($count)" else v114.learnedPatternsDesc
+                                Text(
+                                    text = desc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }

@@ -20,42 +20,32 @@ data class UnknownBankDetectionResult(
 )
 
 /**
- * Pure Kotlin local detector & transparent confidence scorer for unknown bank/mobile-money SMS senders.
+ * Pure Kotlin detector & transparent scorer for unknown/new bank or mobile-money SMS senders.
  *
- * Scoring policy (0..100, threshold = 50):
- * - Hard Exclusions (force score = 0, never qualify):
- *   1. OTP / verification / security codes
- *   2. Promotional / marketing / lottery / discount messages
- *   3. Airtime / data-bundle promo without genuine bank transaction + balance/ref evidence
- *   4. Informal personal chat ("please send me", "borrow", etc.) without masked account + ref
- *   5. Reversal / failed / declined / cancelled transaction notices
- * - Hard Minimum Gate:
- *   Must extract a valid numeric balance (>= 0 with explicit balance phrase) OR
- *   a valid credit/debit amount (> 0 with explicit movement verb). Amount alone is never enough.
- * - Weighted Signals:
- *   +30 Explicit balance phrase + numeric balance (EN / AM / OM)
- *   +30 Explicit credit/debit movement verb + numeric amount (EN / AM / OM)
- *   +15 Currency token (ETB, Birr, Br, ብር, Qarshii)
- *   +15 Masked/labeled account number (e.g. 1***1234, ****5678, a/c 1234)
- *   +10 Reference / Txn ID (Ref, FT..., TXN...)
- *   +10 Bank / wallet / account keyword in sender or body (EN / AM / OM)
- *   +10 Institutional sender (alphanumeric name or 3..6 digit shortcode)
- *   -30 Unmasked mobile phone sender (+2519.../09.../07...) lacking masked account + ref
+ * Three-Gate policy (every gate MUST pass alongside score >= 50):
+ * 1. Currency + valid positive amount OR explicit numeric balance
+ * 2. Explicit financial ledger verb (credited/debited/received/paid/transferred/deposited/withdrawn/EN/AM/OM)
+ * 3. Explicit balance OR reference/masked account number
+ *
+ * Hard Exclusions:
+ * - OTP / verification codes
+ * - Promo / marketing / loan ads / lottery
+ * - Telco airtime/package marketing (unless Telebirr or M-Pesa named with real tx evidence)
+ * - Personal chat messages
+ * - Reversals / failed / cancelled notices
+ * - Unmasked personal mobile phone senders (+2519/09/+2517/07) rejected as institution senders
  */
 object UnknownBankDetector {
 
     const val CONFIDENCE_THRESHOLD = 50
 
-    private val otpExclusionKeywords = listOf(
+    private val strictOtpKeywords = listOf(
         "otp",
         "verification code",
         "verify code",
         "one time password",
         "one-time password",
         "one time pin",
-        "do not share",
-        "don't share",
-        "never share",
         "security code",
         "auth code",
         "login code",
@@ -67,7 +57,13 @@ object UnknownBankDetector {
         "koodii mirkaneessaa"
     )
 
-    private val promoExclusionKeywords = listOf(
+    private val shareWarningPhrases = listOf(
+        "do not share",
+        "don't share",
+        "never share"
+    )
+
+    private val promoOrLoanAdKeywords = listOf(
         "promo",
         "promotion",
         "discount",
@@ -84,8 +80,11 @@ object UnknownBankDetector {
         "free gift",
         "subscribe",
         "unsubscribe",
-        "dial *",
         "apply now",
+        "apply for loan",
+        "get instant loan",
+        "loan offer",
+        "eligible for a loan",
         "click here",
         "visit our",
         "ፕሮሞ",
@@ -144,6 +143,7 @@ object UnknownBankDetector {
     private val incomingMovementKeywords = listOf(
         "received",
         "credited",
+        "credit of",
         "credit alert",
         "deposited",
         "deposit of",
@@ -159,6 +159,7 @@ object UnknownBankDetector {
 
     private val outgoingMovementKeywords = listOf(
         "debited",
+        "debit of",
         "debit alert",
         "withdrawn",
         "withdrew",
@@ -206,82 +207,13 @@ object UnknownBankDetector {
     )
 
     private val bankDomainKeywords = listOf(
-        "bank",
-        "baankii",
-        "ባንክ",
-        "microfinance",
-        "wallet",
-        "sacco",
-        "mfi",
-        "account",
-        "acct",
-        "a/c",
-        "ሂሳብ",
-        "herrega",
-        "dashen",
-        "amole",
-        "nib",
-        "hibret",
-        "united bank",
-        "wegagen",
-        "zemen",
-        "berhan",
-        "enat",
-        "coop",
-        "oromia",
-        "siinqee",
-        "tsedey",
-        "abay",
-        "lion",
-        "anbessa",
-        "bunna",
-        "debub",
-        "global bank",
-        "addis bank",
-        "zamzam",
-        "hijra",
-        "shabelle",
-        "ahadu",
-        "tsehay",
-        "goh",
-        "amhara bank",
-        "mpesa",
-        "m-pesa",
-        "kacha",
-        "chapa",
-        "hellocash"
-    )
-
-    private val knownBankDisplayNames = listOf(
-        "dashen" to "Dashen Bank",
-        "amole" to "Dashen Amole",
-        "nib" to "Nib Bank",
-        "hibret" to "Hibret Bank",
-        "wegagen" to "Wegagen Bank",
-        "zemen" to "Zemen Bank",
-        "berhan" to "Berhan Bank",
-        "enat" to "Enat Bank",
-        "coop" to "Coopbank",
-        "oromia" to "Oromia Bank",
-        "siinqee" to "Siinqee Bank",
-        "tsedey" to "Tsedey Bank",
-        "abay" to "Abay Bank",
-        "anbessa" to "Lion Bank",
-        "lion" to "Lion Bank",
-        "bunna" to "Bunna Bank",
-        "debub" to "Debub Global",
-        "zamzam" to "ZamZam Bank",
-        "hijra" to "Hijra Bank",
-        "shabelle" to "Shabelle Bank",
-        "ahadu" to "Ahadu Bank",
-        "tsehay" to "Tsehay Bank",
-        "goh" to "Goh Betoch Bank",
-        "amhara" to "Amhara Bank",
-        "mpesa" to "M-Pesa",
-        "m-pesa" to "M-Pesa",
-        "kacha" to "Kacha",
-        "chapa" to "Chapa",
-        "hellocash" to "HelloCash"
+        "bank", "baankii", "ባንክ", "microfinance", "wallet", "sacco", "mfi",
+        "account", "acct", "a/c", "ሂሳብ", "herrega",
+        "awash", "abyssinia", "dashen", "amole", "nib", "hibret", "united bank",
+        "wegagen", "zemen", "berhan", "enat", "coop", "oromia", "siinqee", "tsedey",
+        "abay", "lion", "anbessa", "bunna", "debub", "global bank", "addis bank",
+        "addis international", "zamzam", "hijra", "shabelle", "ahadu", "tsehay",
+        "goh", "amhara", "siket", "mpesa", "m-pesa", "safaricom", "kacha", "yaya", "ebirr"
     )
 
     private val currencyRegex = Regex("""(?i)(?:\b(?:ETB|Birr|Br|Qarshii)\b|ብር)""")
@@ -303,7 +235,7 @@ object UnknownBankDetector {
     )
 
     private val verbAmountRegex = Regex(
-        """(?i)(?:credited\s+with|credited|debited\s+with|debited|received|deposited|deposit\s+of|withdrawn|withdrew|deducted|transferred|sent|paid|galii|baasii)\s+(?:ETB|Birr|Br\.?|ብር|Qarshii)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""
+        """(?i)(?:credited\s+with|credit\s+of|credited|debited\s+with|debit\s+of|debited|received|deposited|deposit\s+of|withdrawn|withdrew|deducted|transferred|sent|paid|galii|baasii)\s+(?:ETB|Birr|Br\.?|ብር|Qarshii)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""
     )
     private val prefixCurrencyRegex = Regex(
         """(?i)(?:ETB|Birr|Br\.?|ብር|Qarshii)\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""
@@ -313,6 +245,8 @@ object UnknownBankDetector {
     )
 
     fun normalizeSenderKey(rawSender: String?): String {
+        val registryMatch = ProviderRegistry.matchExactSender(rawSender)
+        if (registryMatch?.builtInSender != null) return registryMatch.accountKey
         val cleaned = rawSender.orEmpty()
             .trim()
             .uppercase(Locale.US)
@@ -329,11 +263,11 @@ object UnknownBankDetector {
             .trim()
 
     fun suggestDisplayName(rawSender: String?, body: String? = null): String {
-        val trimmedSender = rawSender?.trim().orEmpty()
-        val combinedLower = "${trimmedSender.lowercase(Locale.US)} ${body.orEmpty().lowercase(Locale.US)}"
-        knownBankDisplayNames.firstOrNull { (token, _) -> combinedLower.contains(token) }
-            ?.let { return it.second }
+        ProviderRegistry.matchProvider(rawSender, body)?.let { matched ->
+            return matched.spec.fullNames.firstOrNull() ?: matched.spec.shortLabel
+        }
 
+        val trimmedSender = rawSender?.trim().orEmpty()
         val withoutDigits = SimIdentityUtils.scrubRawNumbers(trimmedSender)
             .replace(Regex("[•*]+"), " ")
             .replace(Regex("\\s+"), " ")
@@ -353,7 +287,14 @@ object UnknownBankDetector {
     fun inspect(rawSender: String?, body: String?): UnknownBankDetectionResult {
         val sender = rawSender?.trim().orEmpty()
         val normalizedBody = body?.trim()?.replace(Regex("\\s+"), " ").orEmpty()
-        val senderKey = normalizeSenderKey(sender)
+        val matchedProvider = ProviderRegistry.matchProvider(sender, normalizedBody)
+        val senderKey = if (matchedProvider?.spec?.builtInSender != null) {
+            matchedProvider.spec.accountKey
+        } else if (matchedProvider?.matchKind == ProviderMatchKind.SAFE_BODY_FALLBACK) {
+            "CUSTOM_${matchedProvider.spec.key}"
+        } else {
+            normalizeSenderKey(sender)
+        }
         val cleanSnippet = SimIdentityUtils.scrubRawNumbers(
             ReasonCategoryClassifier.stripLeadingGreetings(normalizedBody)
         ).take(160)
@@ -366,18 +307,27 @@ object UnknownBankDetector {
         val lowerSender = sender.lowercase(Locale.US)
         val combinedLower = "$lowerSender $lowerBody"
 
-        // Hard exclusions first
-        if (otpExclusionKeywords.any { lowerBody.contains(it) }) {
+        val compactSender = sender.replace(Regex("[\\s\\-]+"), "")
+        val isPhoneSender = phoneSenderRegex.matches(compactSender) ||
+            (compactSender.count { it.isDigit() } >= 9 && !compactSender.any { it.isLetter() })
+        if (isPhoneSender && matchedProvider == null) {
+            return rejected(senderKey, sender, cleanSnippet, "Personal mobile number sender")
+        }
+
+        if (strictOtpKeywords.any { lowerBody.contains(it) }) {
             return rejected(senderKey, sender, cleanSnippet, "OTP or verification code")
         }
         if (failureExclusionKeywords.any { lowerBody.contains(it) }) {
             return rejected(senderKey, sender, cleanSnippet, "Failed or reversed notice")
         }
-        if (promoExclusionKeywords.any { lowerBody.contains(it) }) {
-            return rejected(senderKey, sender, cleanSnippet, "Promotional or lottery message")
+        if (promoOrLoanAdKeywords.any { lowerBody.contains(it) }) {
+            return rejected(senderKey, sender, cleanSnippet, "Promotional or loan advertisement")
         }
 
-        val maskedAccountTail = SimIdentityUtils.extractMaskedAccountFingerprint(null, normalizedBody).orEmpty()
+        val maskedAccountTail = SimIdentityUtils.extractMaskedAccountFingerprint(
+            matchedProvider?.spec?.builtInSender,
+            normalizedBody
+        ).orEmpty()
         val referenceId = extractReferenceId(normalizedBody)
         val hasMaskedAccount = maskedAccountTail.isNotEmpty() || maskedOrLabeledAccountRegex.containsMatchIn(normalizedBody)
 
@@ -393,20 +343,33 @@ object UnknownBankDetector {
         val isOutgoingVerb = outgoingMovementKeywords.any { lowerBody.contains(it) }
         val isIncoming = when {
             isIncomingVerb && !isOutgoingVerb -> true
-            isOutgoingVerb -> false
+            isOutgoingVerb && !isIncomingVerb -> false
+            isIncomingVerb -> true
             else -> null
         }
         val detectedAmount = if (isIncoming != null) extractMovementAmount(normalizedBody, lowerBody) else null
         val hasMovement = isIncoming != null && detectedAmount != null && detectedAmount > 0.0
+        val hasCurrency = currencyRegex.containsMatchIn(normalizedBody)
+
+        if (shareWarningPhrases.any { lowerBody.contains(it) } && !(hasMovement && (hasBalance || referenceId != null))) {
+            return rejected(senderKey, sender, cleanSnippet, "Security/OTP warning without transaction")
+        }
 
         val isAirtimePromo = airtimeMarketingKeywords.any { lowerBody.contains(it) }
-        if (isAirtimePromo && !(hasBalance && (hasMaskedAccount || referenceId != null))) {
+        val namesWalletBrand = lowerBody.contains("telebirr") || lowerBody.contains("m-pesa") || lowerBody.contains("mpesa")
+        if (isAirtimePromo && !namesWalletBrand && !(hasBalance && (hasMaskedAccount || referenceId != null))) {
             return rejected(senderKey, sender, cleanSnippet, "Airtime or bundle marketing")
         }
 
-        // Minimum gate: must have parsed balance OR parsed credit/debit movement
-        if (!hasBalance && !hasMovement) {
-            return rejected(senderKey, sender, cleanSnippet, "No balance or credit/debit transaction detected")
+        // Three-Gate Verification for unknown/generic senders (if not matched in ProviderRegistry):
+        // Gate 1: currency + positive amount OR explicit balance
+        // Gate 2: explicit ledger verb (hasMovement)
+        // Gate 3: explicit balance OR reference/masked account
+        val gate1 = (hasCurrency && detectedAmount != null && detectedAmount > 0.0) || hasBalance
+        val gate2 = isIncoming != null
+        val gate3 = hasBalance || referenceId != null || hasMaskedAccount
+        if (!(gate1 && gate2 && gate3)) {
+            return rejected(senderKey, sender, cleanSnippet, "Missing bank transaction evidence (amount/verb/balance-or-ref)")
         }
 
         var score = 0
@@ -420,7 +383,7 @@ object UnknownBankDetector {
             score += 30
             signals += if (isIncoming == true) "credit_verb" else "debit_verb"
         }
-        if (currencyRegex.containsMatchIn(normalizedBody)) {
+        if (hasCurrency) {
             score += 15
             signals += "currency"
         }
@@ -432,23 +395,17 @@ object UnknownBankDetector {
             score += 10
             signals += "reference_id"
         }
-        if (bankDomainKeywords.any { combinedLower.contains(it) }) {
+        if (matchedProvider != null || bankDomainKeywords.any { combinedLower.contains(it) }) {
             score += 10
             signals += "bank_keyword"
         }
 
-        val compactSender = sender.replace(Regex("[\\s\\-]"), "")
-        val isPhoneSender = phoneSenderRegex.matches(compactSender) ||
-            (compactSender.count { it.isDigit() } >= 9 && !compactSender.any { it.isLetter() })
         val isInstitutionalSender = !isPhoneSender &&
             (sender.any { it.isLetter() } || (compactSender.all { it.isDigit() } && compactSender.length in 3..6))
 
         if (isInstitutionalSender) {
             score += 10
             signals += "institutional_sender"
-        } else if (isPhoneSender && !(hasMaskedAccount && referenceId != null)) {
-            score -= 30
-            signals += "phone_sender_penalty"
         }
 
         val clampedScore = score.coerceIn(0, 100)

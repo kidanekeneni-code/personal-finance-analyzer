@@ -72,6 +72,7 @@ import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.theme.RichPathCardElevated
 import com.keneni.finance.ui.theme.RichPathSurface
 import com.keneni.finance.ui.util.LocalStrings
+import com.keneni.finance.ui.util.LocalV114Strings
 
 object SimIconMapper {
     fun iconFor(iconKey: String?): ImageVector = when (iconKey) {
@@ -395,14 +396,34 @@ fun SimManagerOverlay(
     onNavigateBack: () -> Unit,
     onUpdateSimProfile: (Long, String, Long, String) -> Unit,
     onSetSimHidden: (Long, Boolean) -> Unit,
-    onSetDefaultSim: (Long) -> Unit
+    onSetDefaultSim: (Long) -> Unit,
+    onDeleteSimAndData: ((Long) -> Unit)? = null,
+    onMoveSimDataAndDelete: ((Long, Long) -> Unit)? = null
 ) {
     BackHandler { onNavigateBack() }
 
     val strings = LocalStrings.current
+    val v114 = LocalV114Strings.current
     val tokens = LocalRichPathTokens.current
     val financeColors = LocalFinanceColors.current
     var editingProfile by remember { mutableStateOf<SimProfileEntity?>(null) }
+    var deletingProfile by remember { mutableStateOf<SimProfileEntity?>(null) }
+
+    deletingProfile?.let { target ->
+        DeleteSimConfirmationDialog(
+            profile = target,
+            allProfiles = profiles,
+            onDismiss = { deletingProfile = null },
+            onDeleteData = {
+                deletingProfile = null
+                onDeleteSimAndData?.invoke(target.id)
+            },
+            onMoveDataThenDelete = { destinationSimId ->
+                deletingProfile = null
+                onMoveSimDataAndDelete?.invoke(target.id, destinationSimId)
+            }
+        )
+    }
 
     editingProfile?.let { profile ->
         var nameInput by remember(profile.id) { mutableStateOf(profile.name) }
@@ -550,6 +571,22 @@ fun SimManagerOverlay(
                             }
                         }
                     }
+
+                    if (profiles.size > 1 && onDeleteSimAndData != null && onMoveSimDataAndDelete != null) {
+                        OutlinedButton(
+                            onClick = {
+                                editingProfile = null
+                                deletingProfile = profile
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, financeColors.expense.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("sim_delete_profile_button")
+                        ) {
+                            Text(v114.deleteSimButton, color = financeColors.expense)
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -684,6 +721,19 @@ fun SimManagerOverlay(
                                                 text = strings.sim.mainBadge,
                                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                                 color = accent,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    if (profile.isRemovedFromDevice) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = financeColors.warningContainer
+                                        ) {
+                                            Text(
+                                                text = v114.simRemovedBadge,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = financeColors.warning,
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }

@@ -153,7 +153,8 @@ object BackupExportCodec {
                 sb.append("      \"iconKey\": ").append(jsonString(profile.iconKey)).append(",\n")
                 sb.append("      \"isDefault\": ").append(profile.isDefault).append(",\n")
                 sb.append("      \"isHidden\": ").append(profile.isHidden).append(",\n")
-                sb.append("      \"isUnknownBucket\": ").append(profile.isUnknownBucket).append("\n")
+                sb.append("      \"isUnknownBucket\": ").append(profile.isUnknownBucket).append(",\n")
+                sb.append("      \"isRemovedFromDevice\": ").append(profile.isRemovedFromDevice).append("\n")
                 sb.append("    }")
                 if (idx < simProfiles.lastIndex) sb.append(',')
                 sb.append('\n')
@@ -228,7 +229,15 @@ object BackupExportCodec {
             if (simMasked != null) {
                 sb.append("      \"simMasked\": ").append(jsonString(simMasked)).append(",\n")
             }
-            sb.append("      \"createdAt\": ").append(tx.createdAt)
+            sb.append("      \"createdAt\": ").append(tx.createdAt).append(",\n")
+            sb.append("      \"isNoteUserEdited\": ").append(tx.isNoteUserEdited).append(",\n")
+            sb.append("      \"reasonSource\": ").append(jsonString(tx.reasonSource)).append(",\n")
+            sb.append("      \"simAttributionStatus\": ").append(jsonString(tx.simAttributionStatus)).append(",\n")
+            sb.append("      \"excludeFromRunway\": ").append(tx.excludeFromRunway)
+            val safeCounterpartyBank = tx.counterpartyBank?.let { SimIdentityUtils.scrubRawNumbers(it) }?.takeIf { it.isNotBlank() }
+            if (safeCounterpartyBank != null) {
+                sb.append(",\n      \"counterpartyBank\": ").append(jsonString(safeCounterpartyBank))
+            }
             if (safeCounterpartyMasked != null) {
                 sb.append(",\n      \"counterpartyAccountMasked\": ").append(jsonString(safeCounterpartyMasked))
             }
@@ -290,6 +299,7 @@ object BackupExportCodec {
                 val isDefault = obj.optionalBoolean("isDefault", id == SimProfileEntity.MAIN_SIM_ID)
                 val isHidden = obj.optionalBoolean("isHidden", false)
                 val isUnknownBucket = obj.optionalBoolean("isUnknownBucket", false)
+                val isRemovedFromDevice = obj.optionalBoolean("isRemovedFromDevice", false)
                 simProfiles.add(
                     SimProfileEntity(
                         id = id,
@@ -303,7 +313,8 @@ object BackupExportCodec {
                         isDefault = isDefault,
                         isHidden = isHidden,
                         isUnknownBucket = isUnknownBucket,
-                        needsNamingPrompt = false
+                        needsNamingPrompt = false,
+                        isRemovedFromDevice = isRemovedFromDevice
                     )
                 )
             }
@@ -430,6 +441,13 @@ object BackupExportCodec {
                 ?: rawCounterparty?.takeIf { it.contains("•") || it.contains("*") }
             val simProfileId = obj.optionalLong("simProfileId", SimProfileEntity.MAIN_SIM_ID)
                 .coerceAtLeast(SimProfileEntity.MAIN_SIM_ID)
+            val isNoteUserEdited = obj.optionalBoolean("isNoteUserEdited", false)
+            val reasonSource = obj.optionalString("reasonSource", TransactionEntity.REASON_SOURCE_AUTO)
+            val simAttributionStatus = obj.optionalString("simAttributionStatus", TransactionEntity.SIM_ATTRIBUTION_CONFIRMED)
+            val excludeFromRunway = obj.optionalBoolean("excludeFromRunway", false)
+            val counterpartyBank = obj.optionalNullableString("counterpartyBank")?.let {
+                SimIdentityUtils.scrubRawNumbers(it)
+            }?.takeIf { it.isNotBlank() }
 
             transactions.add(
                 TransactionEntity(
@@ -446,7 +464,12 @@ object BackupExportCodec {
                     createdAt = createdAt,
                     counterpartyAccountMasked = counterpartyAccountMasked,
                     isCategoryPinned = isCategoryPinned,
-                    simProfileId = simProfileId
+                    simProfileId = simProfileId,
+                    isNoteUserEdited = isNoteUserEdited,
+                    reasonSource = reasonSource,
+                    counterpartyBank = counterpartyBank,
+                    simAttributionStatus = simAttributionStatus,
+                    excludeFromRunway = excludeFromRunway
                 )
             )
         }

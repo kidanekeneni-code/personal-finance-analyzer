@@ -12,9 +12,12 @@ import com.keneni.finance.data.local.dao.CategoryDao
 import com.keneni.finance.data.local.dao.DetectedAccountCandidateDao
 import com.keneni.finance.data.local.dao.HandledSmsKeyDao
 import com.keneni.finance.data.local.dao.IgnoredSenderDao
+import com.keneni.finance.data.local.dao.LearnedReasonPatternDao
 import com.keneni.finance.data.local.dao.NotificationDao
 import com.keneni.finance.data.local.dao.PendingSmsDao
 import com.keneni.finance.data.local.dao.RegisteredAccountDao
+import com.keneni.finance.data.local.dao.SavingsContributionDao
+import com.keneni.finance.data.local.dao.SavingsGoalDao
 import com.keneni.finance.data.local.dao.SimAccountDao
 import com.keneni.finance.data.local.dao.SimProfileDao
 import com.keneni.finance.data.local.dao.TransactionDao
@@ -24,9 +27,12 @@ import com.keneni.finance.data.local.entity.DetectedAccountCandidateEntity
 import com.keneni.finance.data.local.entity.FinanceTypeConverters
 import com.keneni.finance.data.local.entity.HandledSmsKeyEntity
 import com.keneni.finance.data.local.entity.IgnoredSenderEntity
+import com.keneni.finance.data.local.entity.LearnedReasonPatternEntity
 import com.keneni.finance.data.local.entity.NotificationEntity
 import com.keneni.finance.data.local.entity.PendingSmsEntity
 import com.keneni.finance.data.local.entity.RegisteredAccountEntity
+import com.keneni.finance.data.local.entity.SavingsContributionEntity
+import com.keneni.finance.data.local.entity.SavingsGoalEntity
 import com.keneni.finance.data.local.entity.SimAccountEntity
 import com.keneni.finance.data.local.entity.SimProfileEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
@@ -43,9 +49,12 @@ import com.keneni.finance.data.local.entity.TransactionEntity
         NotificationEntity::class,
         RegisteredAccountEntity::class,
         DetectedAccountCandidateEntity::class,
-        IgnoredSenderEntity::class
+        IgnoredSenderEntity::class,
+        LearnedReasonPatternEntity::class,
+        SavingsGoalEntity::class,
+        SavingsContributionEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 @TypeConverters(FinanceTypeConverters::class)
@@ -61,6 +70,9 @@ abstract class FinanceDatabase : RoomDatabase() {
     abstract fun registeredAccountDao(): RegisteredAccountDao
     abstract fun detectedAccountCandidateDao(): DetectedAccountCandidateDao
     abstract fun ignoredSenderDao(): IgnoredSenderDao
+    abstract fun learnedReasonPatternDao(): LearnedReasonPatternDao
+    abstract fun savingsGoalDao(): SavingsGoalDao
+    abstract fun savingsContributionDao(): SavingsContributionDao
 
     companion object {
         private const val DATABASE_NAME = "personal_finance_analyzer.db"
@@ -283,6 +295,87 @@ abstract class FinanceDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `sim_profiles` ADD COLUMN `isRemovedFromDevice` INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `isNoteUserEdited` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `reasonSource` TEXT NOT NULL DEFAULT 'AUTO'")
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `reasonParserVersion` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `reasonConfidence` TEXT NOT NULL DEFAULT 'HIGH'")
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `counterpartyBank` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `simAttributionStatus` TEXT NOT NULL DEFAULT 'CONFIRMED'")
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `excludeFromRunway` INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL("DROP INDEX IF EXISTS `index_ignored_senders_senderKey`")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_ignored_senders_senderKey_simProfileId_maskedAccountTail` ON `ignored_senders` (`senderKey`, `simProfileId`, `maskedAccountTail`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_ignored_senders_senderKey` ON `ignored_senders` (`senderKey`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_ignored_senders_simProfileId` ON `ignored_senders` (`simProfileId`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `learned_reason_patterns` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `providerKey` TEXT NOT NULL,
+                        `senderPattern` TEXT NOT NULL DEFAULT '',
+                        `direction` TEXT NOT NULL,
+                        `signatureTokens` TEXT NOT NULL,
+                        `merchantOrCounterparty` TEXT NOT NULL DEFAULT '',
+                        `minAmount` REAL DEFAULT NULL,
+                        `maxAmount` REAL DEFAULT NULL,
+                        `targetReason` TEXT NOT NULL,
+                        `targetCategoryName` TEXT NOT NULL DEFAULT '',
+                        `matchCount` INTEGER NOT NULL DEFAULT 1,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_learned_reason_patterns_providerKey_direction` ON `learned_reason_patterns` (`providerKey`, `direction`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_learned_reason_patterns_updatedAt` ON `learned_reason_patterns` (`updatedAt`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `savings_goals` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `simProfileId` INTEGER NOT NULL DEFAULT 1,
+                        `name` TEXT NOT NULL,
+                        `targetAmount` REAL NOT NULL,
+                        `startingAmount` REAL NOT NULL DEFAULT 0.0,
+                        `currentSavedAmount` REAL NOT NULL DEFAULT 0.0,
+                        `targetDateEpochMillis` INTEGER NOT NULL,
+                        `frequency` TEXT NOT NULL DEFAULT 'WEEKLY',
+                        `linkedAccountKey` TEXT DEFAULT NULL,
+                        `isPaused` INTEGER NOT NULL DEFAULT 0,
+                        `isOpenEnded` INTEGER NOT NULL DEFAULT 0,
+                        `completedAt` INTEGER DEFAULT NULL,
+                        `outcomeNotifiedAt` INTEGER DEFAULT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_savings_goals_simProfileId` ON `savings_goals` (`simProfileId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_savings_goals_isPaused` ON `savings_goals` (`isPaused`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `savings_contributions` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `goalId` INTEGER NOT NULL,
+                        `simProfileId` INTEGER NOT NULL DEFAULT 1,
+                        `amount` REAL NOT NULL,
+                        `dateEpochMillis` INTEGER NOT NULL,
+                        `note` TEXT NOT NULL DEFAULT ''
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_savings_contributions_goalId` ON `savings_contributions` (`goalId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_savings_contributions_simProfileId` ON `savings_contributions` (`simProfileId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_savings_contributions_dateEpochMillis` ON `savings_contributions` (`dateEpochMillis`)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: FinanceDatabase? = null
 
@@ -302,7 +395,8 @@ abstract class FinanceDatabase : RoomDatabase() {
                         MIGRATION_6_7,
                         MIGRATION_7_8,
                         MIGRATION_8_9,
-                        MIGRATION_9_10
+                        MIGRATION_9_10,
+                        MIGRATION_10_11
                     )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()

@@ -74,6 +74,7 @@ import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
 import com.keneni.finance.ui.components.FinanceCard
 import com.keneni.finance.ui.components.GlowingIndicatorDot
+import com.keneni.finance.ui.components.ReasonHintDialog
 import com.keneni.finance.ui.components.SimInlineBadge
 import com.keneni.finance.ui.components.TransactionDetailSheet
 import com.keneni.finance.ui.components.TransactionEditorSheet
@@ -115,7 +116,9 @@ fun TransactionsRoute(
         onSortSelect = viewModel::setSortOption,
         onDirectionSelect = viewModel::setDirectionFilter,
         onMinAmountChange = viewModel::setMinAmount,
-        onClearFilters = viewModel::clearFilters
+        onClearFilters = viewModel::clearFilters,
+        onSaveReasonHint = viewModel::saveReasonHintAndPattern,
+        onToggleExcludeFromRunway = viewModel::setTransactionExcludeFromRunway
     )
 }
 
@@ -134,7 +137,9 @@ fun TransactionsScreen(
     onSortSelect: (ActivitySortOption) -> Unit = {},
     onDirectionSelect: (ActivityDirectionFilter) -> Unit = {},
     onMinAmountChange: (Double?) -> Unit = {},
-    onClearFilters: () -> Unit = {}
+    onClearFilters: () -> Unit = {},
+    onSaveReasonHint: (Long, String, Boolean, List<Long>) -> Unit = { _, _, _, _ -> },
+    onToggleExcludeFromRunway: (Long, Boolean) -> Unit = { _, _ -> }
 ) {
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
@@ -142,6 +147,7 @@ fun TransactionsScreen(
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var editingPendingItem by remember { mutableStateOf<Pair<PendingSmsEntity, String>?>(null) }
     var selectedDetailItem by remember { mutableStateOf<TransactionWithCategory?>(null) }
+    var reasonHintTarget by remember { mutableStateOf<TransactionWithCategory?>(null) }
 
     var showSortMenu by remember { mutableStateOf(false) }
     var showFiltersPanel by rememberSaveable { mutableStateOf(false) }
@@ -227,6 +233,18 @@ fun TransactionsScreen(
         )
     }
 
+    reasonHintTarget?.let { target ->
+        ReasonHintDialog(
+            item = target,
+            allTransactions = uiState.transactions,
+            onDismiss = { reasonHintTarget = null },
+            onSave = { reason, applyAlways, pastIds ->
+                onSaveReasonHint(target.transaction.id, reason, applyAlways, pastIds)
+                reasonHintTarget = null
+            }
+        )
+    }
+
     // Transaction Details Sheet (closing preserves all active Activity filters!)
     selectedDetailItem?.let { item ->
         TransactionDetailSheet(
@@ -246,7 +264,12 @@ fun TransactionsScreen(
             onMoveToSim = { txId, targetSimId ->
                 onMoveTransactionToSim(txId, targetSimId)
                 selectedDetailItem = null
-            }
+            },
+            onAskReasonHint = {
+                reasonHintTarget = item
+                selectedDetailItem = null
+            },
+            onToggleExcludeFromRunway = onToggleExcludeFromRunway
         )
     }
 

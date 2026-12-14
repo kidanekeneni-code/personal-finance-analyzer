@@ -54,6 +54,7 @@ data class SimProfileEntity(
     val isHidden: Boolean = false,
     val isUnknownBucket: Boolean = false,
     val needsNamingPrompt: Boolean = false,
+    val isRemovedFromDevice: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val lastSeenAt: Long = System.currentTimeMillis()
 ) {
@@ -118,8 +119,30 @@ data class TransactionEntity(
     val counterpartyAccountMasked: String? = null,
     val isCategoryPinned: Boolean = false,
     val simProfileId: Long = SimProfileEntity.MAIN_SIM_ID,
-    val smsSubscriptionId: Int? = null
-)
+    val smsSubscriptionId: Int? = null,
+    val isNoteUserEdited: Boolean = false,
+    val reasonSource: String = REASON_SOURCE_AUTO,
+    val reasonParserVersion: Int = 1,
+    val reasonConfidence: String = REASON_CONFIDENCE_HIGH,
+    val counterpartyBank: String? = null,
+    val simAttributionStatus: String = SIM_ATTRIBUTION_CONFIRMED,
+    val excludeFromRunway: Boolean = false
+) {
+    companion object {
+        const val REASON_SOURCE_AUTO = "AUTO"
+        const val REASON_SOURCE_LEARNED = "LEARNED"
+        const val REASON_SOURCE_USER_EDITED = "USER_EDITED"
+
+        const val REASON_CONFIDENCE_HIGH = "HIGH"
+        const val REASON_CONFIDENCE_MEDIUM = "MEDIUM"
+        const val REASON_CONFIDENCE_LOW = "LOW"
+        const val REASON_CONFIDENCE_NONE = "NONE"
+
+        const val SIM_ATTRIBUTION_CONFIRMED = "CONFIRMED"
+        const val SIM_ATTRIBUTION_PROBABLE = "PROBABLE"
+        const val SIM_ATTRIBUTION_UNKNOWN = "UNKNOWN"
+    }
+}
 
 data class TransactionWithCategory(
     @Embedded val transaction: TransactionEntity,
@@ -260,7 +283,9 @@ data class DetectedAccountCandidateEntity(
 @Entity(
     tableName = "ignored_senders",
     indices = [
-        Index(value = ["senderKey"], unique = true)
+        Index(value = ["senderKey", "simProfileId", "maskedAccountTail"], unique = true),
+        Index(value = ["senderKey"]),
+        Index(value = ["simProfileId"])
     ]
 )
 data class IgnoredSenderEntity(
@@ -271,4 +296,75 @@ data class IgnoredSenderEntity(
     val maskedAccountTail: String = "",
     val simProfileId: Long = SimProfileEntity.MAIN_SIM_ID,
     val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "learned_reason_patterns",
+    indices = [
+        Index(value = ["providerKey", "direction"]),
+        Index(value = ["updatedAt"])
+    ]
+)
+data class LearnedReasonPatternEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val providerKey: String,
+    val senderPattern: String = "",
+    val direction: TransactionType,
+    val signatureTokens: String,
+    val merchantOrCounterparty: String = "",
+    val minAmount: Double? = null,
+    val maxAmount: Double? = null,
+    val targetReason: String,
+    val targetCategoryName: String = "",
+    val matchCount: Int = 1,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "savings_goals",
+    indices = [
+        Index(value = ["simProfileId"]),
+        Index(value = ["isPaused"])
+    ]
+)
+data class SavingsGoalEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val simProfileId: Long = SimProfileEntity.MAIN_SIM_ID,
+    val name: String,
+    val targetAmount: Double,
+    val startingAmount: Double = 0.0,
+    val currentSavedAmount: Double = 0.0,
+    val targetDateEpochMillis: Long,
+    val frequency: String = FREQUENCY_WEEKLY,
+    val linkedAccountKey: String? = null,
+    val isPaused: Boolean = false,
+    val isOpenEnded: Boolean = false,
+    val completedAt: Long? = null,
+    val outcomeNotifiedAt: Long? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+) {
+    companion object {
+        const val FREQUENCY_DAILY = "DAILY"
+        const val FREQUENCY_WEEKLY = "WEEKLY"
+        const val FREQUENCY_MONTHLY = "MONTHLY"
+    }
+}
+
+@Entity(
+    tableName = "savings_contributions",
+    indices = [
+        Index(value = ["goalId"]),
+        Index(value = ["simProfileId"]),
+        Index(value = ["dateEpochMillis"])
+    ]
+)
+data class SavingsContributionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val goalId: Long,
+    val simProfileId: Long = SimProfileEntity.MAIN_SIM_ID,
+    val amount: Double,
+    val dateEpochMillis: Long = System.currentTimeMillis(),
+    val note: String = ""
 )

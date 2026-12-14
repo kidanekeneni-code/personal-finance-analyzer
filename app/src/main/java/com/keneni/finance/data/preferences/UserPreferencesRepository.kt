@@ -5,6 +5,8 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -31,7 +33,11 @@ data class UserPreferences(
     val hasChosenLanguage: Boolean = false,
     val hasCompletedHowToUseGuide: Boolean = false,
     val isTotalBalanceHidden: Boolean = false,
-    val hiddenAccountIds: Set<String> = emptySet()
+    val hiddenAccountIds: Set<String> = emptySet(),
+    val lastHandledVersionCode: Int = 0,
+    val lastScanEpochMillis: Long = 0L,
+    val lastScanProviderSummary: String = "",
+    val reserveSavingsInRunway: Boolean = true
 ) {
     fun isAccountHidden(sender: SmsBankSender, simProfileId: Long = 1L): Boolean =
         accountVisibilityKey(sender, simProfileId) in hiddenAccountIds
@@ -96,6 +102,10 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
         val TOTAL_BALANCE_HIDDEN = booleanPreferencesKey("total_balance_hidden")
         val HIDDEN_ACCOUNT_IDS = stringSetPreferencesKey("hidden_account_ids")
         val LEGACY_HIDE_AMOUNTS = booleanPreferencesKey("hide_amounts")
+        val LAST_HANDLED_VERSION_CODE = intPreferencesKey("last_handled_version_code")
+        val LAST_SCAN_EPOCH_MILLIS = longPreferencesKey("last_scan_epoch_millis")
+        val LAST_SCAN_PROVIDER_SUMMARY = stringPreferencesKey("last_scan_provider_summary")
+        val RESERVE_SAVINGS_IN_RUNWAY = booleanPreferencesKey("reserve_savings_in_runway")
     }
 
     val userPreferences: Flow<UserPreferences> = dataStore.data.map { prefs ->
@@ -118,7 +128,11 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
             hasCompletedHowToUseGuide = prefs[Keys.HAS_COMPLETED_HOW_TO_USE] ?: false,
             // Legacy global hide_amounts is intentionally ignored so all cards default to shown unless explicitly toggled per card.
             isTotalBalanceHidden = prefs[Keys.TOTAL_BALANCE_HIDDEN] ?: false,
-            hiddenAccountIds = normalizedHiddenAccounts
+            hiddenAccountIds = normalizedHiddenAccounts,
+            lastHandledVersionCode = prefs[Keys.LAST_HANDLED_VERSION_CODE] ?: 0,
+            lastScanEpochMillis = prefs[Keys.LAST_SCAN_EPOCH_MILLIS] ?: 0L,
+            lastScanProviderSummary = prefs[Keys.LAST_SCAN_PROVIDER_SUMMARY] ?: "",
+            reserveSavingsInRunway = prefs[Keys.RESERVE_SAVINGS_IN_RUNWAY] ?: true
         )
     }
 
@@ -266,6 +280,25 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
             prefs[Keys.SMS_DETECTION_ENABLED] = smsDetectionEnabled
             prefs[Keys.CURRENCY_CODE] = currencyCode
             prefs[Keys.IS_DARK_THEME] = isDarkTheme
+        }
+    }
+
+    suspend fun setLastHandledVersionCode(versionCode: Int) {
+        dataStore.edit { prefs ->
+            prefs[Keys.LAST_HANDLED_VERSION_CODE] = versionCode
+        }
+    }
+
+    suspend fun setLastScanSummary(timestampMillis: Long, providerSummary: String) {
+        dataStore.edit { prefs ->
+            prefs[Keys.LAST_SCAN_EPOCH_MILLIS] = timestampMillis
+            prefs[Keys.LAST_SCAN_PROVIDER_SUMMARY] = providerSummary
+        }
+    }
+
+    suspend fun setReserveSavingsInRunway(reserve: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[Keys.RESERVE_SAVINGS_IN_RUNWAY] = reserve
         }
     }
 

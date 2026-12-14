@@ -41,6 +41,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -58,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -89,8 +91,10 @@ import com.keneni.finance.ui.components.NewAccountDetectedDialog
 import com.keneni.finance.ui.components.NewSimDetectedDialog
 import com.keneni.finance.ui.components.PendingSmsNoticeBanner
 import com.keneni.finance.ui.components.ReasonCategoryLeaderboard
+import com.keneni.finance.ui.components.ReasonHintDialog
 import com.keneni.finance.ui.components.SetupCustomAccountDialog
 import com.keneni.finance.ui.components.SimProfilePill
+import com.keneni.finance.ui.components.SimReinsertionMergeDialog
 import com.keneni.finance.ui.components.TransactionDetailSheet
 import com.keneni.finance.ui.components.TransactionEditorSheet
 import com.keneni.finance.ui.components.TransactionRowItem
@@ -106,7 +110,10 @@ import com.keneni.finance.ui.util.HomeTransactionsMode
 import com.keneni.finance.ui.util.HomeTransactionsPeriod
 import com.keneni.finance.ui.util.HomeUnifiedPeriodSummary
 import com.keneni.finance.ui.util.LocalStrings
+import com.keneni.finance.ui.util.LocalV114Strings
+import com.keneni.finance.ui.util.MoneyRunwaySummary
 import com.keneni.finance.ui.util.RankedTrendingReasonItem
+import com.keneni.finance.ui.util.SavingsGoalProgressSummary
 import com.keneni.finance.ui.util.StartupPromptGate
 import com.keneni.finance.ui.util.StatisticsAnalyticsCalculator
 import com.keneni.finance.ui.util.UserProfileHelper
@@ -127,7 +134,8 @@ fun DashboardRoute(
     onSelectTotal: () -> Unit,
     onOpenDailyTransactions: (LocalDate, HomeTransactionsPeriod, DailyFilterType) -> Unit = { _, _, _ -> },
     onOpenTrendingList: (HomeTransactionsPeriod, DailyFilterType) -> Unit = { _, _ -> },
-    onEditCategory: (String, TransactionType) -> Unit = { _, _ -> }
+    onEditCategory: (String, TransactionType) -> Unit = { _, _ -> },
+    onOpenSavings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -216,7 +224,7 @@ fun DashboardRoute(
         onMoveTransactionToSim = viewModel::moveTransactionToSim,
         onMarkCandidateNotMine = viewModel::markCandidateNotMine,
         onDismissCandidateLater = viewModel::dismissCandidateLater,
-        onRegisterCustomAccount = { candidate, name, iconKey, colorHex, onDone ->
+        onRegisterCustomAccount = { candidate, name, iconKey, colorHex, targetSimId, onDone ->
             viewModel.registerCustomAccountAndImport(
                 context = context,
                 candidate = candidate,
@@ -224,9 +232,15 @@ fun DashboardRoute(
                 rawSender = candidate.rawSender,
                 iconKey = iconKey,
                 colorHex = colorHex,
+                targetSimProfileId = targetSimId,
                 onResult = { onDone() }
             )
-        }
+        },
+        onOpenSavings = onOpenSavings,
+        onMergeReinsertedSim = viewModel::mergeReinsertedSim,
+        onDismissReinsertedSim = viewModel::dismissSimReinsertionMerge,
+        onSaveReasonHint = viewModel::saveReasonHintAndPattern,
+        onToggleExcludeFromRunway = viewModel::setTransactionExcludeFromRunway
     )
 }
 
@@ -255,12 +269,18 @@ fun DashboardScreen(
     onMoveTransactionToSim: (Long, Long) -> Unit = { _, _ -> },
     onMarkCandidateNotMine: (DetectedAccountCandidateEntity) -> Unit = {},
     onDismissCandidateLater: (Long) -> Unit = {},
-    onRegisterCustomAccount: (DetectedAccountCandidateEntity, String, String, Long, () -> Unit) -> Unit = { _, _, _, _, onDone -> onDone() }
+    onRegisterCustomAccount: (DetectedAccountCandidateEntity, String, String, Long, Long, () -> Unit) -> Unit = { _, _, _, _, _, onDone -> onDone() },
+    onOpenSavings: () -> Unit = {},
+    onMergeReinsertedSim: (Long, Long) -> Unit = { _, _ -> },
+    onDismissReinsertedSim: () -> Unit = {},
+    onSaveReasonHint: (Long, String, Boolean, List<Long>) -> Unit = { _, _, _, _ -> },
+    onToggleExcludeFromRunway: (Long, Boolean) -> Unit = { _, _ -> }
 ) {
     val strings = LocalStrings.current
     val isTotalHidden = uiState.isTotalBalanceHidden
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var selectedDetailItem by remember { mutableStateOf<TransactionWithCategory?>(null) }
+    var reasonHintTarget by remember { mutableStateOf<TransactionWithCategory?>(null) }
     var selectedTrendingReason by remember { mutableStateOf<RankedTrendingReasonItem?>(null) }
     var settingUpCandidate by remember { mutableStateOf<DetectedAccountCandidateEntity?>(null) }
     var isSavingCustomAccount by remember { mutableStateOf(false) }
@@ -355,6 +375,14 @@ fun DashboardScreen(
             containerColor = if (LocalFinanceColors.current.isDark) RichPathSurface else MaterialTheme.colorScheme.surface,
             shape = RoundedCornerShape(20.dp)
         )
+    } else if (uiState.pendingSimReinsertionMerge != null && uiState.isPreferencesLoaded && uiState.hasCompletedHowToUseGuide) {
+        val merge = uiState.pendingSimReinsertionMerge
+        SimReinsertionMergeDialog(
+            oldProfile = merge.oldProfile,
+            newProfile = merge.newProfile,
+            onMerge = { onMergeReinsertedSim(merge.oldProfile.id, merge.newProfile.id) },
+            onKeepSeparate = onDismissReinsertedSim
+        )
     } else if (uiState.pendingNewSimPrompt != null && uiState.isPreferencesLoaded && uiState.hasCompletedHowToUseGuide) {
         NewSimDetectedDialog(
             profile = uiState.pendingNewSimPrompt,
@@ -372,14 +400,15 @@ fun DashboardScreen(
             candidate = candidate,
             isDarkTheme = isDarkTheme,
             isSaving = isSavingCustomAccount,
+            simProfiles = uiState.allSimProfiles,
             onDismiss = {
                 if (!isSavingCustomAccount) {
                     settingUpCandidate = null
                 }
             },
-            onSaveAndImport = { customName, iconKey, colorHex ->
+            onSaveAndImportWithSim = { customName, iconKey, colorHex, targetSimId ->
                 isSavingCustomAccount = true
-                onRegisterCustomAccount(candidate, customName, iconKey, colorHex) {
+                onRegisterCustomAccount(candidate, customName, iconKey, colorHex, targetSimId) {
                     isSavingCustomAccount = false
                     settingUpCandidate = null
                 }
@@ -424,6 +453,18 @@ fun DashboardScreen(
         )
     }
 
+    reasonHintTarget?.let { target ->
+        ReasonHintDialog(
+            item = target,
+            allTransactions = uiState.allApprovedTransactions,
+            onDismiss = { reasonHintTarget = null },
+            onSave = { reason, applyAlways, pastIds ->
+                onSaveReasonHint(target.transaction.id, reason, applyAlways, pastIds)
+                reasonHintTarget = null
+            }
+        )
+    }
+
     selectedDetailItem?.let { item ->
         TransactionDetailSheet(
             item = item,
@@ -442,7 +483,12 @@ fun DashboardScreen(
             onMoveToSim = { txId, targetSim ->
                 onMoveTransactionToSim(txId, targetSim)
                 selectedDetailItem = null
-            }
+            },
+            onAskReasonHint = {
+                reasonHintTarget = item
+                selectedDetailItem = null
+            },
+            onToggleExcludeFromRunway = onToggleExcludeFromRunway
         )
     }
 
@@ -869,6 +915,21 @@ fun DashboardScreen(
                     onSelectAccount = onSelectAccount,
                     onViewAll = onSelectTotal
                 )
+            }
+
+            // 2b. QUIET HOME SAVINGS CARD (only savings element on Home; tapping opens dedicated Savings Panel)
+            item(key = "home_savings_card") {
+                Box(modifier = Modifier.padding(horizontal = 22.dp)) {
+                    HomeSavingsQuietCard(
+                        progress = uiState.activeSavingsGoalProgress,
+                        runway = uiState.moneyRunway,
+                        currencyCode = uiState.currencyCode,
+                        isDarkTheme = isDarkTheme,
+                        cardBg = cardBg,
+                        cardBorder = cardBorder,
+                        onClick = onOpenSavings
+                    )
+                }
             }
 
             if (uiState.pendingSmsCount > 0) {
@@ -1469,6 +1530,188 @@ private fun UnifiedDailyTrendingHomeCard(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeSavingsQuietCard(
+    progress: SavingsGoalProgressSummary?,
+    runway: MoneyRunwaySummary,
+    currencyCode: String,
+    isDarkTheme: Boolean,
+    cardBg: Color,
+    cardBorder: Color,
+    onClick: () -> Unit
+) {
+    val v114 = LocalV114Strings.current
+    val financeColors = LocalFinanceColors.current
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val pillBg = if (isDarkTheme) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surfaceContainerLow
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .clickable(onClick = onClick)
+            .testTag("home_savings_quiet_card"),
+        shape = RoundedCornerShape(24.dp),
+        color = cardBg,
+        shadowElevation = 4.dp,
+        border = BorderStroke(1.dp, cardBorder)
+    ) {
+        if (progress == null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = v114.savingPlanTitle,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = pillBg
+                        ) {
+                            Text(
+                                text = v114.homeBeforeBadge,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                color = mutedColor,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Text(
+                        text = v114.homeBeforeSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = mutedColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.padding(start = 12.dp)
+                ) {
+                    Text(
+                        text = v114.homeBeforeAction,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = v114.homeBeforeAction,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        } else {
+            val savedStr = FinanceFormatters.formatMoney(progress.goal.currentSavedAmount, currencyCode)
+            val targetStr = FinanceFormatters.formatMoney(progress.goal.targetAmount, currencyCode)
+            val remainingStr = FinanceFormatters.formatMoney(progress.remainingAmount, currencyCode)
+            val runwayLine = when {
+                !runway.hasValidBalance || !runway.hasEnoughData -> v114.runwayCalibratingShort
+                runway.predictedDaysMin != runway.predictedDaysMax ->
+                    v114.runwayMayLastRange(runway.predictedDaysMin, runway.predictedDaysMax)
+                else -> v114.runwayMayLastSingle(runway.predictedDaysPrimary)
+            }
+            val progressFraction = (progress.percentComplete / 100f).coerceIn(0f, 1f)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = progress.goal.name,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "${progress.percentComplete}%",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = v114.savingPlanTitle,
+                            tint = mutedColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                LinearProgressIndicator(
+                    progress = { progressFraction },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(999.dp)),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = financeColors.chartGrid,
+                    strokeCap = StrokeCap.Round
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = v114.savedOfTargetText(savedStr, targetStr),
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "${v114.remainingLabel}: $remainingStr",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = mutedColor,
+                        maxLines = 1
+                    )
+                }
+
+                Text(
+                    text = runwayLine,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = mutedColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

@@ -6,6 +6,7 @@ import com.keneni.finance.data.local.entity.TransactionSource
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
 import com.keneni.finance.sms.DetectedAccountBalance
+import com.keneni.finance.sms.ProviderRegistry
 import com.keneni.finance.sms.SmsBankSender
 import com.keneni.finance.sms.accountDisplayName
 import java.time.DayOfWeek
@@ -672,14 +673,7 @@ object StatisticsAnalyticsCalculator {
         if (source != TransactionSource.SMS && paymentMethod.equals("Cash", ignoreCase = true)) {
             return null
         }
-        val lower = paymentMethod.lowercase(Locale.US)
-        return when {
-            "telebirr" in lower -> SmsBankSender.TELEBIRR
-            "cbe" in lower || "commercial bank" in lower -> SmsBankSender.CBE
-            "awash" in lower -> SmsBankSender.AWASH
-            "abyssinia" in lower || "boa" in lower -> SmsBankSender.BOA
-            else -> null
-        }
+        return ProviderRegistry.inferByPaymentMethod(paymentMethod)?.builtInSender
     }
 
     private fun buildWeeklySummarySentence(
@@ -789,8 +783,19 @@ object StatisticsAnalyticsCalculator {
                         )
                     )
                 } else {
-                    inferSender(pm, item.transaction.source)?.let {
-                        presentSenders.add(it)
+                    val regSpec = ProviderRegistry.inferByPaymentMethod(pm)
+                    if (regSpec?.builtInSender != null) {
+                        presentSenders.add(regSpec.builtInSender)
+                    } else if (regSpec != null) {
+                        customScopesByKey.putIfAbsent(
+                            regSpec.key,
+                            StatisticsAccountScope.CustomAccount(
+                                accountKey = regSpec.key,
+                                displayName = regSpec.shortLabel,
+                                iconKey = regSpec.iconKey,
+                                colorHex = regSpec.colorHex
+                            )
+                        )
                     }
                 }
             }
@@ -821,8 +826,11 @@ object StatisticsAnalyticsCalculator {
             }
             is StatisticsAccountScope.CustomAccount -> approved.filter {
                 val pm = it.transaction.paymentMethod.trim()
+                val inferred = ProviderRegistry.inferByPaymentMethod(pm)
                 pm.equals(scope.displayName, ignoreCase = true) ||
-                    pm.equals(scope.accountKey, ignoreCase = true)
+                    pm.equals(scope.accountKey, ignoreCase = true) ||
+                    (inferred != null && (inferred.key.equals(scope.accountKey, ignoreCase = true) ||
+                        inferred.shortLabel.equals(scope.displayName, ignoreCase = true)))
             }
         }
     }

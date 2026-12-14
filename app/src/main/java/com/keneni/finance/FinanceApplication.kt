@@ -1,10 +1,20 @@
 package com.keneni.finance
 
+import android.Manifest
 import android.app.Application
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.telephony.SubscriptionManager
+import androidx.core.content.ContextCompat
 import com.keneni.finance.data.local.FinanceDatabase
 import com.keneni.finance.data.preferences.UserPreferencesRepository
 import com.keneni.finance.data.repository.FinanceRepository
 import com.keneni.finance.sms.SimSubscriptionHelper
+import com.keneni.finance.sms.SmsInboxScanner
+import com.keneni.finance.sms.SmsTransactionReceiver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,10 +32,12 @@ class FinanceApplication : Application() {
         private set
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var subscriptionsListener: SubscriptionManager.OnSubscriptionsChangedListener? = null
 
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        registerSimChangeListener()
         appScope.launch {
             container.financeRepository.ensureDefaultCategories()
             container.financeRepository.cleanGreetingDerivedData()
@@ -34,11 +46,86 @@ class FinanceApplication : Application() {
             if (prefs.detectedBalances.isNotEmpty()) {
                 container.financeRepository.migrateLegacyBalancesToMainSim(prefs.detectedBalances)
             }
+            val hasPhoneState = SimSubscriptionHelper.hasPhoneStatePermission(this@FinanceApplication)
             val (activeSubs, defaultSmsSubId) = SimSubscriptionHelper.readActiveSubscriptions(this@FinanceApplication)
-            if (activeSubs.isNotEmpty()) {
-                container.financeRepository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId)
+            if (activeSubs.isNotEmpty() || hasPhoneState) {
+                container.financeRepository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId, hasPhoneState)
             }
             container.financeRepository.resetActiveSimToDefault()
+
+            val currentVersionCode = CURRENT_APP_VERSION_CODE
+            if (prefs.lastHandledVersionCode < currentVersionCode) {
+                container.financeRepository.recleanAutoReasonsOnUpgrade()
+                val hasReadSms = ContextCompat.checkSelfPermission(
+                    this@FinanceApplication,
+                    Manifest.permission.READ_SMS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (hasReadSms && prefs.smsDetectionEnabled) {
+                    val customSpecs = container.financeRepository.getRegisteredCustomAccountSpecs()
+                    val rawMsgs = SmsInboxScanner.scanRawInboxMessages(
+                        context = this@FinanceApplication,
+                        maxMessagesToInspect = SmsInboxScanner.DEFAULT_MAX_MESSAGES_TO_INSPECT,
+                        customAccounts = customSpecs
+                    )
+                    val scanRes = container.financeRepository.scanAndImportInbox(rawMsgs, isUserTriggered = false)
+                    val summary = scanRes.foundCountsByProvider.entries
+                        .sortedByDescending { it.value }
+                        .joinToString(", ") { "${it.key}: ${it.value}" }
+                    container.userPreferencesRepository.setLastScanSummary(System.currentTimeMillis(), summary)
+                    val profilesById = container.financeRepository.allSimProfiles.first().associateBy { it.id }
+                    scanRes.newlyCreatedCandidates.forEach { candidate ->
+                        val sim = profilesById[candidate.simProfileId]
+                        if (sim?.isHidden != true) {
+                            SmsTransactionReceiver.postNewAccountDetectedNotification(this@FinanceApplication, candidate, sim)
+                        }
+                    }
+                }
+                container.userPreferencesRepository.setLastHandledVersionCode(currentVersionCode)
+            }
+
+            val dueGoals = container.financeRepository.checkAndRecordGoalOutcomes()
+            dueGoals.forEach { goal ->
+                SmsTransactionReceiver.postSavingsOutcomeNotification(
+                    context = this@FinanceApplication,
+                    goalId = goal.id,
+                    goalName = goal.name,
+                    savedAmount = goal.currentSavedAmount,
+                    targetAmount = goal.targetAmount
+                )
+            }
         }
+    }
+
+    private fun registerSimChangeListener() {
+        val manager = runCatching {
+            getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as? SubscriptionManager
+        }.getOrNull() ?: return
+
+        val listener = object : SubscriptionManager.OnSubscriptionsChangedListener() {
+            override fun onSubscriptionsChanged() {
+                appScope.launch {
+                    val hasPhoneState = SimSubscriptionHelper.hasPhoneStatePermission(this@FinanceApplication)
+                    val (activeSubs, defaultSmsSubId) = SimSubscriptionHelper.readActiveSubscriptions(this@FinanceApplication)
+                    if (activeSubs.isNotEmpty() || hasPhoneState) {
+                        container.financeRepository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId, hasPhoneState)
+                    }
+                }
+            }
+        }
+        subscriptionsListener = listener
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                manager.addOnSubscriptionsChangedListener(mainExecutor, listener)
+            } else {
+                Handler(Looper.getMainLooper()).post {
+                    @Suppress("DEPRECATION")
+                    manager.addOnSubscriptionsChangedListener(listener)
+                }
+            }
+        }
+    }
+
+    companion object {
+        const val CURRENT_APP_VERSION_CODE = 15
     }
 }

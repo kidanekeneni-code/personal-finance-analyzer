@@ -4,7 +4,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -56,6 +58,7 @@ import com.keneni.finance.ui.theme.RichPathCardElevated
 import com.keneni.finance.ui.theme.RichPathSurface
 import com.keneni.finance.ui.util.FinanceFormatters
 import com.keneni.finance.ui.util.LocalStrings
+import com.keneni.finance.ui.util.LocalV114Strings
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -258,9 +261,12 @@ fun SetupCustomAccountDialog(
     isDarkTheme: Boolean,
     isSaving: Boolean,
     onDismiss: () -> Unit,
-    onSaveAndImport: (name: String, iconKey: String, colorHex: Long) -> Unit
+    onSaveAndImport: (name: String, iconKey: String, colorHex: Long) -> Unit = { _, _, _ -> },
+    simProfiles: List<SimProfileEntity> = emptyList(),
+    onSaveAndImportWithSim: ((name: String, iconKey: String, colorHex: Long, targetSimProfileId: Long) -> Unit)? = null
 ) {
     val strings = LocalStrings.current
+    val v114 = LocalV114Strings.current
     val financeColors = LocalFinanceColors.current
     val detectionStrings = strings.detection
     var accountName by remember(candidate.id) {
@@ -268,6 +274,8 @@ fun SetupCustomAccountDialog(
     }
     var selectedIcon by remember(candidate.id) { mutableStateOf("bank") }
     var selectedColor by remember(candidate.id) { mutableLongStateOf(CustomAccountIconCatalog.colorHexes.first()) }
+    var selectedSimId by remember(candidate.id) { mutableLongStateOf(candidate.simProfileId) }
+    val selectableSims = remember(simProfiles) { simProfiles.filter { !it.isHidden } }
 
     val trimmed = accountName.trim()
     val isNameValid = trimmed.isNotEmpty() && !ReasonCategoryClassifier.isGreetingCategoryOrReason(trimmed)
@@ -394,6 +402,28 @@ fun SetupCustomAccountDialog(
                     }
                 }
 
+                if (selectableSims.size > 1) {
+                    Text(
+                        text = v114.targetSimPickerLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        selectableSims.forEach { sim ->
+                            SimProfilePill(
+                                profile = sim,
+                                isSelected = sim.id == selectedSimId,
+                                onClick = { if (!isSaving) selectedSimId = sim.id }
+                            )
+                        }
+                    }
+                }
+
                 Text(
                     text = detectionStrings.historyImportHint,
                     style = MaterialTheme.typography.bodySmall,
@@ -403,7 +433,13 @@ fun SetupCustomAccountDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSaveAndImport(trimmed, selectedIcon, selectedColor) },
+                onClick = {
+                    if (onSaveAndImportWithSim != null) {
+                        onSaveAndImportWithSim(trimmed, selectedIcon, selectedColor, selectedSimId)
+                    } else {
+                        onSaveAndImport(trimmed, selectedIcon, selectedColor)
+                    }
+                },
                 enabled = isNameValid && !isSaving,
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
