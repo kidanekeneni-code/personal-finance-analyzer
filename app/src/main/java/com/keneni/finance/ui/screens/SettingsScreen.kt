@@ -264,7 +264,7 @@ fun SettingsRoute(
                     smsStatusNotice = if (!nowReceive) v117.smsPartialGrantNotice else null
                     triggerRescanInbox()
                 } else if (wasRead && !nowRead) {
-                    viewModel.onSmsPermissionRevoked()
+                    viewModel.setSmsDetectionEnabled(false)
                 }
             }
         }
