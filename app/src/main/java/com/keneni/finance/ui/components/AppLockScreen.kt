@@ -57,10 +57,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.fragment.app.FragmentActivity
+import com.keneni.finance.security.AppLockSession
 import com.keneni.finance.security.BiometricAuthHelper
 import com.keneni.finance.security.SecurityCryptoManager
 import com.keneni.finance.security.SecurityMethod
+import com.keneni.finance.security.findFragmentActivity
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.LocalV117Strings
@@ -84,7 +85,7 @@ fun AppLockScreen(
     BackHandler(enabled = true) { /* Do not allow back-button bypass */ }
 
     val context = LocalContext.current
-    val activity = context as? FragmentActivity
+    val activity = remember(context) { context.findFragmentActivity() }
     val v117 = LocalV117Strings.current
     val strings = LocalStrings.current
     val financeColors = LocalFinanceColors.current
@@ -115,6 +116,7 @@ fun AppLockScreen(
 
     fun launchBiometric() {
         if (activity == null || !canUseBiometrics) return
+        AppLockSession.beginExternalFlow()
         BiometricAuthHelper.promptBiometricUnlock(
             activity = activity,
             title = v117.lockScreenTitle,

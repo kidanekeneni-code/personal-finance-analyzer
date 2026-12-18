@@ -7,6 +7,8 @@ import androidx.core.app.RemoteInput
 import com.keneni.finance.FinanceApplication
 import com.keneni.finance.data.local.FinanceDatabase
 import com.keneni.finance.data.repository.FinanceRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,12 +24,14 @@ class VerifyReasonNotificationActionReceiver : BroadcastReceiver() {
         val queueId = intent.getLongExtra(VerifyReasonNotificationHelper.EXTRA_QUEUE_ID, -1L)
         if (txId <= 0L && queueId <= 0L) return
 
+        val appContext = context.applicationContext ?: context
         val pendingResult = goAsync()
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        val handler = CoroutineExceptionHandler { _, _ -> }
+        CoroutineScope(SupervisorJob() + Dispatchers.IO + handler).launch {
             try {
-                val app = context.applicationContext as? FinanceApplication
+                val app = appContext as? FinanceApplication
                 val repository = app?.container?.financeRepository
-                    ?: FinanceRepository(FinanceDatabase.getInstance(context.applicationContext))
+                    ?: FinanceRepository(FinanceDatabase.getInstance(appContext))
 
                 when (action) {
                     VerifyReasonNotificationHelper.ACTION_INLINE_REPLY -> {
@@ -54,10 +58,14 @@ class VerifyReasonNotificationActionReceiver : BroadcastReceiver() {
                     }
                 }
                 if (txId > 0L) {
-                    VerifyReasonNotificationHelper.cancelVerifyNotification(context, txId)
+                    VerifyReasonNotificationHelper.cancelVerifyNotification(appContext, txId)
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Keep notification action receiver crash-safe
             } finally {
-                pendingResult.finish()
+                runCatching { pendingResult.finish() }
             }
         }
     }

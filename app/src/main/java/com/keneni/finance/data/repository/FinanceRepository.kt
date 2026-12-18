@@ -1593,139 +1593,145 @@ class FinanceRepository(
             val existingTxs = transactionDao.getAllTransactionsForBackupSnapshot()
 
             for (msg in messagesToProcess.sortedByDescending { it.dateEpochMillis }) {
-                val detectedBal = LocalSmsTransactionParser.parseRegisteredBalanceAlert(
-                    rawSender = msg.address,
-                    body = msg.body,
-                    timestampMillis = msg.dateEpochMillis,
-                    customAccounts = customSpecs,
-                    subscriptionId = msg.subscriptionId,
-                    simSlotIndex = msg.simSlotIndex
-                )
-                val parsedMov = LocalSmsTransactionParser.parseRegisteredMovementAlert(
-                    rawSender = msg.address,
-                    body = msg.body,
-                    timestampMillis = msg.dateEpochMillis,
-                    customAccounts = customSpecs,
-                    subscriptionId = msg.subscriptionId,
-                    simSlotIndex = msg.simSlotIndex
-                )
+                try {
+                    val detectedBal = LocalSmsTransactionParser.parseRegisteredBalanceAlert(
+                        rawSender = msg.address,
+                        body = msg.body,
+                        timestampMillis = msg.dateEpochMillis,
+                        customAccounts = customSpecs,
+                        subscriptionId = msg.subscriptionId,
+                        simSlotIndex = msg.simSlotIndex
+                    )
+                    val parsedMov = LocalSmsTransactionParser.parseRegisteredMovementAlert(
+                        rawSender = msg.address,
+                        body = msg.body,
+                        timestampMillis = msg.dateEpochMillis,
+                        customAccounts = customSpecs,
+                        subscriptionId = msg.subscriptionId,
+                        simSlotIndex = msg.simSlotIndex
+                    )
 
-                if (detectedBal == null && parsedMov == null) {
-                    if (LocalSmsTransactionParser.matchAllowlistedSender(msg.address) == null &&
-                        LocalSmsTransactionParser.matchRegisteredCustomSender(msg.address, customSpecs) == null
-                    ) {
-                        val inspection = UnknownBankDetector.inspect(msg.address, msg.body)
-                        if (inspection.qualifies) {
-                            val simProfile = resolveSimProfileForSmsInTx(
-                                subscriptionId = msg.subscriptionId,
-                                slotIndex = msg.simSlotIndex,
-                                carrierName = null,
-                                maskedNumber = null,
-                                smsFingerprintMasked = inspection.maskedAccountTail,
-                                accountKey = inspection.senderKey
-                            )
-                            if (!ignoredSenderDao.isSenderIgnoredForSim(inspection.senderKey, simProfile.id, inspection.maskedAccountTail)) {
-                                foundCountsByProvider[inspection.suggestedDisplayName] =
-                                    (foundCountsByProvider[inspection.suggestedDisplayName] ?: 0) + 1
-                                pendingDrafts.add(
-                                    PendingCandidateDraft(
-                                        senderKey = inspection.senderKey,
-                                        rawSender = inspection.rawSender,
-                                        suggestedName = inspection.suggestedDisplayName,
-                                        maskedTail = inspection.maskedAccountTail,
-                                        cleanSnippet = inspection.cleanSnippet,
-                                        balance = inspection.detectedBalance,
-                                        amount = inspection.detectedAmount,
-                                        isIncoming = inspection.isIncoming,
-                                        confidence = inspection.confidenceScore,
-                                        dateEpochMillis = msg.dateEpochMillis,
-                                        simId = simProfile.id
-                                    )
+                    if (detectedBal == null && parsedMov == null) {
+                        if (LocalSmsTransactionParser.matchAllowlistedSender(msg.address) == null &&
+                            LocalSmsTransactionParser.matchRegisteredCustomSender(msg.address, customSpecs) == null
+                        ) {
+                            val inspection = UnknownBankDetector.inspect(msg.address, msg.body)
+                            if (inspection.qualifies) {
+                                val simProfile = resolveSimProfileForSmsInTx(
+                                    subscriptionId = msg.subscriptionId,
+                                    slotIndex = msg.simSlotIndex,
+                                    carrierName = null,
+                                    maskedNumber = null,
+                                    smsFingerprintMasked = inspection.maskedAccountTail,
+                                    accountKey = inspection.senderKey
                                 )
+                                if (!ignoredSenderDao.isSenderIgnoredForSim(inspection.senderKey, simProfile.id, inspection.maskedAccountTail)) {
+                                    foundCountsByProvider[inspection.suggestedDisplayName] =
+                                        (foundCountsByProvider[inspection.suggestedDisplayName] ?: 0) + 1
+                                    pendingDrafts.add(
+                                        PendingCandidateDraft(
+                                            senderKey = inspection.senderKey,
+                                            rawSender = inspection.rawSender,
+                                            suggestedName = inspection.suggestedDisplayName,
+                                            maskedTail = inspection.maskedAccountTail,
+                                            cleanSnippet = inspection.cleanSnippet,
+                                            balance = inspection.detectedBalance,
+                                            amount = inspection.detectedAmount,
+                                            isIncoming = inspection.isIncoming,
+                                            confidence = inspection.confidenceScore,
+                                            dateEpochMillis = msg.dateEpochMillis,
+                                            simId = simProfile.id
+                                        )
+                                    )
+                                }
                             }
                         }
+                        continue
                     }
-                    continue
-                }
 
-                val accountKey = detectedBal?.canonicalAccountKey ?: parsedMov!!.canonicalAccountKey
-                val displayName = detectedBal?.accountDisplayName ?: parsedMov!!.accountDisplayName
-                val fingerprint = SimIdentityUtils.normalizeAccountTail(
-                    detectedBal?.simFingerprintMasked
-                        ?: parsedMov?.simFingerprintMasked
-                        ?: msg.simFingerprintMasked
-                )
-
-                val simProfile = resolveSimProfileForSmsInTx(
-                    subscriptionId = msg.subscriptionId,
-                    slotIndex = msg.simSlotIndex,
-                    carrierName = null,
-                    maskedNumber = null,
-                    smsFingerprintMasked = fingerprint.ifBlank { null },
-                    accountKey = accountKey
-                )
-
-                if (ignoredSenderDao.isSenderIgnoredForSim(accountKey, simProfile.id, fingerprint)) {
-                    continue
-                }
-
-                foundCountsByProvider[displayName] = (foundCountsByProvider[displayName] ?: 0) + 1
-
-                val isConfirmed = isAccountConfirmedOnSimInTx(
-                    simProfileId = simProfile.id,
-                    accountKey = accountKey,
-                    displayName = displayName,
-                    maskedTail = fingerprint,
-                    accountsCache = existingAccounts,
-                    txsCache = existingTxs
-                )
-
-                if (!isConfirmed) {
-                    val snippet = SimIdentityUtils.scrubRawNumbers(msg.body?.take(140) ?: "")
-                    val effectiveDate = detectedBal?.dateEpochMillis
-                        ?: parsedMov?.dateEpochMillis
-                        ?: msg.dateEpochMillis
-                    pendingDrafts.add(
-                        PendingCandidateDraft(
-                            senderKey = accountKey,
-                            rawSender = msg.address?.trim().orEmpty().ifBlank { displayName },
-                            suggestedName = displayName,
-                            maskedTail = fingerprint,
-                            cleanSnippet = snippet,
-                            balance = detectedBal?.balance,
-                            amount = parsedMov?.amount,
-                            isIncoming = parsedMov?.isIncoming,
-                            confidence = 100,
-                            dateEpochMillis = effectiveDate,
-                            simId = simProfile.id
-                        )
+                    val accountKey = detectedBal?.canonicalAccountKey ?: parsedMov!!.canonicalAccountKey
+                    val displayName = detectedBal?.accountDisplayName ?: parsedMov!!.accountDisplayName
+                    val fingerprint = SimIdentityUtils.normalizeAccountTail(
+                        detectedBal?.simFingerprintMasked
+                            ?: parsedMov?.simFingerprintMasked
+                            ?: msg.simFingerprintMasked
                     )
-                    continue
-                }
 
-                confirmedSimIds.add(simProfile.id)
-                if (detectedBal != null) {
-                    val key = simProfile.id to detectedBal.canonicalAccountKey
-                    val prev = latestBalancesBySimKey[key]?.second
-                    if (prev == null || detectedBal.dateEpochMillis > prev.dateEpochMillis) {
-                        latestBalancesBySimKey[key] = simProfile.id to detectedBal.copy(simProfileId = simProfile.id)
+                    val simProfile = resolveSimProfileForSmsInTx(
+                        subscriptionId = msg.subscriptionId,
+                        slotIndex = msg.simSlotIndex,
+                        carrierName = null,
+                        maskedNumber = null,
+                        smsFingerprintMasked = fingerprint.ifBlank { null },
+                        accountKey = accountKey
+                    )
+
+                    if (ignoredSenderDao.isSenderIgnoredForSim(accountKey, simProfile.id, fingerprint)) {
+                        continue
                     }
-                    balancePointsBySim.getOrPut(simProfile.id) { mutableListOf() }.add(
-                        AccountBalancePoint(
-                            sender = detectedBal.sender,
-                            balance = detectedBal.balance,
-                            dateEpochMillis = detectedBal.dateEpochMillis,
-                            reason = detectedBal.reason,
-                            subscriptionId = detectedBal.subscriptionId,
-                            simSlotIndex = detectedBal.simSlotIndex,
-                            simFingerprintMasked = detectedBal.simFingerprintMasked,
-                            customAccountKey = detectedBal.customAccountKey,
-                            customDisplayName = detectedBal.customDisplayName
-                        )
+
+                    foundCountsByProvider[displayName] = (foundCountsByProvider[displayName] ?: 0) + 1
+
+                    val isConfirmed = isAccountConfirmedOnSimInTx(
+                        simProfileId = simProfile.id,
+                        accountKey = accountKey,
+                        displayName = displayName,
+                        maskedTail = fingerprint,
+                        accountsCache = existingAccounts,
+                        txsCache = existingTxs
                     )
-                }
-                if (parsedMov != null) {
-                    confirmedMovementsBySim.getOrPut(simProfile.id) { mutableListOf() }.add(parsedMov)
+
+                    if (!isConfirmed) {
+                        val snippet = SimIdentityUtils.scrubRawNumbers(msg.body?.take(140) ?: "")
+                        val effectiveDate = detectedBal?.dateEpochMillis
+                            ?: parsedMov?.dateEpochMillis
+                            ?: msg.dateEpochMillis
+                        pendingDrafts.add(
+                            PendingCandidateDraft(
+                                senderKey = accountKey,
+                                rawSender = msg.address?.trim().orEmpty().ifBlank { displayName },
+                                suggestedName = displayName,
+                                maskedTail = fingerprint,
+                                cleanSnippet = snippet,
+                                balance = detectedBal?.balance,
+                                amount = parsedMov?.amount,
+                                isIncoming = parsedMov?.isIncoming,
+                                confidence = 100,
+                                dateEpochMillis = effectiveDate,
+                                simId = simProfile.id
+                            )
+                        )
+                        continue
+                    }
+
+                    confirmedSimIds.add(simProfile.id)
+                    if (detectedBal != null) {
+                        val key = simProfile.id to detectedBal.canonicalAccountKey
+                        val prev = latestBalancesBySimKey[key]?.second
+                        if (prev == null || detectedBal.dateEpochMillis > prev.dateEpochMillis) {
+                            latestBalancesBySimKey[key] = simProfile.id to detectedBal.copy(simProfileId = simProfile.id)
+                        }
+                        balancePointsBySim.getOrPut(simProfile.id) { mutableListOf() }.add(
+                            AccountBalancePoint(
+                                sender = detectedBal.sender,
+                                balance = detectedBal.balance,
+                                dateEpochMillis = detectedBal.dateEpochMillis,
+                                reason = detectedBal.reason,
+                                subscriptionId = detectedBal.subscriptionId,
+                                simSlotIndex = detectedBal.simSlotIndex,
+                                simFingerprintMasked = detectedBal.simFingerprintMasked,
+                                customAccountKey = detectedBal.customAccountKey,
+                                customDisplayName = detectedBal.customDisplayName
+                            )
+                        )
+                    }
+                    if (parsedMov != null) {
+                        confirmedMovementsBySim.getOrPut(simProfile.id) { mutableListOf() }.add(parsedMov)
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    // Isolate unexpected malformed SMS row so valid inbox messages still import safely
                 }
             }
 

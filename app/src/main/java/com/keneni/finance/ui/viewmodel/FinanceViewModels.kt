@@ -62,11 +62,13 @@ import com.keneni.finance.ui.util.StatisticsAnalyticsCalculator
 import com.keneni.finance.ui.util.TrendingExpenditureAggregator
 import com.keneni.finance.ui.util.TrendingExpenditureSummary
 import com.keneni.finance.ui.util.WeeklyReviewSummary
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
@@ -176,6 +178,10 @@ class AppSettingsViewModel(
     }
         .conflate()
         .flowOn(Dispatchers.Default)
+        .catch { e ->
+            if (e is CancellationException) throw e
+            emit(SettingsUiState(isPreferencesLoaded = true))
+        }
         .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
@@ -245,11 +251,18 @@ class AppSettingsViewModel(
     }
 
     fun refreshSimSubscriptions(context: Context) {
+        val appContext = context.applicationContext ?: context
         viewModelScope.launch(Dispatchers.IO) {
-            val hasPhoneState = SimSubscriptionHelper.hasPhoneStatePermission(context)
-            val (activeSubs, defaultSmsSubId) = SimSubscriptionHelper.readActiveSubscriptions(context)
-            if (activeSubs.isNotEmpty() || hasPhoneState) {
-                repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId, hasPhoneState)
+            try {
+                val hasPhoneState = SimSubscriptionHelper.hasPhoneStatePermission(appContext)
+                val (activeSubs, defaultSmsSubId) = SimSubscriptionHelper.readActiveSubscriptions(appContext)
+                if (activeSubs.isNotEmpty() || hasPhoneState) {
+                    repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId, hasPhoneState)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Keep Settings resilient if OEM telephony throws
             }
         }
     }
@@ -284,16 +297,24 @@ class AppSettingsViewModel(
         }
     }
 
-    suspend fun rescanInboxMessages(context: Context): FinanceRepository.InboxImportResult =
-        kotlinx.coroutines.withContext(Dispatchers.IO) {
-            val hasPhoneState = SimSubscriptionHelper.hasPhoneStatePermission(context)
-            val (activeSubs, defaultSmsSubId) = SimSubscriptionHelper.readActiveSubscriptions(context)
-            if (activeSubs.isNotEmpty() || hasPhoneState) {
-                repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId, hasPhoneState)
+    suspend fun rescanInboxMessagesSafely(context: Context): Result<FinanceRepository.InboxImportResult> =
+        runCatching {
+            rescanInboxMessages(context)
+        }
+
+    suspend fun rescanInboxMessages(context: Context): FinanceRepository.InboxImportResult {
+        val appContext = context.applicationContext ?: context
+        return kotlinx.coroutines.withContext(Dispatchers.IO) {
+            runCatching {
+                val hasPhoneState = SimSubscriptionHelper.hasPhoneStatePermission(appContext)
+                val (activeSubs, defaultSmsSubId) = SimSubscriptionHelper.readActiveSubscriptions(appContext)
+                if (activeSubs.isNotEmpty() || hasPhoneState) {
+                    repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId, hasPhoneState)
+                }
             }
             val customSpecs = repository.getRegisteredCustomAccountSpecs()
             val rawMessages = SmsInboxScanner.scanRawInboxMessages(
-                context = context,
+                context = appContext,
                 customAccounts = customSpecs,
                 sinceEpochMillis = null
             )
@@ -314,21 +335,28 @@ class AppSettingsViewModel(
             result.newlyCreatedCandidates.forEach { cand ->
                 val sim = profiles.firstOrNull { it.id == cand.simProfileId }
                 if (sim?.isHidden != true) {
-                    SmsTransactionReceiver.postNewAccountDetectedNotification(context, cand, sim)
+                    runCatching {
+                        SmsTransactionReceiver.postNewAccountDetectedNotification(appContext, cand, sim)
+                    }
                 }
             }
             result
         }
+    }
 
-    suspend fun loadRecentInboxMessages(context: Context, limit: Int = 60): List<RawSmsMessage> =
-        kotlinx.coroutines.withContext(Dispatchers.IO) {
-            val customSpecs = repository.getRegisteredCustomAccountSpecs()
-            SmsInboxScanner.scanRawInboxMessages(
-                context = context,
-                maxMessagesToInspect = limit,
-                customAccounts = customSpecs
-            )
+    suspend fun loadRecentInboxMessages(context: Context, limit: Int = 60): List<RawSmsMessage> {
+        val appContext = context.applicationContext ?: context
+        return kotlinx.coroutines.withContext(Dispatchers.IO) {
+            runCatching {
+                val customSpecs = repository.getRegisteredCustomAccountSpecs()
+                SmsInboxScanner.scanRawInboxMessages(
+                    context = appContext,
+                    maxMessagesToInspect = limit,
+                    customAccounts = customSpecs
+                )
+            }.getOrDefault(emptyList())
         }
+    }
 
     suspend fun previewManualSmsImport(
         rawSender: String?,
@@ -818,6 +846,10 @@ class DashboardViewModel(
     }
         .conflate()
         .flowOn(Dispatchers.Default)
+        .catch { e ->
+            if (e is CancellationException) throw e
+            emit(DashboardUiState(isPreferencesLoaded = true))
+        }
         .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
@@ -868,18 +900,25 @@ class DashboardViewModel(
     }
 
     fun refreshSimSubscriptions(context: Context) {
+        val appContext = context.applicationContext ?: context
         viewModelScope.launch(Dispatchers.IO) {
-            val hasPhoneState = SimSubscriptionHelper.hasPhoneStatePermission(context)
-            val (activeSubs, defaultSmsSubId) = SimSubscriptionHelper.readActiveSubscriptions(context)
-            if (activeSubs.isNotEmpty() || hasPhoneState) {
-                repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId, hasPhoneState)
+            try {
+                val hasPhoneState = SimSubscriptionHelper.hasPhoneStatePermission(appContext)
+                val (activeSubs, defaultSmsSubId) = SimSubscriptionHelper.readActiveSubscriptions(appContext)
+                if (activeSubs.isNotEmpty() || hasPhoneState) {
+                    repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId, hasPhoneState)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Keep Home safe if OEM subscription query throws
             }
         }
     }
 
     fun toggleTotalBalanceHidden() {
         viewModelScope.launch {
-            preferencesRepository.toggleTotalBalanceHidden()
+            runCatching { preferencesRepository.toggleTotalBalanceHidden() }
         }
     }
 
@@ -890,23 +929,32 @@ class DashboardViewModel(
     fun toggleAccountBalanceHidden(accountKey: String) {
         val currentSimId = repository.activeSimProfileId.value
         viewModelScope.launch {
-            preferencesRepository.toggleAccountBalanceHidden(
-                UserPreferences.accountVisibilityKey(accountKey, currentSimId)
-            )
+            runCatching {
+                preferencesRepository.toggleAccountBalanceHidden(
+                    UserPreferences.accountVisibilityKey(accountKey, currentSimId)
+                )
+            }
         }
     }
 
     fun dismissSmsPermissionPrompt() {
         viewModelScope.launch {
-            preferencesRepository.setHasPromptedSmsPermissions(true)
+            runCatching { preferencesRepository.setHasPromptedSmsPermissions(true) }
         }
     }
 
     fun onSmsPermissionGranted(context: Context) {
+        val appContext = context.applicationContext ?: context
         viewModelScope.launch {
-            preferencesRepository.setHasPromptedSmsPermissions(true)
-            preferencesRepository.setSmsDetectionEnabled(true)
-            refreshIncrementalOnEnter(context, force = true)
+            try {
+                preferencesRepository.setHasPromptedSmsPermissions(true)
+                preferencesRepository.setSmsDetectionEnabled(true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Continue safely even if DataStore write hits a transient failure
+            }
+            refreshIncrementalOnEnter(appContext, force = true)
         }
     }
 
@@ -922,14 +970,18 @@ class DashboardViewModel(
         val now = System.currentTimeMillis()
         if (!force && (now - lastIncrementalCheckMillis) < INCREMENTAL_COOLDOWN_MILLIS) return
         if (!isIncrementalScanInFlight.compareAndSet(false, true)) return
+        lastIncrementalCheckMillis = now
+        val appContext = context.applicationContext ?: context
 
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val prefs = preferencesRepository.userPreferences.first()
-                val hasPhoneState = SimSubscriptionHelper.hasPhoneStatePermission(context)
-                val (activeSubs, defaultSmsSubId) = SimSubscriptionHelper.readActiveSubscriptions(context)
-                if (activeSubs.isNotEmpty() || hasPhoneState) {
-                    repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId, hasPhoneState)
+                runCatching {
+                    val hasPhoneState = SimSubscriptionHelper.hasPhoneStatePermission(appContext)
+                    val (activeSubs, defaultSmsSubId) = SimSubscriptionHelper.readActiveSubscriptions(appContext)
+                    if (activeSubs.isNotEmpty() || hasPhoneState) {
+                        repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId, hasPhoneState)
+                    }
                 }
                 val isFirstScan = prefs.lastScanEpochMillis <= 0L
                 val sinceCutoff = if (isFirstScan) {
@@ -939,7 +991,7 @@ class DashboardViewModel(
                 }
                 val customSpecs = repository.getRegisteredCustomAccountSpecs()
                 val rawMessages = SmsInboxScanner.scanRawInboxMessages(
-                    context = context,
+                    context = appContext,
                     customAccounts = customSpecs,
                     sinceEpochMillis = sinceCutoff
                 )
@@ -960,19 +1012,21 @@ class DashboardViewModel(
                         _accountHistory.value = _accountHistoryBySim.value[activeId]
                         val mainBalances = result.historyBySim[SimProfileEntity.MAIN_SIM_ID]?.latestBalances.orEmpty()
                         if (mainBalances.isNotEmpty()) {
-                            preferencesRepository.setDetectedBalances(mainBalances)
+                            runCatching { preferencesRepository.setDetectedBalances(mainBalances) }
                         }
                     }
                     val summary = result.foundCountsByProvider.entries
                         .sortedByDescending { it.value }
                         .joinToString(", ") { "${it.key}: ${it.value}" }
                         .ifBlank { prefs.lastScanProviderSummary }
-                    preferencesRepository.setLastScanSummary(scanTimestamp, summary)
-                } else if (isFirstScan) {
-                    preferencesRepository.setLastScanSummary(scanTimestamp, prefs.lastScanProviderSummary)
+                    runCatching { preferencesRepository.setLastScanSummary(scanTimestamp, summary) }
                 } else {
-                    preferencesRepository.setLastScanSummary(scanTimestamp, prefs.lastScanProviderSummary)
+                    runCatching { preferencesRepository.setLastScanSummary(scanTimestamp, prefs.lastScanProviderSummary) }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Never allow a background SMS permission / inbox scan exception to exit the app
             } finally {
                 isIncrementalScanInFlight.set(false)
             }
@@ -985,13 +1039,13 @@ class DashboardViewModel(
 
     fun markCandidateNotMine(candidate: DetectedAccountCandidateEntity) {
         viewModelScope.launch {
-            repository.ignoreCandidateSender(candidate)
+            runCatching { repository.ignoreCandidateSender(candidate) }
         }
     }
 
     fun dismissCandidateLater(candidateId: Long) {
         viewModelScope.launch {
-            repository.markCandidateLater(candidateId)
+            runCatching { repository.markCandidateLater(candidateId) }
         }
     }
 
@@ -1002,26 +1056,33 @@ class DashboardViewModel(
         amountToAdd: Double,
         note: String = ""
     ) {
+        val appContext = context.applicationContext ?: context
         viewModelScope.launch {
-            val updated = repository.applyIncomeToSavingsPlan(transactionId, goalId, amountToAdd, note)
-            if (updated != null && updated.currentSavedAmount >= updated.targetAmount) {
-                val due = repository.checkAndRecordGoalOutcomes()
-                due.forEach { g ->
-                    SmsTransactionReceiver.postSavingsOutcomeNotification(
-                        context = context,
-                        goalId = g.id,
-                        goalName = g.name,
-                        savedAmount = g.currentSavedAmount,
-                        targetAmount = g.targetAmount
-                    )
+            try {
+                val updated = repository.applyIncomeToSavingsPlan(transactionId, goalId, amountToAdd, note)
+                if (updated != null && updated.currentSavedAmount >= updated.targetAmount) {
+                    val due = repository.checkAndRecordGoalOutcomes()
+                    due.forEach { g ->
+                        SmsTransactionReceiver.postSavingsOutcomeNotification(
+                            context = appContext,
+                            goalId = g.id,
+                            goalName = g.name,
+                            savedAmount = g.currentSavedAmount,
+                            targetAmount = g.targetAmount
+                        )
+                    }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Keep UI resilient
             }
         }
     }
 
     fun dismissIncomeSavingsPrompt(transactionId: Long) {
         viewModelScope.launch {
-            repository.dismissIncomeSavingsPrompt(transactionId)
+            runCatching { repository.dismissIncomeSavingsPrompt(transactionId) }
         }
     }
 
@@ -1035,27 +1096,34 @@ class DashboardViewModel(
         targetSimProfileId: Long? = null,
         onResult: (Result<FinanceRepository.RegisteredAccountImportResult>) -> Unit = {}
     ) {
+        val appContext = context.applicationContext ?: context
         viewModelScope.launch(Dispatchers.IO) {
-            val rawMessages = SmsInboxScanner.scanRawInboxMessages(context)
-            val result = if (candidate != null) {
-                repository.importDetectedAccountCandidate(
-                    candidate = candidate,
-                    customName = customName,
-                    iconKey = iconKey,
-                    colorHex = colorHex,
-                    inboxMessages = rawMessages,
-                    targetSimProfileId = targetSimProfileId ?: candidate.simProfileId
-                )
-            } else {
-                repository.registerCustomAccountAndImport(
-                    candidate = null,
-                    customName = customName,
-                    rawSender = rawSender,
-                    iconKey = iconKey,
-                    colorHex = colorHex,
-                    inboxMessages = rawMessages,
-                    fallbackSimProfileId = targetSimProfileId ?: repository.activeSimProfileId.value
-                )
+            val result: Result<FinanceRepository.RegisteredAccountImportResult> = try {
+                val rawMessages = SmsInboxScanner.scanRawInboxMessages(appContext)
+                if (candidate != null) {
+                    repository.importDetectedAccountCandidate(
+                        candidate = candidate,
+                        customName = customName,
+                        iconKey = iconKey,
+                        colorHex = colorHex,
+                        inboxMessages = rawMessages,
+                        targetSimProfileId = targetSimProfileId ?: candidate.simProfileId
+                    )
+                } else {
+                    repository.registerCustomAccountAndImport(
+                        candidate = null,
+                        customName = customName,
+                        rawSender = rawSender,
+                        iconKey = iconKey,
+                        colorHex = colorHex,
+                        inboxMessages = rawMessages,
+                        fallbackSimProfileId = targetSimProfileId ?: repository.activeSimProfileId.value
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Result.failure(t)
             }
             kotlinx.coroutines.withContext(Dispatchers.Main) {
                 onResult(result)
@@ -1118,13 +1186,16 @@ class DashboardViewModel(
         userReason: String,
         applyAlways: Boolean
     ) {
+        val appContext = context.applicationContext ?: context
         viewModelScope.launch {
-            repository.confirmVerifyReasonItem(
-                transactionId = transactionId,
-                userReason = userReason,
-                applyAlways = applyAlways
-            )
-            VerifyReasonNotificationHelper.cancelVerifyNotification(context, transactionId)
+            runCatching {
+                repository.confirmVerifyReasonItem(
+                    transactionId = transactionId,
+                    userReason = userReason,
+                    applyAlways = applyAlways
+                )
+            }
+            VerifyReasonNotificationHelper.cancelVerifyNotification(appContext, transactionId)
         }
     }
 
@@ -1133,9 +1204,10 @@ class DashboardViewModel(
         queueId: Long,
         transactionId: Long
     ) {
+        val appContext = context.applicationContext ?: context
         viewModelScope.launch {
-            repository.markVerifyReasonLater(queueId)
-            VerifyReasonNotificationHelper.cancelVerifyNotification(context, transactionId)
+            runCatching { repository.markVerifyReasonLater(queueId) }
+            VerifyReasonNotificationHelper.cancelVerifyNotification(appContext, transactionId)
         }
     }
 
@@ -1150,30 +1222,32 @@ class DashboardViewModel(
     fun updateAccountReasonByKey(accountKey: String, newReason: String, context: Context) {
         val currentSimId = repository.activeSimProfileId.value
         viewModelScope.launch {
-            repository.updateSimAccountReasonByKey(currentSimId, accountKey, newReason)
-            if (currentSimId == SimProfileEntity.MAIN_SIM_ID) {
-                val prefs = preferencesRepository.userPreferences.first()
-                val updated = prefs.detectedBalances.map { acc ->
-                    if (acc.canonicalAccountKey.equals(accountKey, ignoreCase = true)) {
-                        acc.copy(reason = newReason)
-                    } else {
-                        acc
-                    }
-                }
-                preferencesRepository.setDetectedBalances(updated)
-            }
-            _accountHistoryBySim.update { bySim ->
-                val current = bySim[currentSimId] ?: return@update bySim
-                val updatedHistory = current.copy(
-                    latestBalances = current.latestBalances.map { acc ->
+            runCatching {
+                repository.updateSimAccountReasonByKey(currentSimId, accountKey, newReason)
+                if (currentSimId == SimProfileEntity.MAIN_SIM_ID) {
+                    val prefs = preferencesRepository.userPreferences.first()
+                    val updated = prefs.detectedBalances.map { acc ->
                         if (acc.canonicalAccountKey.equals(accountKey, ignoreCase = true)) {
                             acc.copy(reason = newReason)
                         } else {
                             acc
                         }
                     }
-                )
-                bySim + (currentSimId to updatedHistory)
+                    preferencesRepository.setDetectedBalances(updated)
+                }
+                _accountHistoryBySim.update { bySim ->
+                    val current = bySim[currentSimId] ?: return@update bySim
+                    val updatedHistory = current.copy(
+                        latestBalances = current.latestBalances.map { acc ->
+                            if (acc.canonicalAccountKey.equals(accountKey, ignoreCase = true)) {
+                                acc.copy(reason = newReason)
+                            } else {
+                                acc
+                            }
+                        }
+                    )
+                    bySim + (currentSimId to updatedHistory)
+                }
             }
         }
     }
@@ -1450,6 +1524,10 @@ class TransactionsViewModel(
     }
         .conflate()
         .flowOn(Dispatchers.Default)
+        .catch { e ->
+            if (e is CancellationException) throw e
+            emit(TransactionsUiState())
+        }
 
     val uiState: StateFlow<TransactionsUiState> = combine(
         heavyResultFlow,
@@ -1715,6 +1793,10 @@ class AnalyticsViewModel(
     }
         .conflate()
         .flowOn(Dispatchers.Default)
+        .catch { e ->
+            if (e is CancellationException) throw e
+            emit(AnalyticsUiState())
+        }
         .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
@@ -2007,6 +2089,10 @@ class BudgetsViewModel(
     }
         .conflate()
         .flowOn(Dispatchers.Default)
+        .catch { e ->
+            if (e is CancellationException) throw e
+            emit(BudgetsUiState())
+        }
         .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
@@ -2093,6 +2179,10 @@ class CategoriesViewModel(
     }
         .conflate()
         .flowOn(Dispatchers.Default)
+        .catch { e ->
+            if (e is CancellationException) throw e
+            emit(CategoriesUiState())
+        }
         .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
@@ -2195,6 +2285,10 @@ class NotificationsViewModel(
         allNotifs.filter { it.simProfileId == activeSimId && it.simProfileId !in hiddenIds }
     }
         .flowOn(Dispatchers.Default)
+        .catch { e ->
+            if (e is CancellationException) throw e
+            emit(emptyList())
+        }
         .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
@@ -2211,6 +2305,10 @@ class NotificationsViewModel(
         allNotifs.count { !it.isRead && it.simProfileId == activeSimId && it.simProfileId !in hiddenIds }
     }
         .flowOn(Dispatchers.Default)
+        .catch { e ->
+            if (e is CancellationException) throw e
+            emit(0)
+        }
         .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,

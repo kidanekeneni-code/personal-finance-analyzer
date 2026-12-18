@@ -47,13 +47,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.fragment.app.FragmentActivity
+import android.content.Intent
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.keneni.finance.security.AppLockSession
 import com.keneni.finance.security.BiometricAuthHelper
 import com.keneni.finance.security.BiometricAvailability
 import com.keneni.finance.security.LockTimeout
 import com.keneni.finance.security.SecretValidationError
 import com.keneni.finance.security.SecurityCryptoManager
 import com.keneni.finance.security.SecurityMethod
+import com.keneni.finance.security.findFragmentActivity
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.LocalV117Strings
@@ -77,14 +85,33 @@ fun SecuritySettingsSection(
     onToggleBiometrics: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
-    val activity = context as? FragmentActivity
+    val activity = remember(context) { context.findFragmentActivity() }
+    val lifecycleOwner = LocalLifecycleOwner.current
     val v117 = LocalV117Strings.current
     val strings = LocalStrings.current
     val financeColors = LocalFinanceColors.current
     val scope = rememberCoroutineScope()
 
-    val bioAvailability = remember(context) { BiometricAuthHelper.checkAvailability(context) }
+    var bioAvailability by remember(context) {
+        mutableStateOf(BiometricAuthHelper.checkAvailability(context))
+    }
     val canUseBio = bioAvailability == BiometricAvailability.AVAILABLE
+
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                bioAvailability = BiometricAuthHelper.checkAvailability(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val biometricEnrollLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        bioAvailability = BiometricAuthHelper.checkAvailability(context)
+    }
 
     var pendingTargetMethod by remember { mutableStateOf<SecurityMethod?>(null) }
     var pendingPrecheckBio by remember { mutableStateOf(false) }
@@ -651,6 +678,28 @@ fun SecuritySettingsSection(
                         },
                         modifier = Modifier.testTag("settings_security_biometrics_switch")
                     )
+                }
+
+                if (bioAvailability == BiometricAvailability.NOT_ENROLLED) {
+                    OutlinedButton(
+                        onClick = {
+                            AppLockSession.beginExternalFlow()
+                            val launched = runCatching {
+                                biometricEnrollLauncher.launch(BiometricAuthHelper.createBiometricEnrollIntent())
+                            }.isSuccess
+                            if (!launched) {
+                                runCatching {
+                                    biometricEnrollLauncher.launch(Intent(Settings.ACTION_SECURITY_SETTINGS))
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_biometric_enroll_button")
+                    ) {
+                        Text(v117.securityBiometricsEnrollSettingsButton)
+                    }
                 }
 
                 if (securityMethod != SecurityMethod.OFF) {

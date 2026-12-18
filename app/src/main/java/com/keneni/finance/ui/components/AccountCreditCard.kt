@@ -78,10 +78,12 @@ object AccountCardFormatter {
         zoneId: ZoneId = ZoneId.systemDefault()
     ): String {
         if (epochMillis <= 0L) return ""
-        return Instant.ofEpochMilli(epochMillis)
-            .atZone(zoneId)
-            .toLocalDate()
-            .format(expiryLikeDateFormatter)
+        return runCatching {
+            Instant.ofEpochMilli(epochMillis)
+                .atZone(zoneId)
+                .toLocalDate()
+                .format(expiryLikeDateFormatter)
+        }.getOrDefault("")
     }
 }
 

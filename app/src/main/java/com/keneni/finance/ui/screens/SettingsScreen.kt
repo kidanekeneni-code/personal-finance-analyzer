@@ -116,6 +116,7 @@ import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
 import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.LocalV114Strings
+import com.keneni.finance.ui.util.LocalV117Strings
 import com.keneni.finance.ui.util.UserProfileHelper
 import com.keneni.finance.ui.viewmodel.AppSettingsViewModel
 import com.keneni.finance.ui.viewmodel.SettingsUiState
@@ -137,7 +138,9 @@ fun SettingsRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val strings = LocalStrings.current
     val v114 = LocalV114Strings.current
+    val v117 = LocalV117Strings.current
     val context = LocalContext.current
+    val appContext = remember(context) { context.applicationContext ?: context }
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -146,51 +149,77 @@ fun SettingsRoute(
 
     fun checkReceiveSmsPermission(): Boolean =
         ContextCompat.checkSelfPermission(
-            context,
+            appContext,
             Manifest.permission.RECEIVE_SMS
         ) == PackageManager.PERMISSION_GRANTED
 
     fun checkReadSmsPermission(): Boolean =
         ContextCompat.checkSelfPermission(
-            context,
+            appContext,
             Manifest.permission.READ_SMS
         ) == PackageManager.PERMISSION_GRANTED
 
     fun checkOverlayPermission(): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.M || runCatching { Settings.canDrawOverlays(appContext) }.getOrDefault(false)
+
+    fun checkNotificationPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(
+                appContext,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
 
     var hasSmsPermission by remember { mutableStateOf(checkReceiveSmsPermission()) }
     var hasReadSmsPermission by remember { mutableStateOf(checkReadSmsPermission()) }
     var canDrawOverlays by remember { mutableStateOf(checkOverlayPermission()) }
+    var hasNotificationPermission by remember { mutableStateOf(checkNotificationPermission()) }
     var smsStatusNotice by remember { mutableStateOf<String?>(null) }
 
     fun triggerRescanInbox() {
         scope.launch {
             isRescanning = true
-            val result = viewModel.rescanInboxMessages(context)
-            isRescanning = false
-            val msg = if (result.importedCount > 0) {
-                v114.importedCountToast(result.importedCount)
-            } else if (result.foundCountsByProvider.isNotEmpty()) {
-                result.foundCountsByProvider.entries.joinToString(" • ") { "${it.key}: ${it.value}" }
-            } else {
-                v114.noBankMessagesFound
+            val res = try {
+                viewModel.rescanInboxMessagesSafely(appContext)
+            } finally {
+                isRescanning = false
             }
+            val msg = res.fold(
+                onSuccess = { result ->
+                    if (result.importedCount > 0) {
+                        v114.importedCountToast(result.importedCount)
+                    } else if (result.foundCountsByProvider.isNotEmpty()) {
+                        result.foundCountsByProvider.entries.joinToString(" • ") { "${it.key}: ${it.value}" }
+                    } else {
+                        v114.noBankMessagesFound
+                    }
+                },
+                onFailure = { err ->
+                    err.localizedMessage ?: "Unable to scan SMS inbox right now."
+                }
+            )
             snackbarHostState.showSnackbar(msg)
         }
     }
 
     val readSmsRescanLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        hasReadSmsPermission = granted
-        if (granted) {
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        val readGranted = (permissions[Manifest.permission.READ_SMS] == true) || checkReadSmsPermission()
+        val receiveGranted = (permissions[Manifest.permission.RECEIVE_SMS] == true) || checkReceiveSmsPermission()
+        hasReadSmsPermission = readGranted
+        hasSmsPermission = receiveGranted
+        if (readGranted) {
+            if (receiveGranted) {
+                viewModel.setSmsDetectionEnabled(true)
+            }
             triggerRescanInbox()
+        } else {
+            smsStatusNotice = strings.settingsSmsDeniedNotice
         }
     }
 
     LaunchedEffect(Unit) {
-        viewModel.refreshSimSubscriptions(context)
+        viewModel.refreshSimSubscriptions(appContext)
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -199,6 +228,7 @@ fun SettingsRoute(
                 hasSmsPermission = checkReceiveSmsPermission()
                 hasReadSmsPermission = checkReadSmsPermission()
                 canDrawOverlays = checkOverlayPermission()
+                hasNotificationPermission = checkNotificationPermission()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -208,15 +238,35 @@ fun SettingsRoute(
     }
 
     val receiveSmsPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        hasSmsPermission = granted
-        if (granted) {
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        val receiveGranted = (permissions[Manifest.permission.RECEIVE_SMS] == true) || checkReceiveSmsPermission()
+        val readGranted = (permissions[Manifest.permission.READ_SMS] == true) || checkReadSmsPermission()
+        hasSmsPermission = receiveGranted
+        hasReadSmsPermission = readGranted
+        if (receiveGranted || readGranted) {
             smsStatusNotice = null
             viewModel.setSmsDetectionEnabled(true)
         } else {
             viewModel.setSmsDetectionEnabled(false)
             smsStatusNotice = strings.settingsSmsDeniedNotice
+        }
+    }
+
+    val overlaySettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        canDrawOverlays = checkOverlayPermission()
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotificationPermission = granted || checkNotificationPermission()
+        if (!hasNotificationPermission) {
+            scope.launch {
+                snackbarHostState.showSnackbar(v117.verifyPopupNotificationDeniedNotice)
+            }
         }
     }
 
@@ -336,9 +386,10 @@ fun SettingsRoute(
         )
     }
 
-    val effectiveSmsChecked = uiState.smsDetectionEnabled && hasSmsPermission
+    val hasAnySmsPermission = hasSmsPermission || hasReadSmsPermission
+    val effectiveSmsChecked = uiState.smsDetectionEnabled && hasAnySmsPermission
     val effectiveNotice = when {
-        uiState.smsDetectionEnabled && !hasSmsPermission ->
+        uiState.smsDetectionEnabled && !hasAnySmsPermission ->
             strings.settingsSmsRevokedNotice
         else -> smsStatusNotice
     }
@@ -360,24 +411,50 @@ fun SettingsRoute(
                 viewModel.setSmsDetectionEnabled(false)
             } else {
                 hasSmsPermission = checkReceiveSmsPermission()
-                if (hasSmsPermission) {
+                hasReadSmsPermission = checkReadSmsPermission()
+                if (hasSmsPermission && hasReadSmsPermission) {
                     smsStatusNotice = null
                     viewModel.setSmsDetectionEnabled(true)
                 } else {
-                    receiveSmsPermissionLauncher.launch(Manifest.permission.RECEIVE_SMS)
+                    com.keneni.finance.security.AppLockSession.beginExternalFlow()
+                    runCatching {
+                        receiveSmsPermissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.READ_SMS,
+                                Manifest.permission.RECEIVE_SMS
+                            )
+                        )
+                    }.onFailure {
+                        scope.launch { snackbarHostState.showSnackbar(strings.settingsSmsDeniedNotice) }
+                    }
                 }
             }
         },
         onExportCsv = {
-            csvExportLauncher.launch("pocketnest_transactions_${LocalDate.now()}.csv")
+            com.keneni.finance.security.AppLockSession.beginExternalFlow()
+            runCatching {
+                csvExportLauncher.launch("pocketnest_transactions_${LocalDate.now()}.csv")
+            }.onFailure {
+                scope.launch { snackbarHostState.showSnackbar("Unable to open file exporter.") }
+            }
         },
         onBackupJson = {
-            jsonBackupLauncher.launch("pocketnest_backup_${LocalDate.now()}.json")
+            com.keneni.finance.security.AppLockSession.beginExternalFlow()
+            runCatching {
+                jsonBackupLauncher.launch("pocketnest_backup_${LocalDate.now()}.json")
+            }.onFailure {
+                scope.launch { snackbarHostState.showSnackbar("Unable to open backup exporter.") }
+            }
         },
         onRestoreJson = {
-            jsonRestoreLauncher.launch(
-                arrayOf("application/json", "text/plain", "application/octet-stream")
-            )
+            com.keneni.finance.security.AppLockSession.beginExternalFlow()
+            runCatching {
+                jsonRestoreLauncher.launch(
+                    arrayOf("application/json", "text/plain", "application/octet-stream")
+                )
+            }.onFailure {
+                scope.launch { snackbarHostState.showSnackbar("Unable to open file picker.") }
+            }
         },
         onUpdateUserName = viewModel::setUserName,
         onUpdateSimProfile = viewModel::updateSimProfileConfig,
@@ -390,11 +467,21 @@ fun SettingsRoute(
             if (hasReadSmsPermission) {
                 triggerRescanInbox()
             } else {
-                readSmsRescanLauncher.launch(Manifest.permission.READ_SMS)
+                com.keneni.finance.security.AppLockSession.beginExternalFlow()
+                runCatching {
+                    readSmsRescanLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.READ_SMS,
+                            Manifest.permission.RECEIVE_SMS
+                        )
+                    )
+                }.onFailure {
+                    scope.launch { snackbarHostState.showSnackbar(strings.settingsSmsDeniedNotice) }
+                }
             }
         },
-        onRescanInboxSuspend = { viewModel.rescanInboxMessages(context) },
-        onLoadRecentInbox = { viewModel.loadRecentInboxMessages(context) },
+        onRescanInboxSuspend = { viewModel.rescanInboxMessages(appContext) },
+        onLoadRecentInbox = { viewModel.loadRecentInboxMessages(appContext) },
         onPreviewManualSms = { sender, body, ts, simId ->
             viewModel.previewManualSmsImport(sender, body, ts, simId)
         },
@@ -436,6 +523,15 @@ fun SettingsRoute(
         onUpdateLearnedPattern = viewModel::updateLearnedPattern,
         onDeleteLearnedPattern = viewModel::deleteLearnedPattern,
         canDrawOverlays = canDrawOverlays,
+        hasNotificationPermission = hasNotificationPermission,
+        onRequestNotificationPermission = {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                com.keneni.finance.security.AppLockSession.beginExternalFlow()
+                runCatching {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+        },
         onDismissSecurityNote = viewModel::dismissSecurityNote,
         onVerifyCurrentSecret = viewModel::verifyCurrentSecret,
         onSetupAppLock = viewModel::setupAppLock,
@@ -447,14 +543,23 @@ fun SettingsRoute(
         onToggleVerifyOverlay = viewModel::setVerifyPopupOverlayEnabled,
         onOpenOverlaySettings = {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                runCatching {
-                    val intent = Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                com.keneni.finance.security.AppLockSession.beginExternalFlow()
+                val primary = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:${context.packageName}")
+                )
+                val openedPrimary = runCatching { overlaySettingsLauncher.launch(primary) }.isSuccess
+                if (!openedPrimary) {
+                    val fallback = Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                         Uri.parse("package:${context.packageName}")
-                    ).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                    )
+                    val openedFallback = runCatching { overlaySettingsLauncher.launch(fallback) }.isSuccess
+                    if (!openedFallback) {
+                        scope.launch {
+                            snackbarHostState.showSnackbar(v117.verifyPopupOverlayFallbackNote)
+                        }
                     }
-                    context.startActivity(intent)
                 }
             }
         }
@@ -531,7 +636,9 @@ fun SettingsScreen(
     onToggleVerifyPopup: (Boolean) -> Unit = {},
     onSelectVerifyPopupMode: (VerifyPopupMode) -> Unit = {},
     onToggleVerifyOverlay: (Boolean) -> Unit = {},
-    onOpenOverlaySettings: () -> Unit = {}
+    onOpenOverlaySettings: () -> Unit = {},
+    hasNotificationPermission: Boolean = true,
+    onRequestNotificationPermission: () -> Unit = {}
 ) {
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
@@ -1316,7 +1423,9 @@ fun SettingsScreen(
                         onToggleVerifyPopupEnabled = onToggleVerifyPopup,
                         onSelectVerifyPopupMode = onSelectVerifyPopupMode,
                         onToggleOverlayEnabled = onToggleVerifyOverlay,
-                        onOpenOverlaySettings = onOpenOverlaySettings
+                        onOpenOverlaySettings = onOpenOverlaySettings,
+                        hasNotificationPermission = hasNotificationPermission,
+                        onRequestNotificationPermission = onRequestNotificationPermission
                     )
                 }
 

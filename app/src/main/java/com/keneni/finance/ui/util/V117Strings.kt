@@ -100,7 +100,11 @@ data class V117Strings(
     val verifyNotificationLockedTitle: String,
     val verifyNotificationLockedBody: String,
     val verifyNotificationReplyAction: String,
-    val verifyNotificationLaterAction: String
+    val verifyNotificationLaterAction: String,
+    val verifyPopupNotificationMissing: String,
+    val verifyPopupNotificationAllowButton: String,
+    val verifyPopupNotificationDeniedNotice: String,
+    val securityBiometricsEnrollSettingsButton: String
 )
 
 object V117Localization {
@@ -194,7 +198,11 @@ object V117Localization {
         verifyNotificationLockedTitle = "PocketNest · New bank message",
         verifyNotificationLockedBody = "Unlock PocketNest to view amount and verify reason.",
         verifyNotificationReplyAction = "Enter reason",
-        verifyNotificationLaterAction = "Later"
+        verifyNotificationLaterAction = "Later",
+        verifyPopupNotificationMissing = "Notifications are off — Android needs notification permission to show alerts when the app is in the background.",
+        verifyPopupNotificationAllowButton = "Allow notifications",
+        verifyPopupNotificationDeniedNotice = "Notification permission was denied. You can enable it anytime in Android app settings.",
+        securityBiometricsEnrollSettingsButton = "Set up in device settings"
     )
 
     val am = V117Strings(
@@ -283,7 +291,11 @@ object V117Localization {
         verifyNotificationLockedTitle = "PocketNest · አዲስ የባንክ መልእክት",
         verifyNotificationLockedBody = "መጠኑን ለማየት እና ምክንያቱን ለማረጋገጥ PocketNestን ይክፈቱ።",
         verifyNotificationReplyAction = "ምክንያት ጻፍ",
-        verifyNotificationLaterAction = "በኋላ"
+        verifyNotificationLaterAction = "በኋላ",
+        verifyPopupNotificationMissing = "ማሳወቂያዎች ጠፍተዋል — መተግበሪያው ከጀርባ ሲሆን ማንቂያ ለማሳየት የማሳወቂያ ፈቃድ ያስፈልጋል።",
+        verifyPopupNotificationAllowButton = "ማሳወቂያዎችን ፍቀድ",
+        verifyPopupNotificationDeniedNotice = "የማሳወቂያ ፈቃድ አልተፈቀደም። በስልኩ የመተግበሪያ ቅንብሮች ውስጥ በማንኛውም ጊዜ ማብራት ይችላሉ።",
+        securityBiometricsEnrollSettingsButton = "በስልክ ቅንብሮች ውስጥ አዘጋጅ"
     )
 
     val om = V117Strings(
@@ -372,7 +384,11 @@ object V117Localization {
         verifyNotificationLockedTitle = "PocketNest · Ergaa baankii haaraa",
         verifyNotificationLockedBody = "Hamma isaa arguu fi sababa mirkaneessuuf PocketNest banaa.",
         verifyNotificationReplyAction = "Sababa barreessi",
-        verifyNotificationLaterAction = "Booda"
+        verifyNotificationLaterAction = "Booda",
+        verifyPopupNotificationMissing = "Beeksisni cufaadha — yeroo appiin duuba jiru akeekkachiisa agarsiisuuf eeyyama beeksisaa barbaachisa.",
+        verifyPopupNotificationAllowButton = "Beeksisa hayyami",
+        verifyPopupNotificationDeniedNotice = "Eeyyamni beeksisaa hin kennamne. Yeroo barbaaddanitti qindaa'ina appii keessatti banuu dandeessu.",
+        securityBiometricsEnrollSettingsButton = "Qindaa'ina bilbilaatti qopheessi"
     )
 
     fun get(languageCode: String): V117Strings = when (languageCode.lowercase()) {

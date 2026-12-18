@@ -34,6 +34,8 @@ import com.keneni.finance.security.VerifyPopupMode
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.util.LocalV117Strings
 
+import android.os.Build
+
 /**
  * Settings section for Live SMS Reason Verification Popup & Android Overlay fallback honesty.
  */
@@ -46,7 +48,9 @@ fun VerifyPopupSettingsSection(
     onToggleVerifyPopupEnabled: (Boolean) -> Unit,
     onSelectVerifyPopupMode: (VerifyPopupMode) -> Unit,
     onToggleOverlayEnabled: (Boolean) -> Unit,
-    onOpenOverlaySettings: () -> Unit
+    onOpenOverlaySettings: () -> Unit,
+    hasNotificationPermission: Boolean = true,
+    onRequestNotificationPermission: () -> Unit = {}
 ) {
     val v117 = LocalV117Strings.current
     val financeColors = LocalFinanceColors.current
@@ -198,6 +202,25 @@ fun VerifyPopupSettingsSection(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(v117.verifyPopupOverlayOpenSettings)
                         }
+                    }
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission) {
+                    HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.6f))
+                    Text(
+                        text = v117.verifyPopupNotificationMissing,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("verify_notification_permission_missing")
+                    )
+                    OutlinedButton(
+                        onClick = onRequestNotificationPermission,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("verify_notification_allow_button")
+                    ) {
+                        Text(v117.verifyPopupNotificationAllowButton)
                     }
                 }
             }

@@ -173,7 +173,9 @@ object AccountBalanceCalculator {
         zoneId: ZoneId = ZoneId.systemDefault()
     ): String {
         if (epochMillis <= 0L) return ""
-        return balanceDateFormatter.format(Instant.ofEpochMilli(epochMillis).atZone(zoneId))
+        return runCatching {
+            balanceDateFormatter.format(Instant.ofEpochMilli(epochMillis).atZone(zoneId))
+        }.getOrDefault("")
     }
 
     fun formatBalanceSourceLine(

@@ -22,6 +22,8 @@ import com.keneni.finance.data.preferences.UserPreferencesRepository
 import com.keneni.finance.data.repository.FinanceRepository
 import com.keneni.finance.security.AppLockSession
 import com.keneni.finance.security.SecurityMethod
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,34 +39,38 @@ import kotlinx.coroutines.launch
 class SmsTransactionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
+        val appContext = context.applicationContext ?: context
 
         val hasPermission = ContextCompat.checkSelfPermission(
-            context,
+            appContext,
             Manifest.permission.RECEIVE_SMS
         ) == PackageManager.PERMISSION_GRANTED
         if (!hasPermission) return
 
-        val smsMessages = Telephony.Sms.Intents.getMessagesFromIntent(intent)
+        val smsMessages = runCatching {
+            Telephony.Sms.Intents.getMessagesFromIntent(intent)
+        }.getOrNull()
         if (smsMessages.isNullOrEmpty()) return
 
-        val subId = SimIdentityUtils.resolveSubscriptionIdFromIntent(intent)
-        val slotIndex = SimIdentityUtils.resolveSlotIndexFromIntent(intent)
+        val subId = runCatching { SimIdentityUtils.resolveSubscriptionIdFromIntent(intent) }.getOrNull()
+        val slotIndex = runCatching { SimIdentityUtils.resolveSlotIndexFromIntent(intent) }.getOrNull()
         val groupedBySender = smsMessages.groupBy { it.originatingAddress.orEmpty() }
         val pendingResult = goAsync()
+        val receiverExceptionHandler = CoroutineExceptionHandler { _, _ -> }
 
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO + receiverExceptionHandler).launch {
             try {
-                val app = context.applicationContext as? FinanceApplication
+                val app = appContext as? FinanceApplication
                 val prefsRepo = app?.container?.userPreferencesRepository
-                    ?: UserPreferencesRepository(context.applicationContext)
+                    ?: UserPreferencesRepository(appContext)
                 val smsEnabled = prefsRepo.userPreferences.first().smsDetectionEnabled
                 if (!smsEnabled) return@launch
 
                 val repository = app?.container?.financeRepository
-                    ?: FinanceRepository(FinanceDatabase.getInstance(context.applicationContext))
+                    ?: FinanceRepository(FinanceDatabase.getInstance(appContext))
 
-                val (activeSubs, defaultSmsSubId) = SimSubscriptionHelper.readActiveSubscriptions(context.applicationContext)
-                val hasPhoneState = SimSubscriptionHelper.hasPhoneStatePermission(context.applicationContext)
+                val (activeSubs, defaultSmsSubId) = SimSubscriptionHelper.readActiveSubscriptions(appContext)
+                val hasPhoneState = SimSubscriptionHelper.hasPhoneStatePermission(appContext)
                 if (activeSubs.isNotEmpty() || hasPhoneState) {
                     repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId, hasPhoneState)
                 }
@@ -249,8 +255,12 @@ class SmsTransactionReceiver : BroadcastReceiver() {
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Keep live SMS broadcast handling crash-safe on OEM devices
             } finally {
-                pendingResult.finish()
+                runCatching { pendingResult.finish() }
             }
         }
     }
@@ -319,7 +329,9 @@ class SmsTransactionReceiver : BroadcastReceiver() {
                 .setContentText("${sign}ETB $amtStr$reasonPart · $simTag$maskedHint")
         }
 
-        notificationManager.notify(System.currentTimeMillis().toInt(), builder.build())
+        runCatching {
+            notificationManager.notify(System.currentTimeMillis().toInt(), builder.build())
+        }
     }
 
     companion object {
@@ -374,7 +386,9 @@ class SmsTransactionReceiver : BroadcastReceiver() {
                 .setContentIntent(pendingIntent)
                 .build()
 
-            notificationManager.notify(("acct_" + candidate.simProfileId + "_" + candidate.senderKey + "_" + candidate.maskedAccountTail).hashCode(), notification)
+            runCatching {
+                notificationManager.notify(("acct_" + candidate.simProfileId + "_" + candidate.senderKey + "_" + candidate.maskedAccountTail).hashCode(), notification)
+            }
         }
 
         fun postSavingsOutcomeNotification(
@@ -426,7 +440,9 @@ class SmsTransactionReceiver : BroadcastReceiver() {
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent)
                 .build()
-            notificationManager.notify(("goal_$goalId").hashCode(), notification)
+            runCatching {
+                notificationManager.notify(("goal_$goalId").hashCode(), notification)
+            }
         }
 
         fun postIncomeSavingsPromptNotification(
@@ -470,7 +486,9 @@ class SmsTransactionReceiver : BroadcastReceiver() {
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent)
                 .build()
-            notificationManager.notify(("income_save_$transactionId").hashCode(), notification)
+            runCatching {
+                notificationManager.notify(("income_save_$transactionId").hashCode(), notification)
+            }
         }
     }
 }

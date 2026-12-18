@@ -848,7 +848,9 @@ object LocalSmsTransactionParser {
         if (year !in 2015..2040 || month !in 1..12 || day !in 1..31) return null
         val localDate = runCatching { LocalDate.of(year, month, day) }.getOrNull() ?: return null
         val hasTime = hourRaw != null && minuteRaw != null
-        val smsZoned = Instant.ofEpochMilli(smsTimestampMillis).atZone(zoneId)
+        val smsZoned = runCatching {
+            Instant.ofEpochMilli(smsTimestampMillis).atZone(zoneId)
+        }.getOrNull() ?: return null
         val candidateMillis = if (hasTime) {
             var hour = hourRaw!!
             val minute = minuteRaw!!
@@ -1083,7 +1085,9 @@ object LocalSmsTransactionParser {
         if (cleanRef != null) {
             return "REF:$accountKey:$cleanRef"
         }
-        val localDate = Instant.ofEpochMilli(timestampMillis).atZone(zoneId).toLocalDate()
+        val localDate = runCatching {
+            Instant.ofEpochMilli(timestampMillis).atZone(zoneId).toLocalDate()
+        }.getOrElse { LocalDate.ofEpochDay(0) }
         val amountKey = String.format(Locale.US, "%.2f", amount)
         val payload = "$accountKey|$amountKey|$localDate"
         val digest = MessageDigest.getInstance("SHA-256")

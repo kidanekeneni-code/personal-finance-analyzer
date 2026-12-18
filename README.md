@@ -1,4 +1,4 @@
-# PocketNest (v1.1.7)
+# PocketNest (v1.1.8)
 
 *(formerly Personal Finance Analyzer)*
 
@@ -12,11 +12,24 @@
 
 **PocketNest** is designed to deliver crystal-clear visibility into your personal cashflow without complexity, account logins, subscriptions, or cloud tracking. All financial records and settings reside exclusively on your physical device.
 
-- **Application ID**: `com.keneni.finance` *(kept unchanged so v1.1.7 updates seamlessly over v1.1.6 with all local data preserved)*
-- **Version**: `1.1.7` (versionCode `18`)
+- **Application ID**: `com.keneni.finance` *(kept unchanged so v1.1.8 updates seamlessly over v1.1.7 with all local data preserved)*
+- **Version**: `1.1.8` (versionCode `19`)
 - **Target OS**: Android 8.0+ (API level 26+)
 - **Primary Currency**: Ethiopian Birr (ETB)
 - **Demo Asset**: [`docs/demo/intro-video.mp4`](docs/demo/intro-video.mp4) *(Demo animation preview; trim to 4–5s if converting to GIF)*
+
+---
+
+## What's New in v1.1.8
+
+1. **SMS Reading ("Allow") Crash & Permission Loop Fix**:
+   - **Single Guarded Background Scan on Allow**: Fixed the Home permission callback + `ON_RESUME` + `LaunchedEffect` triple-scan race when allowing `READ_SMS` / `RECEIVE_SMS`, returning directly to Home/Settings without flashing or re-prompting.
+   - **Uncaught Background Coroutine & Malformed SMS Isolation**: Added `CancellationException`-safe `try/catch` guards across `DashboardViewModel`, `AppSettingsViewModel`, `FinanceApplication`, `SmsTransactionReceiver`, and per-message isolation inside `FinanceRepository.scanAndImportInbox`, plus safe bounds/date parsing (`Instant.ofEpochMilli`) so one unexpected device SMS or OEM telephony error never crashes the app.
+   - **Error-Safe State Flows**: Added `.catch` guards on ViewModel `uiState` background flows and wrapped `ActivityResultLauncher` calls in `runCatching` with clear snackbar error handling in Settings and Manual SMS Import.
+2. **All Permission & Lock Flows Hardened (Overlay, Notifications, Biometrics & App Lock)**:
+   - **Overlay Popup & Settings Return**: Fixed the frame-1 `VerifyReasonPopupActivity` auto-close race by waiting for the first non-null Room queue emission (`initialValue = null`), removed `FLAG_ACTIVITY_NEW_TASK` from Settings overlay launch, and added fallback to App Info settings.
+   - **Notifications (`POST_NOTIFICATIONS`)**: Added explicit API 33+ notification permission status and non-looping **Allow notifications** control in Verify Reason Settings, plus `runCatching` guards on notification dispatches.
+   - **Biometrics & App Lock Preservation**: Added `Context.findFragmentActivity()`, `ON_RESUME` biometric availability refresh + safe **Set up in device settings** launcher (`ACTION_BIOMETRIC_ENROLL`), external-flow suppression in `AppLockSession` so permission/Settings/file-picker returns never re-lock the app under `Immediately`, and kept `FinanceAppShell` mounted underneath `AppLockScreen` so active navigation state is preserved.
 
 ---
 

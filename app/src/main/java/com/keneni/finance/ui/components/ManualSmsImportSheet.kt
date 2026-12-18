@@ -131,19 +131,25 @@ fun ManualSmsImportOverlay(
     }
 
     val readSmsLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { perms ->
+        val granted = (perms[Manifest.permission.READ_SMS] == true) ||
+            (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED)
         hasReadSmsPermission = granted
         if (granted && modeIndex == 2) {
             scope.launch {
-                recentMessages = onLoadRecentInbox()
+                recentMessages = runCatching { onLoadRecentInbox() }.getOrDefault(emptyList())
+            }
+        } else if (!granted) {
+            scope.launch {
+                snackbarHostState.showSnackbar(v114.grantPermissionButton)
             }
         }
     }
 
     LaunchedEffect(modeIndex, hasReadSmsPermission) {
         if (modeIndex == 2 && hasReadSmsPermission && recentMessages.isEmpty()) {
-            recentMessages = onLoadRecentInbox()
+            recentMessages = runCatching { onLoadRecentInbox() }.getOrDefault(emptyList())
         }
     }
 
@@ -317,21 +323,37 @@ fun ManualSmsImportOverlay(
                                 Button(
                                     onClick = {
                                         if (!hasReadSmsPermission) {
-                                            readSmsLauncher.launch(Manifest.permission.READ_SMS)
+                                            com.keneni.finance.security.AppLockSession.beginExternalFlow()
+                                            runCatching {
+                                                readSmsLauncher.launch(
+                                                    arrayOf(
+                                                        Manifest.permission.READ_SMS,
+                                                        Manifest.permission.RECEIVE_SMS
+                                                    )
+                                                )
+                                            }
                                             return@Button
                                         }
                                         scope.launch {
                                             isBusy = true
-                                            val result = onRescanInbox()
-                                            isBusy = false
-                                            val msg = if (result.importedCount > 0) {
-                                                v114.importedCountToast(result.importedCount)
-                                            } else if (result.foundCountsByProvider.isNotEmpty()) {
-                                                result.foundCountsByProvider.entries.joinToString(" • ") { "${it.key}: ${it.value}" }
-                                            } else {
-                                                v114.noBankMessagesFound
+                                            try {
+                                                val result = onRescanInbox()
+                                                val msg = if (result.importedCount > 0) {
+                                                    v114.importedCountToast(result.importedCount)
+                                                } else if (result.foundCountsByProvider.isNotEmpty()) {
+                                                    result.foundCountsByProvider.entries.joinToString(" • ") { "${it.key}: ${it.value}" }
+                                                } else {
+                                                    v114.noBankMessagesFound
+                                                }
+                                                snackbarHostState.showSnackbar(msg)
+                                            } catch (t: Throwable) {
+                                                if (t is kotlinx.coroutines.CancellationException) throw t
+                                                snackbarHostState.showSnackbar(
+                                                    t.localizedMessage ?: "Unable to rescan SMS inbox right now."
+                                                )
+                                            } finally {
+                                                isBusy = false
                                             }
-                                            snackbarHostState.showSnackbar(msg)
                                         }
                                     },
                                     enabled = !isBusy,
@@ -423,7 +445,17 @@ fun ManualSmsImportOverlay(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Button(
-                                        onClick = { readSmsLauncher.launch(Manifest.permission.READ_SMS) },
+                                        onClick = {
+                                            com.keneni.finance.security.AppLockSession.beginExternalFlow()
+                                            runCatching {
+                                                readSmsLauncher.launch(
+                                                    arrayOf(
+                                                        Manifest.permission.READ_SMS,
+                                                        Manifest.permission.RECEIVE_SMS
+                                                    )
+                                                )
+                                            }
+                                        },
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()

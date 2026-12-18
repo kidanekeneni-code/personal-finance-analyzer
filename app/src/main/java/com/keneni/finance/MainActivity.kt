@@ -180,67 +180,72 @@ class MainActivity : FragmentActivity() {
                         isAppLocked
 
                     Box(modifier = Modifier.fillMaxSize()) {
-                        if (!showLockOverlay) {
-                            Crossfade(
-                                targetState = rootRoute,
-                                label = "root_route_crossfade"
-                            ) { route ->
-                                when (route) {
-                                    AppRootRoute.LOADING -> {
-                                        PaynoBackground {}
-                                    }
-                                    AppRootRoute.WELCOME_LANGUAGE -> {
-                                        com.keneni.finance.ui.screens.WelcomeLanguageScreen(
-                                            onSelectLanguage = settingsViewModel::setLanguageCode,
-                                            isDarkTheme = settingsState.isDarkTheme
-                                        )
-                                    }
-                                    AppRootRoute.ONBOARDING -> {
-                                        OnboardingScreen(
-                                            onContinue = settingsViewModel::completeOnboarding
-                                        )
-                                    }
-                                    AppRootRoute.WELCOME_NAME -> {
-                                        com.keneni.finance.ui.screens.WelcomeNameScreen(
-                                            onSaveName = settingsViewModel::setUserName,
-                                            onSkip = settingsViewModel::skipNamePrompt,
-                                            isDarkTheme = settingsState.isDarkTheme
-                                        )
-                                    }
-                                    AppRootRoute.HOW_TO_USE_GUIDE -> {
-                                        com.keneni.finance.ui.screens.HowToUseGuideScreen(
-                                            languageCode = settingsState.languageCode,
-                                            onFinish = { settingsViewModel.setHowToUseGuideCompleted(true) },
-                                            onSkip = { settingsViewModel.setHowToUseGuideCompleted(true) },
-                                            isDarkTheme = settingsState.isDarkTheme
-                                        )
-                                    }
-                                    AppRootRoute.MAIN -> {
-                                        FinanceAppShell(
-                                            viewModelFactory = viewModelFactory,
-                                            settingsViewModel = settingsViewModel,
-                                            pendingOpenAccountCandidates = pendingOpenAccountCandidates,
-                                            pendingOpenSavingsGoalId = pendingOpenSavingsGoalId,
-                                            pendingOpenVerifyReasonQueue = pendingOpenVerifyReasonQueue,
-                                            onConsumeDeepLinks = {
-                                                pendingOpenAccountCandidates = false
-                                                pendingOpenSavingsGoalId = null
-                                                pendingOpenVerifyReasonQueue = false
-                                            }
-                                        )
-                                    }
+                        Crossfade(
+                            targetState = rootRoute,
+                            label = "root_route_crossfade"
+                        ) { route ->
+                            when (route) {
+                                AppRootRoute.LOADING -> {
+                                    PaynoBackground {}
+                                }
+                                AppRootRoute.WELCOME_LANGUAGE -> {
+                                    com.keneni.finance.ui.screens.WelcomeLanguageScreen(
+                                        onSelectLanguage = settingsViewModel::setLanguageCode,
+                                        isDarkTheme = settingsState.isDarkTheme
+                                    )
+                                }
+                                AppRootRoute.ONBOARDING -> {
+                                    OnboardingScreen(
+                                        onContinue = settingsViewModel::completeOnboarding
+                                    )
+                                }
+                                AppRootRoute.WELCOME_NAME -> {
+                                    com.keneni.finance.ui.screens.WelcomeNameScreen(
+                                        onSaveName = settingsViewModel::setUserName,
+                                        onSkip = settingsViewModel::skipNamePrompt,
+                                        isDarkTheme = settingsState.isDarkTheme
+                                    )
+                                }
+                                AppRootRoute.HOW_TO_USE_GUIDE -> {
+                                    com.keneni.finance.ui.screens.HowToUseGuideScreen(
+                                        languageCode = settingsState.languageCode,
+                                        onFinish = { settingsViewModel.setHowToUseGuideCompleted(true) },
+                                        onSkip = { settingsViewModel.setHowToUseGuideCompleted(true) },
+                                        isDarkTheme = settingsState.isDarkTheme
+                                    )
+                                }
+                                AppRootRoute.MAIN -> {
+                                    FinanceAppShell(
+                                        viewModelFactory = viewModelFactory,
+                                        settingsViewModel = settingsViewModel,
+                                        pendingOpenAccountCandidates = pendingOpenAccountCandidates,
+                                        pendingOpenSavingsGoalId = pendingOpenSavingsGoalId,
+                                        pendingOpenVerifyReasonQueue = pendingOpenVerifyReasonQueue,
+                                        onConsumeDeepLinks = {
+                                            pendingOpenAccountCandidates = false
+                                            pendingOpenSavingsGoalId = null
+                                            pendingOpenVerifyReasonQueue = false
+                                        }
+                                    )
                                 }
                             }
-                        } else {
-                            AppLockScreen(
-                                securityMethod = settingsState.securityMethod,
-                                biometricsEnabled = settingsState.biometricsEnabled,
-                                lockoutUntilEpochMillis = settingsState.lockoutUntilEpochMillis,
-                                isDarkTheme = settingsState.isDarkTheme,
-                                onAttemptUnlock = settingsViewModel::attemptUnlock,
-                                onBiometricUnlocked = settingsViewModel::unlockWithBiometrics,
-                                onResetAppData = settingsViewModel::resetAllDataDueToForgotLock
-                            )
+                        }
+
+                        if (showLockOverlay) {
+                            androidx.compose.material3.Surface(
+                                modifier = Modifier.fillMaxSize(),
+                                color = androidx.compose.material3.MaterialTheme.colorScheme.background
+                            ) {
+                                AppLockScreen(
+                                    securityMethod = settingsState.securityMethod,
+                                    biometricsEnabled = settingsState.biometricsEnabled,
+                                    lockoutUntilEpochMillis = settingsState.lockoutUntilEpochMillis,
+                                    isDarkTheme = settingsState.isDarkTheme,
+                                    onAttemptUnlock = settingsViewModel::attemptUnlock,
+                                    onBiometricUnlocked = settingsViewModel::unlockWithBiometrics,
+                                    onResetAppData = settingsViewModel::resetAllDataDueToForgotLock
+                                )
+                            }
                         }
                     }
                 }

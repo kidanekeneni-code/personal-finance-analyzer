@@ -147,19 +147,22 @@ fun DashboardRoute(
     onConsumeVerifyQueueRequest: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val appContext = remember(context) { context.applicationContext ?: context }
     val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val verifyQueue by viewModel.activeVerifyReasonQueue.collectAsStateWithLifecycle()
 
     fun checkReadSmsGranted(): Boolean =
         ContextCompat.checkSelfPermission(
-            context,
+            appContext,
             Manifest.permission.READ_SMS
         ) == PackageManager.PERMISSION_GRANTED
 
     // Synchronous permission check on frame 1 so the prompt never flashes if already granted.
     var hasSmsPermission by remember { mutableStateOf(checkReadSmsGranted()) }
     var hasPausedOnce by remember { mutableStateOf(false) }
+    var smsPromptDismissedInSession by remember { mutableStateOf(false) }
+    var handledByPermissionCallback by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -170,8 +173,8 @@ fun DashboardRoute(
                 Lifecycle.Event.ON_RESUME -> {
                     val granted = checkReadSmsGranted()
                     hasSmsPermission = granted
-                    if (granted && hasPausedOnce) {
-                        viewModel.refreshIncrementalOnEnter(context)
+                    if (granted && hasPausedOnce && !handledByPermissionCallback) {
+                        viewModel.refreshIncrementalOnEnter(appContext)
                     }
                 }
                 else -> Unit
@@ -186,10 +189,12 @@ fun DashboardRoute(
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
-        val readGranted = permissions[Manifest.permission.READ_SMS] == true
+        smsPromptDismissedInSession = true
+        val readGranted = (permissions[Manifest.permission.READ_SMS] == true) || checkReadSmsGranted()
         hasSmsPermission = readGranted
         if (readGranted) {
-            viewModel.onSmsPermissionGranted(context)
+            handledByPermissionCallback = true
+            viewModel.onSmsPermissionGranted(appContext)
         } else {
             viewModel.dismissSmsPermissionPrompt()
         }
@@ -198,9 +203,13 @@ fun DashboardRoute(
     // Defer non-essential startup refresh until after the first Home frame renders
     LaunchedEffect(hasSmsPermission) {
         withFrameNanos { }
-        viewModel.refreshSimSubscriptions(context)
+        viewModel.refreshSimSubscriptions(appContext)
         if (hasSmsPermission) {
-            viewModel.refreshIncrementalOnEnter(context)
+            if (handledByPermissionCallback) {
+                handledByPermissionCallback = false
+            } else {
+                viewModel.refreshIncrementalOnEnter(appContext)
+            }
         }
     }
 
@@ -212,18 +221,26 @@ fun DashboardRoute(
 
     DashboardScreen(
         uiState = uiState,
-        hasSmsPermission = hasSmsPermission,
+        hasSmsPermission = hasSmsPermission || smsPromptDismissedInSession,
         unreadNotificationCount = unreadNotificationCount,
         isDarkTheme = isDarkTheme,
         onRequestSmsPermission = {
-            permissionLauncher.launch(
-                arrayOf(
-                    Manifest.permission.READ_SMS,
-                    Manifest.permission.RECEIVE_SMS
+            smsPromptDismissedInSession = true
+            viewModel.dismissSmsPermissionPrompt()
+            com.keneni.finance.security.AppLockSession.beginExternalFlow()
+            runCatching {
+                permissionLauncher.launch(
+                    arrayOf(
+                        Manifest.permission.READ_SMS,
+                        Manifest.permission.RECEIVE_SMS
+                    )
                 )
-            )
+            }
         },
-        onDismissSmsPermissionPrompt = viewModel::dismissSmsPermissionPrompt,
+        onDismissSmsPermissionPrompt = {
+            smsPromptDismissedInSession = true
+            viewModel.dismissSmsPermissionPrompt()
+        },
         onSaveTransaction = viewModel::saveTransaction,
         onDeleteTransaction = viewModel::deleteTransaction,
         onNavigateToActivity = onNavigateToActivity,
@@ -243,7 +260,7 @@ fun DashboardRoute(
         onDismissCandidateLater = viewModel::dismissCandidateLater,
         onRegisterCustomAccount = { candidate, name, iconKey, colorHex, targetSimId, onDone ->
             viewModel.registerCustomAccountAndImport(
-                context = context,
+                context = appContext,
                 candidate = candidate,
                 customName = name,
                 rawSender = candidate.rawSender,
@@ -259,17 +276,17 @@ fun DashboardRoute(
         onSaveReasonHint = viewModel::saveReasonHintAndPattern,
         onToggleExcludeFromRunway = viewModel::setTransactionExcludeFromRunway,
         onApplyIncomeToSavings = { txId, goalId, amount, note ->
-            viewModel.applyIncomeToSavings(context, txId, goalId, amount, note)
+            viewModel.applyIncomeToSavings(appContext, txId, goalId, amount, note)
         },
         onDismissIncomeSavingsPrompt = viewModel::dismissIncomeSavingsPrompt,
         verifyReasonQueue = verifyQueue,
         openVerifyQueueRequested = openVerifyQueueRequested,
         onConsumeVerifyQueueRequest = onConsumeVerifyQueueRequest,
         onConfirmVerifyReason = { txId, reason, applyAlways ->
-            viewModel.confirmVerifyReason(context, txId, reason, applyAlways)
+            viewModel.confirmVerifyReason(appContext, txId, reason, applyAlways)
         },
         onMarkVerifyReasonLater = { queueId, txId ->
-            viewModel.markVerifyReasonLater(context, queueId, txId)
+            viewModel.markVerifyReasonLater(appContext, queueId, txId)
         }
     )
 }

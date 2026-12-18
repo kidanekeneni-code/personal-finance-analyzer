@@ -160,19 +160,23 @@ object VerifyReasonNotificationHelper {
                 return
             }
         }
-        val manager = ensureChannel(context)
-        val notification = buildVerifyNotification(
-            context = context,
-            item = item,
-            currencyCode = currencyCode,
-            languageCode = languageCode,
-            redactDetails = redactDetails
-        )
-        manager.notify(notificationIdForTransaction(item.transactionId), notification)
+        runCatching {
+            val manager = ensureChannel(context)
+            val notification = buildVerifyNotification(
+                context = context,
+                item = item,
+                currencyCode = currencyCode,
+                languageCode = languageCode,
+                redactDetails = redactDetails
+            )
+            manager.notify(notificationIdForTransaction(item.transactionId), notification)
+        }
     }
 
     fun cancelVerifyNotification(context: Context, transactionId: Long) {
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.cancel(notificationIdForTransaction(transactionId))
+        runCatching {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            manager?.cancel(notificationIdForTransaction(transactionId))
+        }
     }
 }

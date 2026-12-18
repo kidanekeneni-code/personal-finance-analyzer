@@ -52,21 +52,24 @@ class VerifyReasonPopupActivity : FragmentActivity() {
 
         setContent {
             val prefs by prefsRepo.userPreferences.collectAsStateWithLifecycle(initialValue = UserPreferences())
-            val pendingQueue by repository.pendingVerifyReasonQueue.collectAsStateWithLifecycle(initialValue = emptyList())
+            val pendingQueue: List<com.keneni.finance.data.local.entity.VerifyReasonQueueEntity>? by repository.pendingVerifyReasonQueue.collectAsStateWithLifecycle(initialValue = null)
             val isAppLocked by AppLockSession.isLocked.collectAsStateWithLifecycle()
             val scope = rememberCoroutineScope()
 
             LaunchedEffect(pendingQueue) {
-                if (pendingQueue.isEmpty()) {
-                    // Wait until initial emissions settle? Keep open only if item exists; close after user confirms/laters.
+                if (pendingQueue != null && pendingQueue!!.isEmpty()) {
+                    finish()
                 }
             }
 
-            val head = pendingQueue.firstOrNull()
+            val loadedQueue = pendingQueue
+            if (loadedQueue == null) {
+                Box(modifier = Modifier.fillMaxSize())
+                return@setContent
+            }
+
+            val head = loadedQueue.firstOrNull()
             if (head == null) {
-                LaunchedEffect(Unit) {
-                    finish()
-                }
                 return@setContent
             }
 
@@ -90,34 +93,36 @@ class VerifyReasonPopupActivity : FragmentActivity() {
                         VerifyReasonCardContent(
                             item = head,
                             queueIndex = 1,
-                            queueTotal = pendingQueue.size,
+                            queueTotal = loadedQueue.size,
                             currencyCode = prefs.currencyCode,
                             isDarkTheme = prefs.isDarkTheme,
                             isLockedRedacted = redacted,
                             onConfirmReason = { reason, applyAlways ->
                                 scope.launch {
-                                    repository.confirmVerifyReasonItem(
-                                        transactionId = head.transactionId,
-                                        userReason = reason,
-                                        applyAlways = applyAlways
-                                    )
+                                    runCatching {
+                                        repository.confirmVerifyReasonItem(
+                                            transactionId = head.transactionId,
+                                            userReason = reason,
+                                            applyAlways = applyAlways
+                                        )
+                                    }
                                     VerifyReasonNotificationHelper.cancelVerifyNotification(
                                         this@VerifyReasonPopupActivity,
                                         head.transactionId
                                     )
-                                    if (pendingQueue.size <= 1) {
+                                    if (loadedQueue.size <= 1) {
                                         finish()
                                     }
                                 }
                             },
                             onLater = {
                                 scope.launch {
-                                    repository.markVerifyReasonLater(head.id)
+                                    runCatching { repository.markVerifyReasonLater(head.id) }
                                     VerifyReasonNotificationHelper.cancelVerifyNotification(
                                         this@VerifyReasonPopupActivity,
                                         head.transactionId
                                     )
-                                    if (pendingQueue.size <= 1) {
+                                    if (loadedQueue.size <= 1) {
                                         finish()
                                     }
                                 }
@@ -128,7 +133,7 @@ class VerifyReasonPopupActivity : FragmentActivity() {
                                     putExtra(VerifyReasonNotificationHelper.EXTRA_OPEN_VERIFY_REASON_QUEUE, true)
                                     putExtra(VerifyReasonNotificationHelper.EXTRA_VERIFY_TX_ID, head.transactionId)
                                 }
-                                startActivity(openMain)
+                                runCatching { startActivity(openMain) }
                                 finish()
                             },
                             modifier = Modifier.fillMaxWidth()
