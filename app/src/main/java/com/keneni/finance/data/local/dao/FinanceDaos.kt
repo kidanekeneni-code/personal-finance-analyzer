@@ -23,6 +23,7 @@ import com.keneni.finance.data.local.entity.SimProfileEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
+import com.keneni.finance.data.local.entity.VerifyReasonQueueEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -531,5 +532,54 @@ interface SavingsContributionDao {
 
     @Query("DELETE FROM savings_contributions")
     suspend fun deleteAllContributions()
+}
+
+@Dao
+interface VerifyReasonQueueDao {
+    @Query("SELECT * FROM verify_reason_queue WHERE status IN ('PENDING', 'LATER') ORDER BY createdAt ASC, id ASC")
+    fun observeActiveQueue(): Flow<List<VerifyReasonQueueEntity>>
+
+    @Query("SELECT * FROM verify_reason_queue WHERE status = 'PENDING' ORDER BY createdAt ASC, id ASC")
+    fun observePendingQueue(): Flow<List<VerifyReasonQueueEntity>>
+
+    @Query("SELECT * FROM verify_reason_queue WHERE status IN ('PENDING', 'LATER') ORDER BY createdAt ASC, id ASC")
+    suspend fun getActiveQueueSnapshot(): List<VerifyReasonQueueEntity>
+
+    @Query("SELECT * FROM verify_reason_queue WHERE status = 'PENDING' ORDER BY createdAt ASC, id ASC")
+    suspend fun getPendingQueueSnapshot(): List<VerifyReasonQueueEntity>
+
+    @Query("SELECT * FROM verify_reason_queue WHERE transactionId = :transactionId LIMIT 1")
+    suspend fun findByTransactionId(transactionId: Long): VerifyReasonQueueEntity?
+
+    @Query("SELECT * FROM verify_reason_queue WHERE dedupeKey = :dedupeKey LIMIT 1")
+    suspend fun findByDedupeKey(dedupeKey: String): VerifyReasonQueueEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(item: VerifyReasonQueueEntity): Long
+
+    @Query("UPDATE verify_reason_queue SET status = :status, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateStatus(id: Long, status: String, updatedAt: Long = System.currentTimeMillis())
+
+    @Query("UPDATE verify_reason_queue SET status = :status, detectedReason = :confirmedReason, updatedAt = :updatedAt WHERE transactionId = :transactionId")
+    suspend fun markConfirmedByTransactionId(
+        transactionId: Long,
+        status: String = VerifyReasonQueueEntity.STATUS_CONFIRMED,
+        confirmedReason: String,
+        updatedAt: Long = System.currentTimeMillis()
+    )
+
+    @Query("UPDATE verify_reason_queue SET simProfileId = :targetSimProfileId, simName = :targetSimName, isFriendOrSecondarySim = :isFriendOrSecondary WHERE simProfileId = :sourceSimProfileId")
+    suspend fun moveForSim(
+        sourceSimProfileId: Long,
+        targetSimProfileId: Long,
+        targetSimName: String,
+        isFriendOrSecondary: Boolean
+    )
+
+    @Query("DELETE FROM verify_reason_queue WHERE simProfileId = :simProfileId")
+    suspend fun deleteForSim(simProfileId: Long)
+
+    @Query("DELETE FROM verify_reason_queue")
+    suspend fun deleteAll()
 }
 

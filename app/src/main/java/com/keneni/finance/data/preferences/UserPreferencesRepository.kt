@@ -10,6 +10,9 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.keneni.finance.security.LockTimeout
+import com.keneni.finance.security.SecurityMethod
+import com.keneni.finance.security.VerifyPopupMode
 import com.keneni.finance.sms.DetectedAccountBalance
 import com.keneni.finance.sms.SmsBankSender
 import kotlinx.coroutines.flow.Flow
@@ -37,7 +40,20 @@ data class UserPreferences(
     val lastHandledVersionCode: Int = 0,
     val lastScanEpochMillis: Long = 0L,
     val lastScanProviderSummary: String = "",
-    val reserveSavingsInRunway: Boolean = true
+    val reserveSavingsInRunway: Boolean = true,
+    // v1.1.7 App Security (strictly OFF by default for existing & new users)
+    val securityMethod: SecurityMethod = SecurityMethod.OFF,
+    val securityHashBase64: String = "",
+    val securitySaltBase64: String = "",
+    val securityTimeout: LockTimeout = LockTimeout.IMMEDIATELY,
+    val biometricsEnabled: Boolean = false,
+    val failedUnlockAttempts: Int = 0,
+    val lockoutUntilEpochMillis: Long = 0L,
+    val hasDismissedSecurityNote: Boolean = false,
+    // v1.1.7 New Message Verify Reason Popup
+    val verifyPopupEnabled: Boolean = true,
+    val verifyPopupMode: VerifyPopupMode = VerifyPopupMode.EVERY_TRANSACTION,
+    val verifyPopupOverlayEnabled: Boolean = false
 ) {
     fun isAccountHidden(sender: SmsBankSender, simProfileId: Long = 1L): Boolean =
         accountVisibilityKey(sender, simProfileId) in hiddenAccountIds
@@ -106,6 +122,17 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
         val LAST_SCAN_EPOCH_MILLIS = longPreferencesKey("last_scan_epoch_millis")
         val LAST_SCAN_PROVIDER_SUMMARY = stringPreferencesKey("last_scan_provider_summary")
         val RESERVE_SAVINGS_IN_RUNWAY = booleanPreferencesKey("reserve_savings_in_runway")
+        val SECURITY_METHOD = stringPreferencesKey("security_method")
+        val SECURITY_HASH = stringPreferencesKey("security_hash")
+        val SECURITY_SALT = stringPreferencesKey("security_salt")
+        val SECURITY_TIMEOUT = stringPreferencesKey("security_timeout")
+        val BIOMETRICS_ENABLED = booleanPreferencesKey("biometrics_enabled")
+        val FAILED_UNLOCK_ATTEMPTS = intPreferencesKey("failed_unlock_attempts")
+        val LOCKOUT_UNTIL_MILLIS = longPreferencesKey("lockout_until_millis")
+        val DISMISSED_SECURITY_NOTE = booleanPreferencesKey("dismissed_security_note")
+        val VERIFY_POPUP_ENABLED = booleanPreferencesKey("verify_popup_enabled")
+        val VERIFY_POPUP_MODE = stringPreferencesKey("verify_popup_mode")
+        val VERIFY_POPUP_OVERLAY_ENABLED = booleanPreferencesKey("verify_popup_overlay_enabled")
     }
 
     val userPreferences: Flow<UserPreferences> = dataStore.data.map { prefs ->
@@ -114,6 +141,23 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
             .map { UserPreferences.normalizeAccountKey(it) }
             .filter { it.isNotEmpty() }
             .toSet()
+        val parsedMethod = prefs[Keys.SECURITY_METHOD]
+            ?.let { raw -> SecurityMethod.entries.firstOrNull { it.name == raw } }
+            ?: SecurityMethod.OFF
+        val parsedHash = prefs[Keys.SECURITY_HASH] ?: ""
+        val parsedSalt = prefs[Keys.SECURITY_SALT] ?: ""
+        val effectiveMethod = if (parsedMethod != SecurityMethod.OFF && (parsedHash.isBlank() || parsedSalt.isBlank())) {
+            SecurityMethod.OFF
+        } else {
+            parsedMethod
+        }
+        val parsedTimeout = prefs[Keys.SECURITY_TIMEOUT]
+            ?.let { raw -> LockTimeout.entries.firstOrNull { it.name == raw } }
+            ?: LockTimeout.IMMEDIATELY
+        val parsedPopupMode = prefs[Keys.VERIFY_POPUP_MODE]
+            ?.let { raw -> VerifyPopupMode.entries.firstOrNull { it.name == raw } }
+            ?: VerifyPopupMode.EVERY_TRANSACTION
+
         UserPreferences(
             currencyCode = prefs[Keys.CURRENCY_CODE] ?: UserPreferences.DEFAULT_CURRENCY,
             isDarkTheme = prefs[Keys.IS_DARK_THEME] ?: true,
@@ -132,7 +176,18 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
             lastHandledVersionCode = prefs[Keys.LAST_HANDLED_VERSION_CODE] ?: 0,
             lastScanEpochMillis = prefs[Keys.LAST_SCAN_EPOCH_MILLIS] ?: 0L,
             lastScanProviderSummary = prefs[Keys.LAST_SCAN_PROVIDER_SUMMARY] ?: "",
-            reserveSavingsInRunway = prefs[Keys.RESERVE_SAVINGS_IN_RUNWAY] ?: true
+            reserveSavingsInRunway = prefs[Keys.RESERVE_SAVINGS_IN_RUNWAY] ?: true,
+            securityMethod = effectiveMethod,
+            securityHashBase64 = parsedHash,
+            securitySaltBase64 = parsedSalt,
+            securityTimeout = parsedTimeout,
+            biometricsEnabled = (prefs[Keys.BIOMETRICS_ENABLED] ?: false) && effectiveMethod != SecurityMethod.OFF,
+            failedUnlockAttempts = prefs[Keys.FAILED_UNLOCK_ATTEMPTS] ?: 0,
+            lockoutUntilEpochMillis = prefs[Keys.LOCKOUT_UNTIL_MILLIS] ?: 0L,
+            hasDismissedSecurityNote = prefs[Keys.DISMISSED_SECURITY_NOTE] ?: false,
+            verifyPopupEnabled = prefs[Keys.VERIFY_POPUP_ENABLED] ?: true,
+            verifyPopupMode = parsedPopupMode,
+            verifyPopupOverlayEnabled = prefs[Keys.VERIFY_POPUP_OVERLAY_ENABLED] ?: false
         )
     }
 
@@ -299,6 +354,84 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
     suspend fun setReserveSavingsInRunway(reserve: Boolean) {
         dataStore.edit { prefs ->
             prefs[Keys.RESERVE_SAVINGS_IN_RUNWAY] = reserve
+        }
+    }
+
+    suspend fun saveAppLockSecret(
+        method: SecurityMethod,
+        hashBase64: String,
+        saltBase64: String,
+        biometricsEnabled: Boolean
+    ) {
+        dataStore.edit { prefs ->
+            prefs[Keys.SECURITY_METHOD] = method.name
+            prefs[Keys.SECURITY_HASH] = hashBase64
+            prefs[Keys.SECURITY_SALT] = saltBase64
+            prefs[Keys.BIOMETRICS_ENABLED] = biometricsEnabled && method != SecurityMethod.OFF
+            prefs[Keys.FAILED_UNLOCK_ATTEMPTS] = 0
+            prefs[Keys.LOCKOUT_UNTIL_MILLIS] = 0L
+            prefs[Keys.DISMISSED_SECURITY_NOTE] = true
+        }
+    }
+
+    suspend fun clearAppLockSecurity() {
+        dataStore.edit { prefs ->
+            prefs[Keys.SECURITY_METHOD] = SecurityMethod.OFF.name
+            prefs.remove(Keys.SECURITY_HASH)
+            prefs.remove(Keys.SECURITY_SALT)
+            prefs[Keys.BIOMETRICS_ENABLED] = false
+            prefs[Keys.FAILED_UNLOCK_ATTEMPTS] = 0
+            prefs[Keys.LOCKOUT_UNTIL_MILLIS] = 0L
+        }
+    }
+
+    suspend fun setSecurityTimeout(timeout: LockTimeout) {
+        dataStore.edit { prefs ->
+            prefs[Keys.SECURITY_TIMEOUT] = timeout.name
+        }
+    }
+
+    suspend fun setBiometricsEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[Keys.BIOMETRICS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun recordUnlockFailure(attempts: Int, lockoutUntilMillis: Long) {
+        dataStore.edit { prefs ->
+            prefs[Keys.FAILED_UNLOCK_ATTEMPTS] = attempts
+            prefs[Keys.LOCKOUT_UNTIL_MILLIS] = lockoutUntilMillis
+        }
+    }
+
+    suspend fun resetUnlockFailures() {
+        dataStore.edit { prefs ->
+            prefs[Keys.FAILED_UNLOCK_ATTEMPTS] = 0
+            prefs[Keys.LOCKOUT_UNTIL_MILLIS] = 0L
+        }
+    }
+
+    suspend fun dismissSecurityNote() {
+        dataStore.edit { prefs ->
+            prefs[Keys.DISMISSED_SECURITY_NOTE] = true
+        }
+    }
+
+    suspend fun setVerifyPopupEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[Keys.VERIFY_POPUP_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setVerifyPopupMode(mode: VerifyPopupMode) {
+        dataStore.edit { prefs ->
+            prefs[Keys.VERIFY_POPUP_MODE] = mode.name
+        }
+    }
+
+    suspend fun setVerifyPopupOverlayEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[Keys.VERIFY_POPUP_OVERLAY_ENABLED] = enabled
         }
     }
 

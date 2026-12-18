@@ -20,10 +20,16 @@ import com.keneni.finance.data.local.entity.SimProfileEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
+import com.keneni.finance.data.local.entity.VerifyReasonQueueEntity
 import com.keneni.finance.data.preferences.UserPreferences
 import com.keneni.finance.data.preferences.UserPreferencesRepository
 import com.keneni.finance.data.repository.FinanceRepository
 import com.keneni.finance.data.repository.FinanceRepository.CategoryMutationResult
+import com.keneni.finance.security.AppLockSession
+import com.keneni.finance.security.LockTimeout
+import com.keneni.finance.security.SecurityCryptoManager
+import com.keneni.finance.security.SecurityMethod
+import com.keneni.finance.security.VerifyPopupMode
 import com.keneni.finance.sms.AccountMovement
 import com.keneni.finance.sms.DetectedAccountBalance
 import com.keneni.finance.sms.ParsedAccountHistory
@@ -34,6 +40,7 @@ import com.keneni.finance.sms.SimSubscriptionHelper
 import com.keneni.finance.sms.SmsBankSender
 import com.keneni.finance.sms.SmsInboxScanner
 import com.keneni.finance.sms.SmsTransactionReceiver
+import com.keneni.finance.sms.VerifyReasonNotificationHelper
 import com.keneni.finance.ui.components.CategorySlice
 import com.keneni.finance.ui.components.MonthlyChartPoint
 import com.keneni.finance.ui.util.AccountBalanceCalculator
@@ -96,7 +103,17 @@ data class SettingsUiState(
     val learnedPatterns: List<LearnedReasonPatternEntity> = emptyList(),
     val lastScanEpochMillis: Long = 0L,
     val lastScanProviderSummary: String = "",
-    val activeSimProfileId: Long = SimProfileEntity.MAIN_SIM_ID
+    val activeSimProfileId: Long = SimProfileEntity.MAIN_SIM_ID,
+    // v1.1.7 App Security & Verify Popup
+    val securityMethod: SecurityMethod = SecurityMethod.OFF,
+    val securityTimeout: LockTimeout = LockTimeout.IMMEDIATELY,
+    val biometricsEnabled: Boolean = false,
+    val failedUnlockAttempts: Int = 0,
+    val lockoutUntilEpochMillis: Long = 0L,
+    val hasDismissedSecurityNote: Boolean = false,
+    val verifyPopupEnabled: Boolean = true,
+    val verifyPopupMode: VerifyPopupMode = VerifyPopupMode.EVERY_TRANSACTION,
+    val verifyPopupOverlayEnabled: Boolean = false
 ) {
     val hasAnyHiddenBalance: Boolean
         get() = isTotalBalanceHidden || hiddenAccountIds.isNotEmpty()
@@ -145,7 +162,16 @@ class AppSettingsViewModel(
             learnedPatterns = extra.learnedPatterns,
             lastScanEpochMillis = prefs.lastScanEpochMillis,
             lastScanProviderSummary = prefs.lastScanProviderSummary,
-            activeSimProfileId = extra.activeSimId
+            activeSimProfileId = extra.activeSimId,
+            securityMethod = prefs.securityMethod,
+            securityTimeout = prefs.securityTimeout,
+            biometricsEnabled = prefs.biometricsEnabled,
+            failedUnlockAttempts = prefs.failedUnlockAttempts,
+            lockoutUntilEpochMillis = prefs.lockoutUntilEpochMillis,
+            hasDismissedSecurityNote = prefs.hasDismissedSecurityNote,
+            verifyPopupEnabled = prefs.verifyPopupEnabled,
+            verifyPopupMode = prefs.verifyPopupMode,
+            verifyPopupOverlayEnabled = prefs.verifyPopupOverlayEnabled
         )
     }
         .conflate()
@@ -383,6 +409,126 @@ class AppSettingsViewModel(
         }
         return result
     }
+
+    // ---------------- v1.1.7 App Security & Verify Popup ----------------
+
+    fun setupAppLock(
+        method: SecurityMethod,
+        secret: String,
+        enableBiometrics: Boolean
+    ) {
+        viewModelScope.launch(Dispatchers.Default) {
+            if (method == SecurityMethod.OFF) {
+                preferencesRepository.clearAppLockSecurity()
+                AppLockSession.markUnlocked()
+                return@launch
+            }
+            if (SecurityCryptoManager.validateSecretFormat(method, secret) != null) return@launch
+            val hashed = SecurityCryptoManager.hashSecret(secret)
+            preferencesRepository.saveAppLockSecret(
+                method = method,
+                hashBase64 = hashed.hashBase64,
+                saltBase64 = hashed.saltBase64,
+                biometricsEnabled = enableBiometrics
+            )
+            AppLockSession.markUnlocked()
+        }
+    }
+
+    fun disableAppLock() {
+        viewModelScope.launch {
+            preferencesRepository.clearAppLockSecurity()
+            AppLockSession.markUnlocked()
+        }
+    }
+
+    fun setSecurityTimeout(timeout: LockTimeout) {
+        viewModelScope.launch {
+            preferencesRepository.setSecurityTimeout(timeout)
+        }
+    }
+
+    fun setBiometricsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setBiometricsEnabled(enabled)
+        }
+    }
+
+    fun dismissSecurityNote() {
+        viewModelScope.launch {
+            preferencesRepository.dismissSecurityNote()
+        }
+    }
+
+    suspend fun verifyCurrentSecret(candidate: String): Boolean =
+        verifySecretAgainstStored(candidate)
+
+    suspend fun attemptUnlock(candidate: String): Boolean {
+        val ok = verifySecretAgainstStored(candidate)
+        if (ok) {
+            AppLockSession.markUnlocked()
+        }
+        return ok
+    }
+
+    fun unlockWithBiometrics() {
+        viewModelScope.launch {
+            preferencesRepository.resetUnlockFailures()
+            AppLockSession.markUnlocked()
+        }
+    }
+
+    fun resetAllDataDueToForgotLock() {
+        viewModelScope.launch {
+            repository.clearAllUserData()
+            preferencesRepository.clearAppLockSecurity()
+            AppLockSession.markUnlocked()
+        }
+    }
+
+    private suspend fun verifySecretAgainstStored(
+        candidate: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean = kotlinx.coroutines.withContext(Dispatchers.Default) {
+        val prefs = preferencesRepository.userPreferences.first()
+        if (prefs.securityMethod == SecurityMethod.OFF) return@withContext true
+        if (SecurityCryptoManager.remainingLockoutSeconds(prefs.lockoutUntilEpochMillis, nowMillis) > 0) {
+            return@withContext false
+        }
+        val matched = SecurityCryptoManager.verifySecret(
+            candidate = candidate,
+            storedHashBase64 = prefs.securityHashBase64,
+            storedSaltBase64 = prefs.securitySaltBase64
+        )
+        if (matched) {
+            preferencesRepository.resetUnlockFailures()
+            true
+        } else {
+            val attempts = prefs.failedUnlockAttempts + 1
+            val cooldown = SecurityCryptoManager.computeLockoutDurationMillis(attempts)
+            val until = if (cooldown > 0L) nowMillis + cooldown else 0L
+            preferencesRepository.recordUnlockFailure(attempts, until)
+            false
+        }
+    }
+
+    fun setVerifyPopupEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setVerifyPopupEnabled(enabled)
+        }
+    }
+
+    fun setVerifyPopupMode(mode: VerifyPopupMode) {
+        viewModelScope.launch {
+            preferencesRepository.setVerifyPopupMode(mode)
+        }
+    }
+
+    fun setVerifyPopupOverlayEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setVerifyPopupOverlayEnabled(enabled)
+        }
+    }
 }
 
 // ---------------- Dashboard ----------------
@@ -462,6 +608,12 @@ class DashboardViewModel(
     private val _accountHistoryBySim = MutableStateFlow<Map<Long, ParsedAccountHistory>>(emptyMap())
     private val _accountHistory = MutableStateFlow<ParsedAccountHistory?>(null)
     val accountHistory: StateFlow<ParsedAccountHistory?> = _accountHistory
+    val activeVerifyReasonQueue: StateFlow<List<VerifyReasonQueueEntity>> =
+        repository.activeVerifyReasonQueue.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
     private val isIncrementalScanInFlight = AtomicBoolean(false)
     @Volatile
     private var lastIncrementalCheckMillis: Long = 0L
@@ -957,6 +1109,33 @@ class DashboardViewModel(
     fun setTransactionExcludeFromRunway(transactionId: Long, exclude: Boolean) {
         viewModelScope.launch {
             repository.setTransactionExcludeFromRunway(transactionId, exclude)
+        }
+    }
+
+    fun confirmVerifyReason(
+        context: Context,
+        transactionId: Long,
+        userReason: String,
+        applyAlways: Boolean
+    ) {
+        viewModelScope.launch {
+            repository.confirmVerifyReasonItem(
+                transactionId = transactionId,
+                userReason = userReason,
+                applyAlways = applyAlways
+            )
+            VerifyReasonNotificationHelper.cancelVerifyNotification(context, transactionId)
+        }
+    }
+
+    fun markVerifyReasonLater(
+        context: Context,
+        queueId: Long,
+        transactionId: Long
+    ) {
+        viewModelScope.launch {
+            repository.markVerifyReasonLater(queueId)
+            VerifyReasonNotificationHelper.cancelVerifyNotification(context, transactionId)
         }
     }
 

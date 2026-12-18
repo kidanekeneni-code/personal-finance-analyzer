@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import android.provider.Telephony
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -19,6 +20,8 @@ import com.keneni.finance.data.local.entity.DetectedAccountCandidateEntity
 import com.keneni.finance.data.local.entity.SimProfileEntity
 import com.keneni.finance.data.preferences.UserPreferencesRepository
 import com.keneni.finance.data.repository.FinanceRepository
+import com.keneni.finance.security.AppLockSession
+import com.keneni.finance.security.SecurityMethod
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -174,7 +177,56 @@ class SmsTransactionReceiver : BroadcastReceiver() {
                             explicitSimProfileId = simProfile.id
                         )
                         if (imported > 0 && !simProfile.isHidden) {
-                            postSystemNotification(context, parsedMovement, simProfile)
+                            val prefs = prefsRepo.userPreferences.first()
+                            val queuedItem = repository.enqueueVerifyReasonForMovement(simProfile, parsedMovement)
+                            val canOverlay = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
+                            val decision = VerifyReasonTriggerEvaluator.evaluate(
+                                verifyPopupEnabled = prefs.verifyPopupEnabled,
+                                verifyPopupMode = prefs.verifyPopupMode,
+                                verifyPopupOverlayEnabled = prefs.verifyPopupOverlayEnabled,
+                                canDrawOverlays = canOverlay,
+                                importedCount = imported,
+                                movement = parsedMovement,
+                                simProfile = simProfile,
+                                queuedItem = queuedItem,
+                                securityMethod = prefs.securityMethod
+                            )
+                            if (decision.shouldTrigger && queuedItem != null) {
+                                when (decision.deliveryChannel) {
+                                    VerifyDeliveryChannel.OVERLAY -> {
+                                        val startedOverlay = runCatching {
+                                            context.startActivity(VerifyReasonPopupActivity.createIntent(context))
+                                        }.isSuccess
+                                        if (!startedOverlay) {
+                                            VerifyReasonNotificationHelper.postVerifyNotification(
+                                                context = context,
+                                                item = queuedItem,
+                                                currencyCode = prefs.currencyCode,
+                                                languageCode = prefs.languageCode,
+                                                redactDetails = decision.redactDetails
+                                            )
+                                        }
+                                    }
+                                    VerifyDeliveryChannel.HEADS_UP_NOTIFICATION -> {
+                                        VerifyReasonNotificationHelper.postVerifyNotification(
+                                            context = context,
+                                            item = queuedItem,
+                                            currencyCode = prefs.currencyCode,
+                                            languageCode = prefs.languageCode,
+                                            redactDetails = decision.redactDetails
+                                        )
+                                    }
+                                    VerifyDeliveryChannel.NONE -> Unit
+                                }
+                            } else {
+                                val redactRegular = AppLockSession.shouldRedactSensitivePopup(prefs.securityMethod)
+                                postSystemNotification(
+                                    context = context,
+                                    movement = parsedMovement,
+                                    simProfile = simProfile,
+                                    redactDetails = redactRegular
+                                )
+                            }
                             if (parsedMovement.isIncoming && !simProfile.isRemovedFromDevice) {
                                 val eligiblePair = repository.findEligibleIncomeForSavingsPromptAfterImport(
                                     simProfileId = simProfile.id,
@@ -182,14 +234,16 @@ class SmsTransactionReceiver : BroadcastReceiver() {
                                 )
                                 if (eligiblePair != null) {
                                     val (tx, goal) = eligiblePair
-                                    val currency = prefsRepo.userPreferences.first().currencyCode
-                                    postIncomeSavingsPromptNotification(
-                                        context = context,
-                                        transactionId = tx.id,
-                                        amount = tx.amount,
-                                        goalName = goal.name,
-                                        currencyCode = currency
-                                    )
+                                    val currency = prefs.currencyCode
+                                    if (!AppLockSession.shouldRedactSensitivePopup(prefs.securityMethod)) {
+                                        postIncomeSavingsPromptNotification(
+                                            context = context,
+                                            transactionId = tx.id,
+                                            amount = tx.amount,
+                                            goalName = goal.name,
+                                            currencyCode = currency
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -220,7 +274,8 @@ class SmsTransactionReceiver : BroadcastReceiver() {
     private fun postSystemNotification(
         context: Context,
         movement: ParsedSmsMovement,
-        simProfile: SimProfileEntity
+        simProfile: SimProfileEntity,
+        redactDetails: Boolean = false
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -239,25 +294,32 @@ class SmsTransactionReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        val sign = if (movement.isIncoming) "+" else "-"
-        val amtStr = String.format(java.util.Locale.US, "%.2f", movement.amount)
-        val simTag = SimIdentityUtils.scrubRawNumbers(simProfile.name)
-        val maskedHint = SimIdentityUtils.maskDigitsOnly(simProfile.maskedNumber)
-            ?.let { " ($it)" }
-            .orEmpty()
-        val reasonPart = movement.reason.takeIf { it.isNotBlank() }
-            ?.let { " · ${SimIdentityUtils.scrubRawNumbers(it)}" }
-            .orEmpty()
-
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("PocketNest · [$simTag] New ${movement.accountDisplayName} movement")
-            .setContentText("${sign}ETB $amtStr$reasonPart · $simTag$maskedHint")
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
-            .build()
 
-        notificationManager.notify(System.currentTimeMillis().toInt(), notification)
+        if (redactDetails) {
+            builder
+                .setContentTitle("PocketNest · New bank message")
+                .setContentText("Unlock PocketNest to view details.")
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+        } else {
+            val sign = if (movement.isIncoming) "+" else "-"
+            val amtStr = String.format(java.util.Locale.US, "%.2f", movement.amount)
+            val simTag = SimIdentityUtils.scrubRawNumbers(simProfile.name)
+            val maskedHint = SimIdentityUtils.maskDigitsOnly(simProfile.maskedNumber)
+                ?.let { " ($it)" }
+                .orEmpty()
+            val reasonPart = movement.reason.takeIf { it.isNotBlank() }
+                ?.let { " · ${SimIdentityUtils.scrubRawNumbers(it)}" }
+                .orEmpty()
+            builder
+                .setContentTitle("PocketNest · [$simTag] New ${movement.accountDisplayName} movement")
+                .setContentText("${sign}ETB $amtStr$reasonPart · $simTag$maskedHint")
+        }
+
+        notificationManager.notify(System.currentTimeMillis().toInt(), builder.build())
     }
 
     companion object {

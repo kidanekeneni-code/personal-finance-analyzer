@@ -21,6 +21,7 @@ import com.keneni.finance.data.local.dao.SavingsGoalDao
 import com.keneni.finance.data.local.dao.SimAccountDao
 import com.keneni.finance.data.local.dao.SimProfileDao
 import com.keneni.finance.data.local.dao.TransactionDao
+import com.keneni.finance.data.local.dao.VerifyReasonQueueDao
 import com.keneni.finance.data.local.entity.BudgetEntity
 import com.keneni.finance.data.local.entity.CategoryEntity
 import com.keneni.finance.data.local.entity.DetectedAccountCandidateEntity
@@ -36,6 +37,7 @@ import com.keneni.finance.data.local.entity.SavingsGoalEntity
 import com.keneni.finance.data.local.entity.SimAccountEntity
 import com.keneni.finance.data.local.entity.SimProfileEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
+import com.keneni.finance.data.local.entity.VerifyReasonQueueEntity
 
 @Database(
     entities = [
@@ -52,9 +54,10 @@ import com.keneni.finance.data.local.entity.TransactionEntity
         IgnoredSenderEntity::class,
         LearnedReasonPatternEntity::class,
         SavingsGoalEntity::class,
-        SavingsContributionEntity::class
+        SavingsContributionEntity::class,
+        VerifyReasonQueueEntity::class
     ],
-    version = 13,
+    version = 14,
     exportSchema = false
 )
 @TypeConverters(FinanceTypeConverters::class)
@@ -73,6 +76,7 @@ abstract class FinanceDatabase : RoomDatabase() {
     abstract fun learnedReasonPatternDao(): LearnedReasonPatternDao
     abstract fun savingsGoalDao(): SavingsGoalDao
     abstract fun savingsContributionDao(): SavingsContributionDao
+    abstract fun verifyReasonQueueDao(): VerifyReasonQueueDao
 
     companion object {
         private const val DATABASE_NAME = "personal_finance_analyzer.db"
@@ -395,6 +399,39 @@ abstract class FinanceDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `verify_reason_queue` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `transactionId` INTEGER NOT NULL,
+                        `dedupeKey` TEXT NOT NULL,
+                        `senderKey` TEXT NOT NULL,
+                        `bankDisplayName` TEXT NOT NULL,
+                        `amount` REAL NOT NULL,
+                        `isIncoming` INTEGER NOT NULL,
+                        `dateEpochMillis` INTEGER NOT NULL,
+                        `detectedReason` TEXT NOT NULL DEFAULT '',
+                        `reasonConfidence` TEXT NOT NULL DEFAULT 'NONE',
+                        `bodyPreview` TEXT NOT NULL DEFAULT '',
+                        `counterpartyMasked` TEXT DEFAULT NULL,
+                        `simProfileId` INTEGER NOT NULL DEFAULT 1,
+                        `simName` TEXT NOT NULL DEFAULT 'Main SIM',
+                        `isFriendOrSecondarySim` INTEGER NOT NULL DEFAULT 0,
+                        `status` TEXT NOT NULL DEFAULT 'PENDING',
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_verify_reason_queue_transactionId` ON `verify_reason_queue` (`transactionId`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_verify_reason_queue_dedupeKey` ON `verify_reason_queue` (`dedupeKey`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_verify_reason_queue_status` ON `verify_reason_queue` (`status`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_verify_reason_queue_simProfileId` ON `verify_reason_queue` (`simProfileId`)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: FinanceDatabase? = null
 
@@ -417,7 +454,8 @@ abstract class FinanceDatabase : RoomDatabase() {
                         MIGRATION_9_10,
                         MIGRATION_10_11,
                         MIGRATION_11_12,
-                        MIGRATION_12_13
+                        MIGRATION_12_13,
+                        MIGRATION_13_14
                     )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()

@@ -25,6 +25,7 @@ import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionSource
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
+import com.keneni.finance.data.local.entity.VerifyReasonQueueEntity
 import com.keneni.finance.sms.AccountBalancePoint
 import com.keneni.finance.sms.AccountMovement
 import com.keneni.finance.sms.CustomAccountMatchSpec
@@ -77,6 +78,7 @@ class FinanceRepository(
     private val learnedReasonPatternDao = database.learnedReasonPatternDao()
     private val savingsGoalDao = database.savingsGoalDao()
     private val savingsContributionDao = database.savingsContributionDao()
+    private val verifyReasonQueueDao = database.verifyReasonQueueDao()
 
     val allSimProfiles: Flow<List<SimProfileEntity>> = simProfileDao.observeAllSimProfiles()
     val allSimAccounts: Flow<List<SimAccountEntity>> = simAccountDao.observeAllSimAccounts()
@@ -100,6 +102,10 @@ class FinanceRepository(
         savingsGoalDao.observeAllGoals()
     val allSavingsContributions: Flow<List<SavingsContributionEntity>> =
         savingsContributionDao.observeAllContributions()
+    val activeVerifyReasonQueue: Flow<List<VerifyReasonQueueEntity>> =
+        verifyReasonQueueDao.observeActiveQueue()
+    val pendingVerifyReasonQueue: Flow<List<VerifyReasonQueueEntity>> =
+        verifyReasonQueueDao.observePendingQueue()
 
     private val _activeSimProfileId = MutableStateFlow(SimProfileEntity.MAIN_SIM_ID)
     val activeSimProfileId: StateFlow<Long> = _activeSimProfileId.asStateFlow()
@@ -1894,6 +1900,7 @@ class FinanceRepository(
                     ignoredSenderDao.deleteForSim(simProfileId)
                     savingsContributionDao.deleteForSim(simProfileId)
                     savingsGoalDao.deleteGoalsForSim(simProfileId)
+                    verifyReasonQueueDao.deleteForSim(simProfileId)
                     simProfileDao.deleteSimProfileById(simProfileId)
 
                     val fallback = remainingVisible.firstOrNull()
@@ -1970,6 +1977,12 @@ class FinanceRepository(
                 }
                 budgetDao.deleteBudgetsForSim(sourceSimProfileId)
                 ignoredSenderDao.deleteForSim(sourceSimProfileId)
+                verifyReasonQueueDao.moveForSim(
+                    sourceSimProfileId = sourceSimProfileId,
+                    targetSimProfileId = targetSimProfileId,
+                    targetSimName = SimIdentityUtils.scrubRawNumbers(target.name),
+                    isFriendOrSecondary = !target.isDefault
+                )
                 simProfileDao.deleteSimProfileById(sourceSimProfileId)
 
                 if (source.isDefault && !target.isUnknownBucket) {
@@ -3266,6 +3279,7 @@ class FinanceRepository(
                 transactionDao.deleteAllTransactions()
                 categoryDao.deleteAllCategories()
                 simAccountDao.deleteAllSimAccounts()
+                verifyReasonQueueDao.deleteAll()
 
                 if (validated.categories.isNotEmpty()) {
                     categoryDao.insertAll(validated.categories)
@@ -4257,6 +4271,132 @@ class FinanceRepository(
         val pendingSms: List<PendingSmsEntity>
     )
 
+    // -------------------------------------------------------------------------
+    // Live SMS Verify Reason Queue (v1.1.7)
+    // -------------------------------------------------------------------------
+
+    suspend fun findImportedTransactionForMovement(
+        simProfileId: Long,
+        movement: ParsedSmsMovement
+    ): TransactionEntity? = withContext(Dispatchers.IO) {
+        val targetType = if (movement.isIncoming) TransactionType.INCOME else TransactionType.EXPENSE
+        transactionDao.getAllTransactionsSnapshot()
+            .filter { tx ->
+                tx.source == TransactionSource.SMS &&
+                    tx.simProfileId == simProfileId &&
+                    tx.type == targetType &&
+                    abs(tx.amount - movement.amount) <= 0.01 &&
+                    abs(tx.dateEpochMillis - movement.dateEpochMillis) <= 5_000L &&
+                    (tx.accountKey.equals(movement.canonicalAccountKey, ignoreCase = true) ||
+                        tx.paymentMethod.equals(movement.accountDisplayName, ignoreCase = true))
+            }
+            .maxByOrNull { it.id }
+    }
+
+    suspend fun enqueueVerifyReasonForMovement(
+        simProfile: SimProfileEntity,
+        movement: ParsedSmsMovement
+    ): VerifyReasonQueueEntity? = withContext(Dispatchers.IO) {
+        val tx = findImportedTransactionForMovement(simProfile.id, movement) ?: return@withContext null
+        val safeSimName = SimIdentityUtils.scrubRawNumbers(simProfile.name)
+            .ifBlank { SimProfileEntity.MAIN_SIM_DEFAULT_NAME }
+        val simScopedDedupe = if (simProfile.id == SimProfileEntity.MAIN_SIM_ID) {
+            movement.dedupeKey
+        } else {
+            "SIM:${simProfile.id}:${movement.dedupeKey}"
+        }
+        val existingByTx = verifyReasonQueueDao.findByTransactionId(tx.id)
+        if (existingByTx != null) return@withContext existingByTx
+        val existingByDedupe = verifyReasonQueueDao.findByDedupeKey(simScopedDedupe)
+        if (existingByDedupe != null) return@withContext existingByDedupe
+
+        val now = System.currentTimeMillis()
+        val item = VerifyReasonQueueEntity(
+            transactionId = tx.id,
+            dedupeKey = simScopedDedupe,
+            senderKey = movement.canonicalAccountKey,
+            bankDisplayName = movement.accountDisplayName,
+            amount = movement.amount,
+            isIncoming = movement.isIncoming,
+            dateEpochMillis = movement.dateEpochMillis,
+            detectedReason = SimIdentityUtils.scrubRawNumbers(tx.note),
+            reasonConfidence = tx.reasonConfidence,
+            bodyPreview = SimIdentityUtils.scrubRawNumbers(movement.bodyPreview.take(180)),
+            counterpartyMasked = tx.counterpartyAccountMasked,
+            simProfileId = simProfile.id,
+            simName = safeSimName,
+            isFriendOrSecondarySim = !simProfile.isDefault || simProfile.isRemovedFromDevice || simProfile.isUnknownBucket,
+            status = VerifyReasonQueueEntity.STATUS_PENDING,
+            createdAt = now,
+            updatedAt = now
+        )
+        val insertedId = verifyReasonQueueDao.insertIgnore(item)
+        if (insertedId > 0L) {
+            item.copy(id = insertedId)
+        } else {
+            verifyReasonQueueDao.findByTransactionId(tx.id)
+                ?: verifyReasonQueueDao.findByDedupeKey(simScopedDedupe)
+        }
+    }
+
+    suspend fun getPendingVerifyQueueSnapshot(): List<VerifyReasonQueueEntity> = withContext(Dispatchers.IO) {
+        verifyReasonQueueDao.getPendingQueueSnapshot()
+    }
+
+    suspend fun getActiveVerifyQueueSnapshot(): List<VerifyReasonQueueEntity> = withContext(Dispatchers.IO) {
+        verifyReasonQueueDao.getActiveQueueSnapshot()
+    }
+
+    suspend fun confirmVerifyReasonItem(
+        transactionId: Long,
+        userReason: String,
+        applyAlways: Boolean = false,
+        alsoUpdatePastIds: List<Long> = emptyList()
+    ): Int = withContext(Dispatchers.IO) {
+        val clean = SimIdentityUtils.scrubRawNumbers(
+            ReasonCategoryClassifier.sanitizeReasonInput(userReason.trim())
+        )
+        if (clean.isBlank()) return@withContext 0
+        val updated = saveUserReasonHintAndPattern(
+            transactionId = transactionId,
+            userReason = clean,
+            applyAlways = applyAlways,
+            alsoUpdatePastIds = alsoUpdatePastIds
+        )
+        verifyReasonQueueDao.markConfirmedByTransactionId(
+            transactionId = transactionId,
+            status = VerifyReasonQueueEntity.STATUS_CONFIRMED,
+            confirmedReason = clean,
+            updatedAt = System.currentTimeMillis()
+        )
+        updated
+    }
+
+    suspend fun markVerifyReasonLater(queueId: Long) = withContext(Dispatchers.IO) {
+        verifyReasonQueueDao.updateStatus(
+            id = queueId,
+            status = VerifyReasonQueueEntity.STATUS_LATER,
+            updatedAt = System.currentTimeMillis()
+        )
+    }
+
+    suspend fun markVerifyReasonLaterByTransactionId(transactionId: Long) = withContext(Dispatchers.IO) {
+        val existing = verifyReasonQueueDao.findByTransactionId(transactionId) ?: return@withContext
+        verifyReasonQueueDao.updateStatus(
+            id = existing.id,
+            status = VerifyReasonQueueEntity.STATUS_LATER,
+            updatedAt = System.currentTimeMillis()
+        )
+    }
+
+    suspend fun markVerifyReasonDismissed(queueId: Long) = withContext(Dispatchers.IO) {
+        verifyReasonQueueDao.updateStatus(
+            id = queueId,
+            status = VerifyReasonQueueEntity.STATUS_DISMISSED,
+            updatedAt = System.currentTimeMillis()
+        )
+    }
+
     // Clear all user data (preserves default categories and resets SIM accounts cleanly)
     suspend fun clearAllUserData() = withContext(Dispatchers.IO) {
         database.withTransaction {
@@ -4272,6 +4412,7 @@ class FinanceRepository(
             learnedReasonPatternDao.deleteAllPatterns()
             savingsContributionDao.deleteAllContributions()
             savingsGoalDao.deleteAllGoals()
+            verifyReasonQueueDao.deleteAll()
             categoryDao.deleteCustomCategories()
             if (categoryDao.getCategoryCount() == 0) {
                 categoryDao.insertAll(DefaultCategories.allDefaults)

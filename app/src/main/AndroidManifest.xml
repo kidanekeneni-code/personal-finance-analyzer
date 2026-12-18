@@ -19,6 +19,10 @@
     <!-- Optional phone state permission to read SIM slot/carrier labels for dual SIM separation;
          the app works gracefully without it using SMS sub_id/extras and masked fingerprints. -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <!-- Optional biometric lock unlock -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Optional user-enabled on-screen reason verification popup; falls back cleanly to heads-up notification when denied/off -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
         android:name=".FinanceApplication"
@@ -42,6 +46,15 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".sms.VerifyReasonPopupActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/Theme.PocketNest.TransparentDialog"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- Protected by BROADCAST_SMS so only system telephony can deliver SMS_RECEIVED -->
         <receiver
             android:name=".sms.SmsTransactionReceiver"
@@ -52,6 +65,11 @@
                 <action android:name="android.provider.Telephony.SMS_RECEIVED" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name=".sms.VerifyReasonNotificationActionReceiver"
+            android:enabled="true"
+            android:exported="false" />
     </application>
 
 </manifest>

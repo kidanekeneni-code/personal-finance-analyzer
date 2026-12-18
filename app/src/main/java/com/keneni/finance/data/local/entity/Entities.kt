@@ -381,3 +381,40 @@ data class SavingsContributionEntity(
     val dateEpochMillis: Long = System.currentTimeMillis(),
     val note: String = ""
 )
+
+@Entity(
+    tableName = "verify_reason_queue",
+    indices = [
+        Index(value = ["transactionId"], unique = true),
+        Index(value = ["dedupeKey"], unique = true),
+        Index(value = ["status"]),
+        Index(value = ["simProfileId"])
+    ]
+)
+data class VerifyReasonQueueEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val transactionId: Long,
+    val dedupeKey: String,
+    val senderKey: String,
+    val bankDisplayName: String,
+    val amount: Double,
+    val isIncoming: Boolean,
+    val dateEpochMillis: Long,
+    val detectedReason: String = "",
+    val reasonConfidence: String = TransactionEntity.REASON_CONFIDENCE_NONE,
+    val bodyPreview: String = "",
+    val counterpartyMasked: String? = null,
+    val simProfileId: Long = SimProfileEntity.MAIN_SIM_ID,
+    val simName: String = SimProfileEntity.MAIN_SIM_DEFAULT_NAME,
+    val isFriendOrSecondarySim: Boolean = false,
+    val status: String = STATUS_PENDING,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+) {
+    companion object {
+        const val STATUS_PENDING = "PENDING"
+        const val STATUS_LATER = "LATER"
+        const val STATUS_CONFIRMED = "CONFIRMED"
+        const val STATUS_DISMISSED = "DISMISSED"
+    }
+}

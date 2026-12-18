@@ -134,6 +134,6 @@ class FinanceApplication : Application() {
     }
 
     companion object {
-        const val CURRENT_APP_VERSION_CODE = 17
+        const val CURRENT_APP_VERSION_CODE = 18
     }
 }

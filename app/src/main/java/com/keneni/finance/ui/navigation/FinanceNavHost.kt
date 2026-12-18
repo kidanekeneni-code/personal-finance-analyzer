@@ -337,6 +337,7 @@ fun FinanceAppShell(
     },
     pendingOpenAccountCandidates: Boolean = false,
     pendingOpenSavingsGoalId: Long? = null,
+    pendingOpenVerifyReasonQueue: Boolean = false,
     onConsumeDeepLinks: () -> Unit = {}
 ) {
     // Intercept back button when categories, detail, guide, settings, notifications open, or not on Home
@@ -358,13 +359,19 @@ fun FinanceAppShell(
         savingsViewModel.checkGoalOutcomes(context)
     }
 
-    LaunchedEffect(pendingOpenAccountCandidates, pendingOpenSavingsGoalId) {
+    var openVerifyQueueRequested by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pendingOpenAccountCandidates, pendingOpenSavingsGoalId, pendingOpenVerifyReasonQueue) {
         if (pendingOpenSavingsGoalId != null && pendingOpenSavingsGoalId > 0L) {
             navState.selectTab(FinanceTab.HOME)
             navState.openDetail(DetailDestination.Savings(initialResultGoalId = pendingOpenSavingsGoalId))
             onConsumeDeepLinks()
         } else if (pendingOpenAccountCandidates) {
             dashboardViewModel.resetDismissedCandidatesForDeepLink()
+            navState.selectTab(FinanceTab.HOME)
+            onConsumeDeepLinks()
+        } else if (pendingOpenVerifyReasonQueue) {
+            openVerifyQueueRequested = true
             navState.selectTab(FinanceTab.HOME)
             onConsumeDeepLinks()
         }
@@ -452,6 +459,8 @@ fun FinanceAppShell(
                             settingsViewModel = settingsViewModel,
                             notificationsViewModel = notificationsViewModel,
                             savingsViewModel = savingsViewModel,
+                            openVerifyQueueRequested = openVerifyQueueRequested,
+                            onConsumeVerifyQueueRequest = { openVerifyQueueRequested = false },
                             snackbarHostState = snackbarHostState,
                             scope = scope,
                             fadeMs = fadeMs
@@ -496,6 +505,8 @@ fun FinanceAppShell(
                             settingsViewModel = settingsViewModel,
                             notificationsViewModel = notificationsViewModel,
                             savingsViewModel = savingsViewModel,
+                            openVerifyQueueRequested = openVerifyQueueRequested,
+                            onConsumeVerifyQueueRequest = { openVerifyQueueRequested = false },
                             snackbarHostState = snackbarHostState,
                             scope = scope,
                             fadeMs = fadeMs
@@ -517,6 +528,8 @@ private fun FinanceContentArea(
     settingsViewModel: AppSettingsViewModel,
     notificationsViewModel: com.keneni.finance.ui.viewmodel.NotificationsViewModel,
     savingsViewModel: SavingsViewModel,
+    openVerifyQueueRequested: Boolean = false,
+    onConsumeVerifyQueueRequest: () -> Unit = {},
     snackbarHostState: SnackbarHostState,
     scope: kotlinx.coroutines.CoroutineScope,
     fadeMs: Int
@@ -749,7 +762,9 @@ private fun FinanceContentArea(
                     },
                     onOpenSavings = {
                         navState.openDetail(DetailDestination.Savings())
-                    }
+                    },
+                    openVerifyQueueRequested = openVerifyQueueRequested,
+                    onConsumeVerifyQueueRequest = onConsumeVerifyQueueRequest
                 )
                 FinanceTab.ACTIVITY -> TransactionsRoute(viewModel = transactionsViewModel)
                 FinanceTab.STATISTICS -> AnalyticsRoute(

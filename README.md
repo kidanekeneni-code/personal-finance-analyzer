@@ -1,4 +1,4 @@
-# PocketNest (v1.1.6)
+# PocketNest (v1.1.7)
 
 *(formerly Personal Finance Analyzer)*
 
@@ -12,11 +12,24 @@
 
 **PocketNest** is designed to deliver crystal-clear visibility into your personal cashflow without complexity, account logins, subscriptions, or cloud tracking. All financial records and settings reside exclusively on your physical device.
 
-- **Application ID**: `com.keneni.finance` *(kept unchanged so v1.1.6 updates seamlessly over v1.1.5 with all local data preserved)*
-- **Version**: `1.1.6` (versionCode `17`)
+- **Application ID**: `com.keneni.finance` *(kept unchanged so v1.1.7 updates seamlessly over v1.1.6 with all local data preserved)*
+- **Version**: `1.1.7` (versionCode `18`)
 - **Target OS**: Android 8.0+ (API level 26+)
 - **Primary Currency**: Ethiopian Birr (ETB)
 - **Demo Asset**: [`docs/demo/intro-video.mp4`](docs/demo/intro-video.mp4) *(Demo animation preview; trim to 4–5s if converting to GIF)*
+
+---
+
+## What's New in v1.1.7
+
+1. **Optional App Security Lock (`Settings → Security`, strictly OFF by default)**:
+   - Choose your preferred primary lock — **Off**, **Pattern** (3×3 grid, min 4 dots), **PIN** (4–6 digits), or **Password** (min 6 characters) — with optional **Biometrics (fingerprint)** unlock using Android's `BiometricPrompt` (and PIN/Pattern/Password or device-credential fallback). Existing and new installs stay **Off** with only a gentle dismissible Settings note and never force or lock users out on upgrade.
+   - **Device-Only Salted Cryptography & Privacy**: Locks are stored solely as salted `PBKDF2WithHmacSHA256` hashes (120,000 iterations, 16-byte `SecureRandom` salt, constant-time compare) in DataStore — plaintext secrets are never stored or logged. Turning lock on sets `FLAG_SECURE` dynamically to hide balances in the Android recent-apps switcher.
+   - **Safe Backoff & Honest Recovery**: Setup confirms twice; changing or turning off lock verifies the current lock first. Wrong unlock attempts trigger progressive temporary cooldowns (15s → 30s → 60s → 120s) without ever wiping user data. **Forgot lock?** clearly warns there is no backdoor, offers biometric/device unlock if active, or an explicit double-confirmed **Reset app data** option. Available in **English**, **አማርኛ**, and **Wellega Afaan Oromoo**.
+2. **New Message Verify Reason Popup (`Settings → Verify reason on new bank SMS`)**:
+   - When a live bank or Telebirr transaction SMS imports (excluding OTPs, promos, personal chats, duplicates, and hidden SIMs), PocketNest queues it cleanly (`verify_reason_queue`, Room schema v14 with zero-loss `MIGRATION_13_14`) and lets you confirm or edit the name-only reason, tap quick chips (`Coffee`, `Internet`, `Transport`, `Food`, `Lunch`, `Breakfast`, `Airtime`), choose **Only this one** or **Always for similar**, or tap **Later** (keeping a gentle in-app Home reminder banner).
+   - **Friend / Secondary SIM Awareness**: Transactions arriving on a non-main or removed SIM display a clear SIM warning badge.
+   - **Honest Android Delivery & Lock-Screen Redaction**: Uses a high-priority heads-up notification with inline quick-reply (`RemoteInput`) by default, plus an optional **Popup on screen** overlay card when enabled and granted `Settings.canDrawOverlays` permission (automatically falling back to heads-up notifications if not permitted). When App Lock is enabled and locked, both overlay popups and notifications redact bank names, amounts, and reasons until unlocked.
 
 ---
 

@@ -81,6 +81,7 @@ import com.keneni.finance.data.local.entity.SimProfileEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
 import com.keneni.finance.data.local.entity.TransactionType
 import com.keneni.finance.data.local.entity.TransactionWithCategory
+import com.keneni.finance.data.local.entity.VerifyReasonQueueEntity
 import com.keneni.finance.sms.DetectedAccountBalance
 import com.keneni.finance.sms.SmsBankSender
 import com.keneni.finance.sms.accountDisplayName
@@ -100,6 +101,7 @@ import com.keneni.finance.ui.components.SimReinsertionMergeDialog
 import com.keneni.finance.ui.components.TransactionDetailSheet
 import com.keneni.finance.ui.components.TransactionEditorSheet
 import com.keneni.finance.ui.components.TransactionRowItem
+import com.keneni.finance.ui.components.VerifyReasonDialog
 import com.keneni.finance.ui.preview.SamplePreviewData
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
@@ -115,6 +117,7 @@ import com.keneni.finance.ui.util.HomeTransactionsPeriod
 import com.keneni.finance.ui.util.HomeUnifiedPeriodSummary
 import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.LocalV114Strings
+import com.keneni.finance.ui.util.LocalV117Strings
 import com.keneni.finance.ui.util.MoneyRunwaySummary
 import com.keneni.finance.ui.util.RankedTrendingReasonItem
 import com.keneni.finance.ui.util.SavingsGoalProgressSummary
@@ -139,11 +142,14 @@ fun DashboardRoute(
     onOpenDailyTransactions: (LocalDate, HomeTransactionsPeriod, DailyFilterType) -> Unit = { _, _, _ -> },
     onOpenTrendingList: (HomeTransactionsPeriod, DailyFilterType) -> Unit = { _, _ -> },
     onEditCategory: (String, TransactionType) -> Unit = { _, _ -> },
-    onOpenSavings: () -> Unit = {}
+    onOpenSavings: () -> Unit = {},
+    openVerifyQueueRequested: Boolean = false,
+    onConsumeVerifyQueueRequest: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val verifyQueue by viewModel.activeVerifyReasonQueue.collectAsStateWithLifecycle()
 
     fun checkReadSmsGranted(): Boolean =
         ContextCompat.checkSelfPermission(
@@ -255,7 +261,16 @@ fun DashboardRoute(
         onApplyIncomeToSavings = { txId, goalId, amount, note ->
             viewModel.applyIncomeToSavings(context, txId, goalId, amount, note)
         },
-        onDismissIncomeSavingsPrompt = viewModel::dismissIncomeSavingsPrompt
+        onDismissIncomeSavingsPrompt = viewModel::dismissIncomeSavingsPrompt,
+        verifyReasonQueue = verifyQueue,
+        openVerifyQueueRequested = openVerifyQueueRequested,
+        onConsumeVerifyQueueRequest = onConsumeVerifyQueueRequest,
+        onConfirmVerifyReason = { txId, reason, applyAlways ->
+            viewModel.confirmVerifyReason(context, txId, reason, applyAlways)
+        },
+        onMarkVerifyReasonLater = { queueId, txId ->
+            viewModel.markVerifyReasonLater(context, queueId, txId)
+        }
     )
 }
 
@@ -291,9 +306,33 @@ fun DashboardScreen(
     onSaveReasonHint: (Long, String, Boolean, List<Long>) -> Unit = { _, _, _, _ -> },
     onToggleExcludeFromRunway: (Long, Boolean) -> Unit = { _, _ -> },
     onApplyIncomeToSavings: (Long, Long, Double, String) -> Unit = { _, _, _, _ -> },
-    onDismissIncomeSavingsPrompt: (Long) -> Unit = {}
+    onDismissIncomeSavingsPrompt: (Long) -> Unit = {},
+    verifyReasonQueue: List<VerifyReasonQueueEntity> = emptyList(),
+    openVerifyQueueRequested: Boolean = false,
+    onConsumeVerifyQueueRequest: () -> Unit = {},
+    onConfirmVerifyReason: (Long, String, Boolean) -> Unit = { _, _, _ -> },
+    onMarkVerifyReasonLater: (Long, Long) -> Unit = { _, _ -> }
 ) {
     val strings = LocalStrings.current
+    val v117 = LocalV117Strings.current
+    var showAllActiveVerifyQueue by remember { mutableStateOf(false) }
+    LaunchedEffect(openVerifyQueueRequested) {
+        if (openVerifyQueueRequested) {
+            showAllActiveVerifyQueue = true
+            onConsumeVerifyQueueRequest()
+        }
+    }
+    val pendingVerifyItems = remember(verifyReasonQueue) {
+        verifyReasonQueue.filter { it.status == VerifyReasonQueueEntity.STATUS_PENDING }
+    }
+    val laterVerifyItems = remember(verifyReasonQueue) {
+        verifyReasonQueue.filter { it.status == VerifyReasonQueueEntity.STATUS_LATER }
+    }
+    val dialogVerifyQueue = if (showAllActiveVerifyQueue && verifyReasonQueue.isNotEmpty()) {
+        verifyReasonQueue
+    } else {
+        pendingVerifyItems
+    }
     val isTotalHidden = uiState.isTotalBalanceHidden
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var selectedDetailItem by remember { mutableStateOf<TransactionWithCategory?>(null) }
@@ -469,6 +508,36 @@ fun DashboardScreen(
             },
             onNotNow = {
                 onDismissIncomeSavingsPrompt(incomeTx.id)
+            }
+        )
+    } else if (
+        dialogVerifyQueue.isNotEmpty() &&
+        uiState.isPreferencesLoaded &&
+        uiState.hasCompletedHowToUseGuide
+    ) {
+        VerifyReasonDialog(
+            queue = dialogVerifyQueue,
+            currencyCode = uiState.currencyCode,
+            isDarkTheme = isDarkTheme,
+            onConfirmReason = { txId, reason, applyAlways ->
+                onConfirmVerifyReason(txId, reason, applyAlways)
+                if (dialogVerifyQueue.size <= 1) {
+                    showAllActiveVerifyQueue = false
+                }
+            },
+            onLater = { queueId ->
+                val match = dialogVerifyQueue.firstOrNull { it.id == queueId }
+                if (match != null) {
+                    onMarkVerifyReasonLater(queueId, match.transactionId)
+                }
+                showAllActiveVerifyQueue = false
+            },
+            onDismissAll = {
+                val head = dialogVerifyQueue.firstOrNull()
+                if (head != null && head.status == VerifyReasonQueueEntity.STATUS_PENDING) {
+                    onMarkVerifyReasonLater(head.id, head.transactionId)
+                }
+                showAllActiveVerifyQueue = false
             }
         )
     }
@@ -740,6 +809,46 @@ fun DashboardScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (laterVerifyItems.isNotEmpty()) {
+                item(key = "home_verify_later_reminder") {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (isDarkTheme) Color(0xFF202024) else Color(0xFFFFFFFF),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 22.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { showAllActiveVerifyQueue = true }
+                            .testTag("home_verify_later_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = v117.verifyPopupLaterReminderBanner(laterVerifyItems.size),
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = { showAllActiveVerifyQueue = true },
+                                modifier = Modifier.testTag("home_verify_later_review_button")
+                            ) {
+                                Text(
+                                    text = v117.verifyPopupReviewNowButton,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }

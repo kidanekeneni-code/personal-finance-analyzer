@@ -3,28 +3,38 @@ package com.keneni.finance
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.view.WindowManager
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.keneni.finance.security.AppLockSession
+import com.keneni.finance.security.SecurityMethod
 import com.keneni.finance.sms.SmsTransactionReceiver
+import com.keneni.finance.sms.VerifyReasonNotificationHelper
+import com.keneni.finance.ui.components.AppLockScreen
 import com.keneni.finance.ui.components.PaynoBackground
 import com.keneni.finance.ui.navigation.FinanceAppShell
 import com.keneni.finance.ui.screens.OnboardingScreen
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
 import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.LocalV114Strings
+import com.keneni.finance.ui.util.LocalV117Strings
 import com.keneni.finance.ui.util.LocalizationProvider
 import com.keneni.finance.ui.util.StartupPromptGate
 import com.keneni.finance.ui.util.V114Localization
+import com.keneni.finance.ui.util.V117Localization
 import com.keneni.finance.ui.viewmodel.AppSettingsViewModel
 import com.keneni.finance.ui.viewmodel.FinanceViewModelFactory
 
@@ -37,10 +47,13 @@ private enum class AppRootRoute {
     MAIN
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private var wasStoppedInBackground = false
     private var pendingOpenAccountCandidates by mutableStateOf(false)
     private var pendingOpenSavingsGoalId by mutableStateOf<Long?>(null)
+    private var pendingOpenVerifyReasonQueue by mutableStateOf(false)
+    private var latestSecurityMethod: SecurityMethod = SecurityMethod.OFF
+    private var latestSecurityTimeout = com.keneni.finance.security.LockTimeout.IMMEDIATELY
 
     private fun extractDeepLinkExtras(intent: Intent?) {
         if (intent == null) return
@@ -56,6 +69,9 @@ class MainActivity : ComponentActivity() {
             // Opening Home automatically shows the pending income-to-savings dialog for this transaction
             pendingOpenSavingsGoalId = null
         }
+        if (intent.getBooleanExtra(VerifyReasonNotificationHelper.EXTRA_OPEN_VERIFY_REASON_QUEUE, false)) {
+            pendingOpenVerifyReasonQueue = true
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -69,11 +85,13 @@ class MainActivity : ComponentActivity() {
         if (wasStoppedInBackground) {
             wasStoppedInBackground = false
             (application as? FinanceApplication)?.container?.financeRepository?.resetSessionDismissedCandidates()
+            AppLockSession.syncOnLaunchOrResume(latestSecurityMethod, latestSecurityTimeout)
         }
     }
 
     override fun onStop() {
         wasStoppedInBackground = true
+        AppLockSession.onAppBackgrounded()
         super.onStop()
     }
 
@@ -91,6 +109,23 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settingsViewModel: AppSettingsViewModel = viewModel(factory = viewModelFactory)
             val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+            val isAppLocked by AppLockSession.isLocked.collectAsStateWithLifecycle()
+
+            LaunchedEffect(settingsState.isPreferencesLoaded, settingsState.securityMethod, settingsState.securityTimeout) {
+                if (settingsState.isPreferencesLoaded) {
+                    latestSecurityMethod = settingsState.securityMethod
+                    latestSecurityTimeout = settingsState.securityTimeout
+                    AppLockSession.syncOnLaunchOrResume(
+                        securityMethod = settingsState.securityMethod,
+                        timeout = settingsState.securityTimeout
+                    )
+                    if (settingsState.securityMethod != SecurityMethod.OFF) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                }
+            }
 
             LaunchedEffect(settingsState.isDarkTheme) {
                 runCatching {
@@ -111,7 +146,8 @@ class MainActivity : ComponentActivity() {
             PersonalFinanceTheme(darkTheme = settingsState.isDarkTheme) {
                 CompositionLocalProvider(
                     LocalStrings provides LocalizationProvider.get(settingsState.languageCode),
-                    LocalV114Strings provides V114Localization.get(settingsState.languageCode)
+                    LocalV114Strings provides V114Localization.get(settingsState.languageCode),
+                    LocalV117Strings provides V117Localization.get(settingsState.languageCode)
                 ) {
                     val rootRoute = when {
                         !settingsState.isPreferencesLoaded -> AppRootRoute.LOADING
@@ -139,52 +175,72 @@ class MainActivity : ComponentActivity() {
                         else -> AppRootRoute.MAIN
                     }
 
-                    Crossfade(
-                        targetState = rootRoute,
-                        label = "root_route_crossfade"
-                    ) { route ->
-                        when (route) {
-                            AppRootRoute.LOADING -> {
-                                PaynoBackground {}
-                            }
-                            AppRootRoute.WELCOME_LANGUAGE -> {
-                                com.keneni.finance.ui.screens.WelcomeLanguageScreen(
-                                    onSelectLanguage = settingsViewModel::setLanguageCode,
-                                    isDarkTheme = settingsState.isDarkTheme
-                                )
-                            }
-                            AppRootRoute.ONBOARDING -> {
-                                OnboardingScreen(
-                                    onContinue = settingsViewModel::completeOnboarding
-                                )
-                            }
-                            AppRootRoute.WELCOME_NAME -> {
-                                com.keneni.finance.ui.screens.WelcomeNameScreen(
-                                    onSaveName = settingsViewModel::setUserName,
-                                    onSkip = settingsViewModel::skipNamePrompt,
-                                    isDarkTheme = settingsState.isDarkTheme
-                                )
-                            }
-                            AppRootRoute.HOW_TO_USE_GUIDE -> {
-                                com.keneni.finance.ui.screens.HowToUseGuideScreen(
-                                    languageCode = settingsState.languageCode,
-                                    onFinish = { settingsViewModel.setHowToUseGuideCompleted(true) },
-                                    onSkip = { settingsViewModel.setHowToUseGuideCompleted(true) },
-                                    isDarkTheme = settingsState.isDarkTheme
-                                )
-                            }
-                            AppRootRoute.MAIN -> {
-                                FinanceAppShell(
-                                    viewModelFactory = viewModelFactory,
-                                    settingsViewModel = settingsViewModel,
-                                    pendingOpenAccountCandidates = pendingOpenAccountCandidates,
-                                    pendingOpenSavingsGoalId = pendingOpenSavingsGoalId,
-                                    onConsumeDeepLinks = {
-                                        pendingOpenAccountCandidates = false
-                                        pendingOpenSavingsGoalId = null
+                    val showLockOverlay = settingsState.isPreferencesLoaded &&
+                        settingsState.securityMethod != SecurityMethod.OFF &&
+                        isAppLocked
+
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        if (!showLockOverlay) {
+                            Crossfade(
+                                targetState = rootRoute,
+                                label = "root_route_crossfade"
+                            ) { route ->
+                                when (route) {
+                                    AppRootRoute.LOADING -> {
+                                        PaynoBackground {}
                                     }
-                                )
+                                    AppRootRoute.WELCOME_LANGUAGE -> {
+                                        com.keneni.finance.ui.screens.WelcomeLanguageScreen(
+                                            onSelectLanguage = settingsViewModel::setLanguageCode,
+                                            isDarkTheme = settingsState.isDarkTheme
+                                        )
+                                    }
+                                    AppRootRoute.ONBOARDING -> {
+                                        OnboardingScreen(
+                                            onContinue = settingsViewModel::completeOnboarding
+                                        )
+                                    }
+                                    AppRootRoute.WELCOME_NAME -> {
+                                        com.keneni.finance.ui.screens.WelcomeNameScreen(
+                                            onSaveName = settingsViewModel::setUserName,
+                                            onSkip = settingsViewModel::skipNamePrompt,
+                                            isDarkTheme = settingsState.isDarkTheme
+                                        )
+                                    }
+                                    AppRootRoute.HOW_TO_USE_GUIDE -> {
+                                        com.keneni.finance.ui.screens.HowToUseGuideScreen(
+                                            languageCode = settingsState.languageCode,
+                                            onFinish = { settingsViewModel.setHowToUseGuideCompleted(true) },
+                                            onSkip = { settingsViewModel.setHowToUseGuideCompleted(true) },
+                                            isDarkTheme = settingsState.isDarkTheme
+                                        )
+                                    }
+                                    AppRootRoute.MAIN -> {
+                                        FinanceAppShell(
+                                            viewModelFactory = viewModelFactory,
+                                            settingsViewModel = settingsViewModel,
+                                            pendingOpenAccountCandidates = pendingOpenAccountCandidates,
+                                            pendingOpenSavingsGoalId = pendingOpenSavingsGoalId,
+                                            pendingOpenVerifyReasonQueue = pendingOpenVerifyReasonQueue,
+                                            onConsumeDeepLinks = {
+                                                pendingOpenAccountCandidates = false
+                                                pendingOpenSavingsGoalId = null
+                                                pendingOpenVerifyReasonQueue = false
+                                            }
+                                        )
+                                    }
+                                }
                             }
+                        } else {
+                            AppLockScreen(
+                                securityMethod = settingsState.securityMethod,
+                                biometricsEnabled = settingsState.biometricsEnabled,
+                                lockoutUntilEpochMillis = settingsState.lockoutUntilEpochMillis,
+                                isDarkTheme = settingsState.isDarkTheme,
+                                onAttemptUnlock = settingsViewModel::attemptUnlock,
+                                onBiometricUnlocked = settingsViewModel::unlockWithBiometrics,
+                                onResetAppData = settingsViewModel::resetAllDataDueToForgotLock
+                            )
                         }
                     }
                 }
@@ -192,3 +248,4 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+

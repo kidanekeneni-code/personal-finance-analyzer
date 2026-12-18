@@ -1,8 +1,11 @@
 package com.keneni.finance.ui.screens
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -98,11 +101,16 @@ import com.keneni.finance.R
 import com.keneni.finance.data.backup.ValidatedBackupData
 import com.keneni.finance.data.local.entity.LearnedReasonPatternEntity
 import com.keneni.finance.data.repository.FinanceRepository
+import com.keneni.finance.security.LockTimeout
+import com.keneni.finance.security.SecurityMethod
+import com.keneni.finance.security.VerifyPopupMode
 import com.keneni.finance.sms.RawSmsMessage
 import com.keneni.finance.ui.components.FinanceCard
 import com.keneni.finance.ui.components.LearnedPatternsOverlay
 import com.keneni.finance.ui.components.ManualSmsImportOverlay
+import com.keneni.finance.ui.components.SecuritySettingsSection
 import com.keneni.finance.ui.components.SimManagerOverlay
+import com.keneni.finance.ui.components.VerifyPopupSettingsSection
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.theme.LocalRichPathTokens
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
@@ -148,8 +156,12 @@ fun SettingsRoute(
             Manifest.permission.READ_SMS
         ) == PackageManager.PERMISSION_GRANTED
 
+    fun checkOverlayPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
+
     var hasSmsPermission by remember { mutableStateOf(checkReceiveSmsPermission()) }
     var hasReadSmsPermission by remember { mutableStateOf(checkReadSmsPermission()) }
+    var canDrawOverlays by remember { mutableStateOf(checkOverlayPermission()) }
     var smsStatusNotice by remember { mutableStateOf<String?>(null) }
 
     fun triggerRescanInbox() {
@@ -186,6 +198,7 @@ fun SettingsRoute(
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasSmsPermission = checkReceiveSmsPermission()
                 hasReadSmsPermission = checkReadSmsPermission()
+                canDrawOverlays = checkOverlayPermission()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -421,7 +434,30 @@ fun SettingsRoute(
             }
         },
         onUpdateLearnedPattern = viewModel::updateLearnedPattern,
-        onDeleteLearnedPattern = viewModel::deleteLearnedPattern
+        onDeleteLearnedPattern = viewModel::deleteLearnedPattern,
+        canDrawOverlays = canDrawOverlays,
+        onDismissSecurityNote = viewModel::dismissSecurityNote,
+        onVerifyCurrentSecret = viewModel::verifyCurrentSecret,
+        onSetupAppLock = viewModel::setupAppLock,
+        onDisableAppLock = viewModel::disableAppLock,
+        onSetSecurityTimeout = viewModel::setSecurityTimeout,
+        onToggleBiometrics = viewModel::setBiometricsEnabled,
+        onToggleVerifyPopup = viewModel::setVerifyPopupEnabled,
+        onSelectVerifyPopupMode = viewModel::setVerifyPopupMode,
+        onToggleVerifyOverlay = viewModel::setVerifyPopupOverlayEnabled,
+        onOpenOverlaySettings = {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                runCatching {
+                    val intent = Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:${context.packageName}")
+                    ).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                    }
+                    context.startActivity(intent)
+                }
+            }
+        }
     )
 }
 
@@ -484,7 +520,18 @@ fun SettingsScreen(
     onDeleteSimAndData: (Long) -> Unit = {},
     onMoveSimDataAndDelete: (Long, Long) -> Unit = { _, _ -> },
     onUpdateLearnedPattern: (LearnedReasonPatternEntity) -> Unit = {},
-    onDeleteLearnedPattern: (Long) -> Unit = {}
+    onDeleteLearnedPattern: (Long) -> Unit = {},
+    canDrawOverlays: Boolean = false,
+    onDismissSecurityNote: () -> Unit = {},
+    onVerifyCurrentSecret: suspend (String) -> Boolean = { true },
+    onSetupAppLock: (SecurityMethod, String, Boolean) -> Unit = { _, _, _ -> },
+    onDisableAppLock: () -> Unit = {},
+    onSetSecurityTimeout: (LockTimeout) -> Unit = {},
+    onToggleBiometrics: (Boolean) -> Unit = {},
+    onToggleVerifyPopup: (Boolean) -> Unit = {},
+    onSelectVerifyPopupMode: (VerifyPopupMode) -> Unit = {},
+    onToggleVerifyOverlay: (Boolean) -> Unit = {},
+    onOpenOverlaySettings: () -> Unit = {}
 ) {
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
@@ -1257,6 +1304,37 @@ fun SettingsScreen(
                             )
                         }
                     }
+                }
+
+                // 1a. Live SMS Reason Verification Popup & Android Overlay settings
+                item(key = "settings_verify_reason_popup") {
+                    VerifyPopupSettingsSection(
+                        verifyPopupEnabled = uiState.verifyPopupEnabled,
+                        verifyPopupMode = uiState.verifyPopupMode,
+                        verifyPopupOverlayEnabled = uiState.verifyPopupOverlayEnabled,
+                        canDrawOverlays = canDrawOverlays,
+                        onToggleVerifyPopupEnabled = onToggleVerifyPopup,
+                        onSelectVerifyPopupMode = onSelectVerifyPopupMode,
+                        onToggleOverlayEnabled = onToggleVerifyOverlay,
+                        onOpenOverlaySettings = onOpenOverlaySettings
+                    )
+                }
+
+                // 1a-sec. Optional App Security Lock (Off / Pattern / PIN / Password / Biometrics)
+                item(key = "settings_security_section") {
+                    SecuritySettingsSection(
+                        securityMethod = uiState.securityMethod,
+                        securityTimeout = uiState.securityTimeout,
+                        biometricsEnabled = uiState.biometricsEnabled,
+                        hasDismissedSecurityNote = uiState.hasDismissedSecurityNote,
+                        isDarkTheme = uiState.isDarkTheme,
+                        onDismissNote = onDismissSecurityNote,
+                        onVerifyCurrentSecret = onVerifyCurrentSecret,
+                        onSetupLock = onSetupAppLock,
+                        onDisableLock = onDisableAppLock,
+                        onChangeTimeout = onSetSecurityTimeout,
+                        onToggleBiometrics = onToggleBiometrics
+                    )
                 }
 
                 // 1b. Rescan SMS Inbox card with honest last-scan timestamp & per-provider counts
