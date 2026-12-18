@@ -10,8 +10,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,6 +46,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -84,6 +88,8 @@ import com.keneni.finance.data.local.entity.TransactionWithCategory
 import com.keneni.finance.data.local.entity.VerifyReasonQueueEntity
 import com.keneni.finance.sms.DetectedAccountBalance
 import com.keneni.finance.sms.SmsBankSender
+import com.keneni.finance.sms.SmsPermissionHelper
+import com.keneni.finance.sms.SmsPermissionStatus
 import com.keneni.finance.sms.accountDisplayName
 import com.keneni.finance.ui.components.AccountCreditCard
 import com.keneni.finance.ui.components.AccountMissingBalanceCreditCard
@@ -143,6 +149,7 @@ fun DashboardRoute(
     onOpenTrendingList: (HomeTransactionsPeriod, DailyFilterType) -> Unit = { _, _ -> },
     onEditCategory: (String, TransactionType) -> Unit = { _, _ -> },
     onOpenSavings: () -> Unit = {},
+    onOpenManualImport: () -> Unit = {},
     openVerifyQueueRequested: Boolean = false,
     onConsumeVerifyQueueRequest: () -> Unit = {}
 ) {
@@ -150,19 +157,45 @@ fun DashboardRoute(
     val appContext = remember(context) { context.applicationContext ?: context }
     val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val smsScanState by viewModel.smsScanState.collectAsStateWithLifecycle()
     val verifyQueue by viewModel.activeVerifyReasonQueue.collectAsStateWithLifecycle()
 
-    fun checkReadSmsGranted(): Boolean =
-        ContextCompat.checkSelfPermission(
-            appContext,
-            Manifest.permission.READ_SMS
-        ) == PackageManager.PERMISSION_GRANTED
-
-    // Synchronous permission check on frame 1 so the prompt never flashes if already granted.
-    var hasSmsPermission by remember { mutableStateOf(checkReadSmsGranted()) }
+    // Synchronous permission check on frame 1 so the prompt never flashes if already granted,
+    // and never falsely assumes granted after a deny or Restricted Settings auto-deny.
+    var hasReadSmsPermission by remember { mutableStateOf(SmsPermissionHelper.hasReadSmsPermission(appContext)) }
+    var hasReceiveSmsPermission by remember { mutableStateOf(SmsPermissionHelper.hasReceiveSmsPermission(appContext)) }
+    var shouldShowSmsRationale by remember { mutableStateOf(SmsPermissionHelper.shouldShowReadSmsRationale(context)) }
     var hasPausedOnce by remember { mutableStateOf(false) }
-    var smsPromptDismissedInSession by remember { mutableStateOf(false) }
-    var handledByPermissionCallback by remember { mutableStateOf(false) }
+    var hasPromptedThisSession by rememberSaveable { mutableStateOf(false) }
+    var skipNextOnResumeScan by remember { mutableStateOf(false) }
+
+    fun refreshPermissionSnapshot(triggerGrantScanIfNewlyGranted: Boolean) {
+        val wasRead = hasReadSmsPermission
+        val nowRead = SmsPermissionHelper.hasReadSmsPermission(appContext)
+        val nowReceive = SmsPermissionHelper.hasReceiveSmsPermission(appContext)
+        hasReadSmsPermission = nowRead
+        hasReceiveSmsPermission = nowReceive
+        shouldShowSmsRationale = SmsPermissionHelper.shouldShowReadSmsRationale(context)
+        if (!wasRead && nowRead && triggerGrantScanIfNewlyGranted) {
+            skipNextOnResumeScan = true
+            viewModel.onSmsPermissionGranted(appContext, enableLiveDetection = nowReceive)
+        } else if (wasRead && !nowRead) {
+            viewModel.onSmsPermissionRevoked()
+        }
+    }
+
+    val smsAppSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        refreshPermissionSnapshot(triggerGrantScanIfNewlyGranted = true)
+    }
+
+    fun openPhoneAppSettings() {
+        com.keneni.finance.security.AppLockSession.beginExternalFlow()
+        runCatching {
+            smsAppSettingsLauncher.launch(SmsPermissionHelper.createAppDetailsSettingsIntent(appContext))
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -171,10 +204,23 @@ fun DashboardRoute(
                     hasPausedOnce = true
                 }
                 Lifecycle.Event.ON_RESUME -> {
-                    val granted = checkReadSmsGranted()
-                    hasSmsPermission = granted
-                    if (granted && hasPausedOnce && !handledByPermissionCallback) {
-                        viewModel.refreshIncrementalOnEnter(appContext)
+                    val wasRead = hasReadSmsPermission
+                    val nowRead = SmsPermissionHelper.hasReadSmsPermission(appContext)
+                    val nowReceive = SmsPermissionHelper.hasReceiveSmsPermission(appContext)
+                    hasReadSmsPermission = nowRead
+                    hasReceiveSmsPermission = nowReceive
+                    shouldShowSmsRationale = SmsPermissionHelper.shouldShowReadSmsRationale(context)
+                    if (!wasRead && nowRead) {
+                        skipNextOnResumeScan = true
+                        viewModel.onSmsPermissionGranted(appContext, enableLiveDetection = nowReceive)
+                    } else if (wasRead && !nowRead) {
+                        viewModel.onSmsPermissionRevoked()
+                    } else if (nowRead && hasPausedOnce) {
+                        if (skipNextOnResumeScan) {
+                            skipNextOnResumeScan = false
+                        } else {
+                            viewModel.refreshIncrementalOnEnter(appContext)
+                        }
                     }
                 }
                 else -> Unit
@@ -189,56 +235,78 @@ fun DashboardRoute(
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
-        smsPromptDismissedInSession = true
-        val readGranted = (permissions[Manifest.permission.READ_SMS] == true) || checkReadSmsGranted()
-        hasSmsPermission = readGranted
+        hasPromptedThisSession = true
+        val readGranted = (permissions[Manifest.permission.READ_SMS] == true) ||
+            SmsPermissionHelper.hasReadSmsPermission(appContext)
+        val receiveGranted = (permissions[Manifest.permission.RECEIVE_SMS] == true) ||
+            SmsPermissionHelper.hasReceiveSmsPermission(appContext)
+        hasReadSmsPermission = readGranted
+        hasReceiveSmsPermission = receiveGranted
+        shouldShowSmsRationale = SmsPermissionHelper.shouldShowReadSmsRationale(context)
         if (readGranted) {
-            handledByPermissionCallback = true
-            viewModel.onSmsPermissionGranted(appContext)
+            skipNextOnResumeScan = true
+            viewModel.onSmsPermissionGranted(appContext, enableLiveDetection = receiveGranted)
         } else {
             viewModel.dismissSmsPermissionPrompt()
         }
     }
 
+    val permissionStatus = SmsPermissionHelper.resolveSmsPermissionStatus(
+        hasReadSms = hasReadSmsPermission,
+        hasReceiveSms = hasReceiveSmsPermission,
+        hasPromptedBefore = uiState.hasPromptedSmsPermissions || hasPromptedThisSession,
+        shouldShowRationale = shouldShowSmsRationale
+    )
+
     // Defer non-essential startup refresh until after the first Home frame renders
-    LaunchedEffect(hasSmsPermission) {
+    LaunchedEffect(hasReadSmsPermission) {
         withFrameNanos { }
         viewModel.refreshSimSubscriptions(appContext)
-        if (hasSmsPermission) {
-            if (handledByPermissionCallback) {
-                handledByPermissionCallback = false
+        if (hasReadSmsPermission) {
+            if (skipNextOnResumeScan) {
+                skipNextOnResumeScan = false
             } else {
                 viewModel.refreshIncrementalOnEnter(appContext)
             }
         }
     }
 
-    LaunchedEffect(hasSmsPermission, uiState.isPreferencesLoaded, uiState.hasPromptedSmsPermissions) {
-        if (hasSmsPermission && uiState.isPreferencesLoaded && !uiState.hasPromptedSmsPermissions) {
+    LaunchedEffect(hasReadSmsPermission, uiState.isPreferencesLoaded, uiState.hasPromptedSmsPermissions) {
+        if (hasReadSmsPermission && uiState.isPreferencesLoaded && !uiState.hasPromptedSmsPermissions) {
             viewModel.dismissSmsPermissionPrompt()
         }
     }
 
     DashboardScreen(
         uiState = uiState,
-        hasSmsPermission = hasSmsPermission || smsPromptDismissedInSession,
+        hasSmsPermission = permissionStatus.canReadInbox,
+        smsPermissionStatus = permissionStatus,
+        smsScanState = smsScanState,
+        hasPromptedSmsInSession = hasPromptedThisSession,
         unreadNotificationCount = unreadNotificationCount,
         isDarkTheme = isDarkTheme,
         onRequestSmsPermission = {
-            smsPromptDismissedInSession = true
-            viewModel.dismissSmsPermissionPrompt()
-            com.keneni.finance.security.AppLockSession.beginExternalFlow()
-            runCatching {
-                permissionLauncher.launch(
-                    arrayOf(
-                        Manifest.permission.READ_SMS,
-                        Manifest.permission.RECEIVE_SMS
+            if (permissionStatus == SmsPermissionStatus.PERMANENTLY_DENIED_OR_RESTRICTED) {
+                openPhoneAppSettings()
+            } else {
+                hasPromptedThisSession = true
+                viewModel.dismissSmsPermissionPrompt()
+                com.keneni.finance.security.AppLockSession.beginExternalFlow()
+                runCatching {
+                    permissionLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.READ_SMS,
+                            Manifest.permission.RECEIVE_SMS
+                        )
                     )
-                )
+                }
             }
         },
+        onOpenPhoneSettings = ::openPhoneAppSettings,
+        onRescanSmsInbox = { viewModel.rescanFullInboxFromHome(appContext) },
+        onOpenManualImport = onOpenManualImport,
         onDismissSmsPermissionPrompt = {
-            smsPromptDismissedInSession = true
+            hasPromptedThisSession = true
             viewModel.dismissSmsPermissionPrompt()
         },
         onSaveTransaction = viewModel::saveTransaction,
@@ -295,9 +363,15 @@ fun DashboardRoute(
 fun DashboardScreen(
     uiState: DashboardUiState,
     hasSmsPermission: Boolean = false,
+    smsPermissionStatus: SmsPermissionStatus = if (hasSmsPermission) SmsPermissionStatus.GRANTED else SmsPermissionStatus.NOT_REQUESTED,
+    smsScanState: DashboardViewModel.SmsScanUiState = DashboardViewModel.SmsScanUiState(),
+    hasPromptedSmsInSession: Boolean = false,
     unreadNotificationCount: Int = 0,
     isDarkTheme: Boolean = true,
     onRequestSmsPermission: () -> Unit = {},
+    onOpenPhoneSettings: () -> Unit = {},
+    onRescanSmsInbox: () -> Unit = {},
+    onOpenManualImport: () -> Unit = {},
     onDismissSmsPermissionPrompt: () -> Unit = {},
     onSaveTransaction: (TransactionEntity) -> Unit = {},
     onDeleteTransaction: (Long) -> Unit = {},
@@ -387,7 +461,7 @@ fun DashboardScreen(
     val shouldShowSmsDialog = StartupPromptGate.shouldShowSmsPermissionDialog(
         isPreferencesLoaded = uiState.isPreferencesLoaded,
         hasSmsPermission = hasSmsPermission,
-        hasPromptedSmsPermissions = uiState.hasPromptedSmsPermissions,
+        hasPromptedSmsPermissions = uiState.hasPromptedSmsPermissions || hasPromptedSmsInSession,
         hasChosenLanguage = uiState.hasChosenLanguage,
         hasCompletedNamePrompt = uiState.hasCompletedNamePrompt,
         hasCompletedHowToUseGuide = uiState.hasCompletedHowToUseGuide,
@@ -1073,9 +1147,14 @@ fun DashboardScreen(
             item(key = "home_my_accounts") {
                 MyAccountsCreditCardsSection(
                     hasSmsPermission = hasSmsPermission,
+                    permissionStatus = smsPermissionStatus,
+                    smsScanState = smsScanState,
                     uiState = uiState,
                     isDarkTheme = isDarkTheme,
                     onRequestSmsPermission = onRequestSmsPermission,
+                    onOpenPhoneSettings = onOpenPhoneSettings,
+                    onRescanSmsInbox = onRescanSmsInbox,
+                    onOpenManualImport = onOpenManualImport,
                     onToggleAccountBalanceHidden = onToggleAccountBalanceHidden,
                     onSelectAccount = onSelectAccount,
                     onViewAll = onSelectTotal
@@ -1211,21 +1290,27 @@ fun DashboardScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MyAccountsCreditCardsSection(
     hasSmsPermission: Boolean,
+    permissionStatus: SmsPermissionStatus,
+    smsScanState: DashboardViewModel.SmsScanUiState,
     uiState: DashboardUiState,
     isDarkTheme: Boolean,
     onRequestSmsPermission: () -> Unit,
+    onOpenPhoneSettings: () -> Unit,
+    onRescanSmsInbox: () -> Unit,
+    onOpenManualImport: () -> Unit,
     onToggleAccountBalanceHidden: (String) -> Unit,
     onSelectAccount: (SmsBankSender, String, String, String?, Long?) -> Unit,
     onViewAll: () -> Unit
 ) {
     val strings = LocalStrings.current
+    val v117 = LocalV117Strings.current
     val cardBg = if (isDarkTheme) Color(0xFF1B1B1E) else Color(0xFFFFFFFF)
     val cardBorder = if (isDarkTheme) Color(0xFF2C2C30) else Color(0xFFE2E8F0)
-    val hasAccountCards = hasSmsPermission &&
-        (uiState.detectedBalances.isNotEmpty() || uiState.accountsWithoutTrueBalance.isNotEmpty())
+    val hasAccountCards = uiState.detectedBalances.isNotEmpty() || uiState.accountsWithoutTrueBalance.isNotEmpty()
 
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1258,41 +1343,169 @@ private fun MyAccountsCreditCardsSection(
             }
         }
 
-        if (!hasSmsPermission) {
+        if (permissionStatus.canReadInbox && smsScanState.isScanning) {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 22.dp),
+                    .padding(horizontal = 22.dp)
+                    .testTag("home_sms_scanning_banner"),
+                shape = RoundedCornerShape(16.dp),
+                color = cardBg,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = v117.smsScanningBanner,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth(),
+                        strokeCap = StrokeCap.Round
+                    )
+                }
+            }
+        }
+
+        if (!permissionStatus.canReadInbox && !hasAccountCards) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp)
+                    .testTag("home_sms_permission_recovery_card"),
                 shape = RoundedCornerShape(20.dp),
                 color = cardBg,
                 shadowElevation = 3.dp,
                 border = BorderStroke(1.dp, cardBorder)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = strings.allowSmsCardsPrompt,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 10.dp)
-                    )
-                    Button(
-                        onClick = onRequestSmsPermission,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        ),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                        modifier = Modifier.testTag("allow_sms_reading_button")
-                    ) {
-                        Text(strings.allowLabel, style = MaterialTheme.typography.labelMedium)
+                when (permissionStatus) {
+                    SmsPermissionStatus.PERMANENTLY_DENIED_OR_RESTRICTED -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = v117.smsRestrictedTitle,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = v117.smsRestrictedBody,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = v117.smsRestrictedStepsTitle,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = v117.smsRestrictedStepsBody,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = onOpenPhoneSettings,
+                                    modifier = Modifier.testTag("home_open_phone_settings_button")
+                                ) {
+                                    Text(v117.smsOpenPhoneSettingsButton, style = MaterialTheme.typography.labelMedium)
+                                }
+                                OutlinedButton(
+                                    onClick = onOpenManualImport,
+                                    modifier = Modifier.testTag("home_manual_import_button")
+                                ) {
+                                    Text(v117.smsManualImportFallbackButton, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+                    SmsPermissionStatus.DENIED_CAN_RETRY -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = v117.smsDeniedRetryBody,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = onRequestSmsPermission,
+                                    modifier = Modifier.testTag("allow_sms_reading_button")
+                                ) {
+                                    Text(strings.allowLabel, style = MaterialTheme.typography.labelMedium)
+                                }
+                                OutlinedButton(
+                                    onClick = onOpenPhoneSettings,
+                                    modifier = Modifier.testTag("home_open_phone_settings_button")
+                                ) {
+                                    Text(v117.smsOpenPhoneSettingsButton, style = MaterialTheme.typography.labelMedium)
+                                }
+                                OutlinedButton(
+                                    onClick = onOpenManualImport,
+                                    modifier = Modifier.testTag("home_manual_import_button")
+                                ) {
+                                    Text(v117.smsManualImportFallbackButton, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+                    else -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = strings.allowSmsCardsPrompt,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 10.dp)
+                            )
+                            Button(
+                                onClick = onRequestSmsPermission,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("allow_sms_reading_button")
+                            ) {
+                                Text(strings.allowLabel, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
                     }
                 }
             }
@@ -1300,24 +1513,93 @@ private fun MyAccountsCreditCardsSection(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 22.dp),
+                    .padding(horizontal = 22.dp)
+                    .testTag("home_sms_empty_state_card"),
                 shape = RoundedCornerShape(20.dp),
                 color = cardBg,
                 shadowElevation = 2.dp,
                 border = BorderStroke(1.dp, cardBorder)
             ) {
-                Text(
-                    text = if (uiState.activeSimProfileId != SimProfileEntity.MAIN_SIM_ID) {
-                        strings.sim.noAccountsForThisSim
-                    } else {
-                        strings.noBankBalanceInSmsYet
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val emptyMessage = when {
+                        uiState.activeSimProfileId != SimProfileEntity.MAIN_SIM_ID ->
+                            strings.sim.noAccountsForThisSim
+                        smsScanState.errorMessage != null ->
+                            smsScanState.errorMessage
+                        smsScanState.hasCompletedScan ->
+                            v117.smsScanEmptyHint(smsScanState.scannedCount)
+                        else ->
+                            strings.noBankBalanceInSmsYet
+                    }
+                    Text(
+                        text = emptyMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (smsScanState.errorMessage != null) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                    if (hasSmsPermission && uiState.activeSimProfileId == SimProfileEntity.MAIN_SIM_ID && !smsScanState.isScanning) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = onRescanSmsInbox,
+                                modifier = Modifier.testTag("home_sms_rescan_button")
+                            ) {
+                                Text(v117.smsRescanHomeButton, style = MaterialTheme.typography.labelMedium)
+                            }
+                            OutlinedButton(
+                                onClick = onOpenManualImport,
+                                modifier = Modifier.testTag("home_manual_import_button")
+                            ) {
+                                Text(v117.smsManualImportFallbackButton, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
             }
         } else {
+            if (permissionStatus == SmsPermissionStatus.PARTIAL_READ_ONLY) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = cardBg,
+                    border = BorderStroke(1.dp, cardBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = v117.smsPartialGrantNotice,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
+                        )
+                        TextButton(
+                            onClick = onOpenPhoneSettings,
+                            modifier = Modifier.testTag("home_partial_open_settings_button")
+                        ) {
+                            Text(v117.smsOpenPhoneSettingsButton, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()

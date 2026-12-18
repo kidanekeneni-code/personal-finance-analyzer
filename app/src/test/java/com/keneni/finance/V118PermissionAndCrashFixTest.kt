@@ -381,9 +381,9 @@ class V118PermissionAndCrashFixTest {
     @Test
     fun version118MetadataAndLocalizationStringsAreComplete() {
         assertEquals("com.keneni.finance", BuildConfig.APPLICATION_ID)
-        assertEquals("1.1.8", BuildConfig.VERSION_NAME)
-        assertEquals(19, BuildConfig.VERSION_CODE)
-        assertEquals(19, FinanceApplication.CURRENT_APP_VERSION_CODE)
+        assertEquals("1.1.9", BuildConfig.VERSION_NAME)
+        assertEquals(20, BuildConfig.VERSION_CODE)
+        assertEquals(20, FinanceApplication.CURRENT_APP_VERSION_CODE)
 
         val en = V117Localization.get("en")
         val am = V117Localization.get("am")
@@ -397,5 +397,48 @@ class V118PermissionAndCrashFixTest {
         }
         assertFalse(en.verifyPopupNotificationAllowButton == am.verifyPopupNotificationAllowButton)
         assertFalse(en.verifyPopupNotificationAllowButton == om.verifyPopupNotificationAllowButton)
+    }
+}
+
+
+class V119SmsPermissionStateMachineTest {
+    private fun status(read: Boolean, receive: Boolean, prompted: Boolean, rationale: Boolean) =
+        com.keneni.finance.sms.SmsPermissionHelper.resolveSmsPermissionStatus(read, receive, prompted, rationale)
+
+    @org.junit.Test fun grantBothCanReadInbox() {
+        val s = status(true, true, true, false)
+        org.junit.Assert.assertEquals(com.keneni.finance.sms.SmsPermissionStatus.GRANTED, s)
+        org.junit.Assert.assertTrue(s.canReadInbox)
+    }
+    @org.junit.Test fun partialReadOnlyStillScansExistingInbox() {
+        val s = status(true, false, true, true)
+        org.junit.Assert.assertEquals(com.keneni.finance.sms.SmsPermissionStatus.PARTIAL_READ_ONLY, s)
+        org.junit.Assert.assertTrue(s.canReadInbox)
+    }
+    @org.junit.Test fun notRequestedBeforeFirstPrompt() {
+        val s = status(false, false, false, false)
+        org.junit.Assert.assertEquals(com.keneni.finance.sms.SmsPermissionStatus.NOT_REQUESTED, s)
+        org.junit.Assert.assertFalse(s.canReadInbox)
+    }
+    @org.junit.Test fun denyWithRationaleCanRetry() {
+        val s = status(false, false, true, true)
+        org.junit.Assert.assertEquals(com.keneni.finance.sms.SmsPermissionStatus.DENIED_CAN_RETRY, s)
+        org.junit.Assert.assertFalse(s.canReadInbox)
+    }
+    @org.junit.Test fun permanentDenyOrRestrictedShowsSettingsGuidanceState() {
+        val s = status(false, false, true, false)
+        org.junit.Assert.assertEquals(com.keneni.finance.sms.SmsPermissionStatus.PERMANENTLY_DENIED_OR_RESTRICTED, s)
+        org.junit.Assert.assertFalse(s.canReadInbox)
+    }
+    @org.junit.Test fun resumeRefreshAfterSettingsGrantReadsInbox() {
+        org.junit.Assert.assertFalse(status(false, false, true, false).canReadInbox)
+        org.junit.Assert.assertTrue(status(true, true, true, false).canReadInbox)
+    }
+    @org.junit.Test fun diagnosticsDefaultIsHonestNotGranted() {
+        val d = com.keneni.finance.sms.SmsScanDiagnostics()
+        org.junit.Assert.assertFalse(d.permissionGranted)
+        org.junit.Assert.assertEquals(0L, d.lastScanEpochMillis)
+        org.junit.Assert.assertEquals(0, d.scannedCount)
+        org.junit.Assert.assertTrue(d.countsByProvider.isEmpty())
     }
 }

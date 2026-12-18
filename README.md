@@ -1,4 +1,4 @@
-# PocketNest (v1.1.8)
+# PocketNest (v1.1.9)
 
 *(formerly Personal Finance Analyzer)*
 
@@ -13,7 +13,7 @@
 **PocketNest** is designed to deliver crystal-clear visibility into your personal cashflow without complexity, account logins, subscriptions, or cloud tracking. All financial records and settings reside exclusively on your physical device.
 
 - **Application ID**: `com.keneni.finance` *(kept unchanged so v1.1.8 updates seamlessly over v1.1.7 with all local data preserved)*
-- **Version**: `1.1.8` (versionCode `19`)
+- **Version**: `1.1.9` (versionCode `20`)
 - **Target OS**: Android 8.0+ (API level 26+)
 - **Primary Currency**: Ethiopian Birr (ETB)
 - **Demo Asset**: [`docs/demo/intro-video.mp4`](docs/demo/intro-video.mp4) *(Demo animation preview; trim to 4–5s if converting to GIF)*
@@ -450,3 +450,10 @@ The resulting package will be output to:
 - **App Name**: Personal Finance Analyzer
 - **Package**: `com.keneni.finance`
 - **License**: Private & Proprietary
+
+## What's New in v1.1.9
+
+1. SMS Allow now reads existing messages: granting SMS permission on Home or Settings, returning from phone settings with permission granted, and Settings Rescan all run an immediate full scan of the existing inbox (not only messages newer than a stored timestamp); balances and transactions update without restarting. Partial grant (READ_SMS allowed) still scans.
+2. Honest status and diagnostics: Settings shows SMS Granted / Not granted refreshed on return, plus screenshot-ready diagnostics (SMS permission granted yes/no, last scan time, scanned/imported counts, count per bank/provider). Manual import remains as fallback. No dead buttons, no exit on Allow/Deny.
+3. Deny, permanent deny and restricted settings: retry, Open phone settings (App info directly) and manual import are shown. If Android/Samsung restricted settings blocks SMS permission for this sideloaded app, follow the in-app English / Amharic / Wellega Afaan Oromoo guide: App info > menu > Allow restricted settings, then Permissions > SMS > Allow.
+4. Phone retest required: install v1.1.9 over v1.1.8, tap Allow, confirm existing bank/Telebirr messages, balances and transactions appear, then screenshot Settings diagnostics. Not phone-verified until Keneni confirms on his phone.

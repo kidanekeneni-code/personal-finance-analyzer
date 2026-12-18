@@ -39,6 +39,7 @@ import com.keneni.finance.sms.ReasonPatternLearner
 import com.keneni.finance.sms.SimSubscriptionHelper
 import com.keneni.finance.sms.SmsBankSender
 import com.keneni.finance.sms.SmsInboxScanner
+import com.keneni.finance.sms.SmsPermissionHelper
 import com.keneni.finance.sms.SmsTransactionReceiver
 import com.keneni.finance.sms.VerifyReasonNotificationHelper
 import com.keneni.finance.ui.components.CategorySlice
@@ -105,6 +106,10 @@ data class SettingsUiState(
     val learnedPatterns: List<LearnedReasonPatternEntity> = emptyList(),
     val lastScanEpochMillis: Long = 0L,
     val lastScanProviderSummary: String = "",
+    val lastScanScannedCount: Int = 0,
+    val lastScanImportedCount: Int = 0,
+    val lastScanStatus: String = "",
+    val hasCompletedFullInboxScan: Boolean = false,
     val activeSimProfileId: Long = SimProfileEntity.MAIN_SIM_ID,
     // v1.1.7 App Security & Verify Popup
     val securityMethod: SecurityMethod = SecurityMethod.OFF,
@@ -164,6 +169,10 @@ class AppSettingsViewModel(
             learnedPatterns = extra.learnedPatterns,
             lastScanEpochMillis = prefs.lastScanEpochMillis,
             lastScanProviderSummary = prefs.lastScanProviderSummary,
+            lastScanScannedCount = prefs.lastScanScannedCount,
+            lastScanImportedCount = prefs.lastScanImportedCount,
+            lastScanStatus = prefs.lastScanStatus,
+            hasCompletedFullInboxScan = prefs.hasCompletedFullInboxScan,
             activeSimProfileId = extra.activeSimId,
             securityMethod = prefs.securityMethod,
             securityTimeout = prefs.securityTimeout,
@@ -313,24 +322,46 @@ class AppSettingsViewModel(
                 }
             }
             val customSpecs = repository.getRegisteredCustomAccountSpecs()
-            val rawMessages = SmsInboxScanner.scanRawInboxMessages(
+            val readResult = SmsInboxScanner.scanRawInboxMessagesDetailed(
                 context = appContext,
                 customAccounts = customSpecs,
                 sinceEpochMillis = null
             )
+            if (!readResult.permissionGranted) {
+                preferencesRepository.recordLastScanDiagnosticsOnly(0, 0, "PERMISSION_MISSING")
+                return@withContext FinanceRepository.InboxImportResult(
+                    importedCount = 0,
+                    historyBySim = emptyMap(),
+                    scanError = readResult.errorMessage ?: "READ_SMS permission not granted"
+                )
+            }
+            if (!readResult.cursorOpened && readResult.errorMessage != null) {
+                preferencesRepository.recordLastScanDiagnosticsOnly(0, 0, "ERROR: ${readResult.errorMessage}")
+                return@withContext FinanceRepository.InboxImportResult(
+                    importedCount = 0,
+                    historyBySim = emptyMap(),
+                    scanError = readResult.errorMessage
+                )
+            }
             val result = repository.scanAndImportInbox(
-                messages = rawMessages,
+                messages = readResult.messages,
                 isUserTriggered = true,
                 isAuthoritativeFullScan = true
             )
             val now = System.currentTimeMillis()
-            val summaryText = result.foundCountsByProvider.entries
-                .sortedByDescending { it.value }
-                .joinToString(" • ") { (provider, found) ->
-                    val imp = result.importedCountsByProvider[provider] ?: 0
-                    if (imp > 0) "$provider: $found (+$imp)" else "$provider: $found"
-                }
-            preferencesRepository.setLastScanSummary(now, summaryText)
+            val summaryText = SmsPermissionHelper.formatProviderCountsSummary(
+                foundCountsByProvider = result.foundCountsByProvider,
+                importedCountsByProvider = result.importedCountsByProvider
+            )
+            val status = if (readResult.messages.isEmpty()) "EMPTY_INBOX" else "OK"
+            preferencesRepository.setLastScanSummary(
+                timestampMillis = now,
+                providerSummary = summaryText,
+                scannedCount = readResult.messages.size,
+                importedCount = result.importedCount,
+                status = status,
+                markFullScanCompleted = true
+            )
             val profiles = repository.allSimProfiles.first()
             result.newlyCreatedCandidates.forEach { cand ->
                 val sim = profiles.firstOrNull { it.id == cand.simProfileId }
@@ -340,7 +371,7 @@ class AppSettingsViewModel(
                     }
                 }
             }
-            result
+            result.copy(parsedMessageCount = readResult.messages.size)
         }
     }
 
@@ -632,10 +663,22 @@ class DashboardViewModel(
     private val repository: FinanceRepository,
     private val preferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
+    data class SmsScanUiState(
+        val isScanning: Boolean = false,
+        val hasCompletedScan: Boolean = false,
+        val scannedCount: Int = 0,
+        val importedCount: Int = 0,
+        val providerSummary: String = "",
+        val errorMessage: String? = null,
+        val wasFullScan: Boolean = false
+    )
+
     private val selectedMonthFlow = MutableStateFlow(YearMonth.now())
     private val _accountHistoryBySim = MutableStateFlow<Map<Long, ParsedAccountHistory>>(emptyMap())
     private val _accountHistory = MutableStateFlow<ParsedAccountHistory?>(null)
     val accountHistory: StateFlow<ParsedAccountHistory?> = _accountHistory
+    private val _smsScanState = MutableStateFlow(SmsScanUiState())
+    val smsScanState: StateFlow<SmsScanUiState> = _smsScanState
     val activeVerifyReasonQueue: StateFlow<List<VerifyReasonQueueEntity>> =
         repository.activeVerifyReasonQueue.stateIn(
             scope = viewModelScope,
@@ -645,6 +688,10 @@ class DashboardViewModel(
     private val isIncrementalScanInFlight = AtomicBoolean(false)
     @Volatile
     private var lastIncrementalCheckMillis: Long = 0L
+    @Volatile
+    private var pendingFullScanRequestContext: Context? = null
+    @Volatile
+    private var pendingFullScanUserTriggered: Boolean = false
 
     val uiState: StateFlow<DashboardUiState> = combine(
         combine(
@@ -943,35 +990,84 @@ class DashboardViewModel(
         }
     }
 
-    fun onSmsPermissionGranted(context: Context) {
+    fun onSmsPermissionRevoked() {
+        viewModelScope.launch {
+            runCatching { preferencesRepository.clearFullInboxScanFlag() }
+        }
+    }
+
+    fun onSmsPermissionGranted(context: Context, enableLiveDetection: Boolean = SmsPermissionHelper.hasReceiveSmsPermission(context)) {
         val appContext = context.applicationContext ?: context
         viewModelScope.launch {
             try {
                 preferencesRepository.setHasPromptedSmsPermissions(true)
-                preferencesRepository.setSmsDetectionEnabled(true)
+                if (enableLiveDetection || SmsPermissionHelper.hasReadSmsPermission(appContext)) {
+                    preferencesRepository.setSmsDetectionEnabled(true)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
                 // Continue safely even if DataStore write hits a transient failure
             }
-            refreshIncrementalOnEnter(appContext, force = true)
+            scanInboxInternal(
+                appContext = appContext,
+                forceFullScan = true,
+                force = true,
+                isUserTriggered = true
+            )
         }
     }
 
+    fun rescanFullInboxFromHome(context: Context) {
+        val appContext = context.applicationContext ?: context
+        scanInboxInternal(
+            appContext = appContext,
+            forceFullScan = true,
+            force = true,
+            isUserTriggered = true
+        )
+    }
+
     /**
-     * Incremental inbox check used on Home enter/resume:
-     * - Guarded by an in-flight lock and short cooldown so lifecycle callbacks never overlap.
-     * - When a prior scan watermark exists, queries ONLY SMS newer than `lastScan - 5min`
-     *   instead of re-scanning and re-parsing the entire inbox on every app enter.
-     * - Full inbox rescans are reserved for initial permission setup, version upgrades,
-     *   and explicit manual Rescan taps in Settings.
+     * Routine inbox refresh used on Home enter/resume:
+     * - If the app has not yet completed a full scan since permission was granted, automatically
+     *   performs a FULL inbox scan instead of skipping pre-watermark messages.
+     * - Otherwise queries incrementally (`lastScan - 5min`) and never drops a queued grant-triggered
+     *   full scan if both callbacks happen in the same lifecycle transition.
      */
     fun refreshIncrementalOnEnter(context: Context, force: Boolean = false) {
-        val now = System.currentTimeMillis()
-        if (!force && (now - lastIncrementalCheckMillis) < INCREMENTAL_COOLDOWN_MILLIS) return
-        if (!isIncrementalScanInFlight.compareAndSet(false, true)) return
-        lastIncrementalCheckMillis = now
         val appContext = context.applicationContext ?: context
+        scanInboxInternal(
+            appContext = appContext,
+            forceFullScan = false,
+            force = force,
+            isUserTriggered = false
+        )
+    }
+
+    private fun scanInboxInternal(
+        appContext: Context,
+        forceFullScan: Boolean,
+        force: Boolean,
+        isUserTriggered: Boolean
+    ) {
+        if (!SmsPermissionHelper.hasReadSmsPermission(appContext)) {
+            _smsScanState.update { it.copy(isScanning = false) }
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (!forceFullScan && !force && (now - lastIncrementalCheckMillis) < INCREMENTAL_COOLDOWN_MILLIS) return
+        if (!isIncrementalScanInFlight.compareAndSet(false, true)) {
+            if (forceFullScan) {
+                pendingFullScanRequestContext = appContext
+                pendingFullScanUserTriggered = pendingFullScanUserTriggered || isUserTriggered
+            }
+            return
+        }
+        lastIncrementalCheckMillis = now
+        if (forceFullScan || isUserTriggered) {
+            _smsScanState.update { it.copy(isScanning = true, errorMessage = null) }
+        }
 
         viewModelScope.launch(Dispatchers.IO) {
             try {
@@ -983,30 +1079,63 @@ class DashboardViewModel(
                         repository.syncDeviceSubscriptions(activeSubs, defaultSmsSubId, hasPhoneState)
                     }
                 }
-                val isFirstScan = prefs.lastScanEpochMillis <= 0L
-                val sinceCutoff = if (isFirstScan) {
+                val doFullScan = forceFullScan || !prefs.hasCompletedFullInboxScan || prefs.lastScanEpochMillis <= 0L
+                if (doFullScan && !_smsScanState.value.isScanning) {
+                    _smsScanState.update { it.copy(isScanning = true, errorMessage = null) }
+                }
+                val sinceCutoff = if (doFullScan) {
                     null
                 } else {
                     SmsInboxScanner.computeIncrementalCutoffMillis(prefs.lastScanEpochMillis)
                 }
                 val customSpecs = repository.getRegisteredCustomAccountSpecs()
-                val rawMessages = SmsInboxScanner.scanRawInboxMessages(
+                val readResult = SmsInboxScanner.scanRawInboxMessagesDetailed(
                     context = appContext,
                     customAccounts = customSpecs,
                     sinceEpochMillis = sinceCutoff
                 )
+                if (!readResult.permissionGranted) {
+                    _smsScanState.update {
+                        it.copy(
+                            isScanning = false,
+                            hasCompletedScan = true,
+                            errorMessage = readResult.errorMessage
+                        )
+                    }
+                    return@launch
+                }
+                if (!readResult.cursorOpened && readResult.errorMessage != null) {
+                    runCatching {
+                        preferencesRepository.recordLastScanDiagnosticsOnly(
+                            scannedCount = 0,
+                            importedCount = 0,
+                            status = "ERROR: ${readResult.errorMessage}"
+                        )
+                    }
+                    _smsScanState.value = SmsScanUiState(
+                        isScanning = false,
+                        hasCompletedScan = true,
+                        scannedCount = 0,
+                        importedCount = 0,
+                        errorMessage = readResult.errorMessage,
+                        wasFullScan = doFullScan
+                    )
+                    return@launch
+                }
+
                 val scanTimestamp = System.currentTimeMillis()
                 lastIncrementalCheckMillis = scanTimestamp
+                val rawMessages = readResult.messages
 
                 if (rawMessages.isNotEmpty()) {
                     val result = repository.scanAndImportInbox(
                         messages = rawMessages,
-                        isUserTriggered = false,
-                        isAuthoritativeFullScan = isFirstScan
+                        isUserTriggered = isUserTriggered || doFullScan,
+                        isAuthoritativeFullScan = doFullScan
                     )
                     if (result.historyBySim.isNotEmpty()) {
                         _accountHistoryBySim.update { existing ->
-                            if (isFirstScan) result.historyBySim else existing + result.historyBySim
+                            if (doFullScan) result.historyBySim else existing + result.historyBySim
                         }
                         val activeId = repository.activeSimProfileId.value
                         _accountHistory.value = _accountHistoryBySim.value[activeId]
@@ -1015,20 +1144,76 @@ class DashboardViewModel(
                             runCatching { preferencesRepository.setDetectedBalances(mainBalances) }
                         }
                     }
-                    val summary = result.foundCountsByProvider.entries
-                        .sortedByDescending { it.value }
-                        .joinToString(", ") { "${it.key}: ${it.value}" }
-                        .ifBlank { prefs.lastScanProviderSummary }
-                    runCatching { preferencesRepository.setLastScanSummary(scanTimestamp, summary) }
+                    val summary = SmsPermissionHelper.formatProviderCountsSummary(
+                        foundCountsByProvider = result.foundCountsByProvider,
+                        importedCountsByProvider = result.importedCountsByProvider
+                    ).ifBlank { if (doFullScan) "" else prefs.lastScanProviderSummary }
+                    runCatching {
+                        preferencesRepository.setLastScanSummary(
+                            timestampMillis = scanTimestamp,
+                            providerSummary = summary,
+                            scannedCount = rawMessages.size,
+                            importedCount = result.importedCount,
+                            status = "OK",
+                            markFullScanCompleted = doFullScan
+                        )
+                    }
+                    _smsScanState.value = SmsScanUiState(
+                        isScanning = false,
+                        hasCompletedScan = true,
+                        scannedCount = rawMessages.size,
+                        importedCount = result.importedCount,
+                        providerSummary = summary,
+                        errorMessage = null,
+                        wasFullScan = doFullScan
+                    )
                 } else {
-                    runCatching { preferencesRepository.setLastScanSummary(scanTimestamp, prefs.lastScanProviderSummary) }
+                    val status = if (doFullScan) "EMPTY_INBOX" else "NO_NEW_MESSAGES"
+                    val summary = if (doFullScan) "" else prefs.lastScanProviderSummary
+                    runCatching {
+                        preferencesRepository.setLastScanSummary(
+                            timestampMillis = scanTimestamp,
+                            providerSummary = summary,
+                            scannedCount = 0,
+                            importedCount = 0,
+                            status = status,
+                            markFullScanCompleted = doFullScan
+                        )
+                    }
+                    _smsScanState.value = SmsScanUiState(
+                        isScanning = false,
+                        hasCompletedScan = true,
+                        scannedCount = 0,
+                        importedCount = 0,
+                        providerSummary = summary,
+                        errorMessage = null,
+                        wasFullScan = doFullScan
+                    )
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Throwable) {
-                // Never allow a background SMS permission / inbox scan exception to exit the app
+            } catch (t: Throwable) {
+                _smsScanState.update {
+                    it.copy(
+                        isScanning = false,
+                        hasCompletedScan = true,
+                        errorMessage = t.localizedMessage ?: "Unable to scan SMS messages"
+                    )
+                }
             } finally {
                 isIncrementalScanInFlight.set(false)
+                val queuedContext = pendingFullScanRequestContext
+                if (queuedContext != null) {
+                    pendingFullScanRequestContext = null
+                    val queuedUserTriggered = pendingFullScanUserTriggered
+                    pendingFullScanUserTriggered = false
+                    scanInboxInternal(
+                        appContext = queuedContext,
+                        forceFullScan = true,
+                        force = true,
+                        isUserTriggered = queuedUserTriggered
+                    )
+                }
             }
         }
     }

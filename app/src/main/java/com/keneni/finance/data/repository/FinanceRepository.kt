@@ -1531,7 +1531,8 @@ class FinanceRepository(
         val foundCountsByProvider: Map<String, Int> = emptyMap(),
         val importedCountsByProvider: Map<String, Int> = emptyMap(),
         val newlyCreatedCandidates: List<DetectedAccountCandidateEntity> = emptyList(),
-        val parsedMessageCount: Int = 0
+        val parsedMessageCount: Int = 0,
+        val scanError: String? = null
     )
 
     suspend fun repairAccountBalancesFromInbox(

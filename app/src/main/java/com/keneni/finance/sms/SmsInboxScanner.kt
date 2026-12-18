@@ -104,39 +104,79 @@ object SmsInboxScanner {
         return value.takeIf { it >= 0 }
     }
 
+    data class SmsInboxReadResult(
+        val permissionGranted: Boolean,
+        val cursorOpened: Boolean,
+        val messages: List<RawSmsMessage>,
+        val errorMessage: String? = null
+    )
+
     fun scanRawInboxMessages(
         context: Context,
         maxMessagesToInspect: Int = DEFAULT_MAX_MESSAGES_TO_INSPECT,
         customAccounts: List<CustomAccountMatchSpec> = emptyList(),
         sinceEpochMillis: Long? = null
-    ): List<RawSmsMessage> {
+    ): List<RawSmsMessage> = scanRawInboxMessagesDetailed(
+        context = context,
+        maxMessagesToInspect = maxMessagesToInspect,
+        customAccounts = customAccounts,
+        sinceEpochMillis = sinceEpochMillis
+    ).messages
+
+    fun scanRawInboxMessagesDetailed(
+        context: Context,
+        maxMessagesToInspect: Int = DEFAULT_MAX_MESSAGES_TO_INSPECT,
+        customAccounts: List<CustomAccountMatchSpec> = emptyList(),
+        sinceEpochMillis: Long? = null
+    ): SmsInboxReadResult {
         val hasPermission = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.READ_SMS
         ) == PackageManager.PERMISSION_GRANTED
 
         if (!hasPermission) {
-            return emptyList()
+            return SmsInboxReadResult(
+                permissionGranted = false,
+                cursorOpened = false,
+                messages = emptyList(),
+                errorMessage = "READ_SMS permission not granted"
+            )
         }
 
         val messages = mutableListOf<RawSmsMessage>()
-        runCatching {
-            openInboxCursor(context, sinceEpochMillis)?.use { cursor ->
-                val addressIdx = cursor.getColumnIndex(Telephony.Sms.ADDRESS)
-                val bodyIdx = cursor.getColumnIndex(Telephony.Sms.BODY)
-                val dateIdx = cursor.getColumnIndex(Telephony.Sms.DATE)
+        var cursorOpened = false
+        var readError: String? = null
+        try {
+            val cursor = openInboxCursor(context, sinceEpochMillis)
+            if (cursor == null) {
+                return SmsInboxReadResult(
+                    permissionGranted = true,
+                    cursorOpened = false,
+                    messages = emptyList(),
+                    errorMessage = "Unable to open Android SMS inbox cursor"
+                )
+            }
+            cursorOpened = true
+            cursor.use { c ->
+                val addressIdx = c.getColumnIndex(Telephony.Sms.ADDRESS)
+                val bodyIdx = c.getColumnIndex(Telephony.Sms.BODY)
+                val dateIdx = c.getColumnIndex(Telephony.Sms.DATE)
 
                 var count = 0
-                while (cursor.moveToNext() && count < maxMessagesToInspect) {
+                while (c.moveToNext() && count < maxMessagesToInspect) {
                     count++
-                    val address = if (addressIdx >= 0) cursor.getString(addressIdx) else null
-                    val body = if (bodyIdx >= 0) cursor.getString(bodyIdx) else null
-                    val date = if (dateIdx >= 0) cursor.getLong(dateIdx) else System.currentTimeMillis()
-                    if (sinceEpochMillis != null && sinceEpochMillis > 0L && date < sinceEpochMillis) {
-                        break
+                    val address = if (addressIdx >= 0) runCatching { c.getString(addressIdx) }.getOrNull() else null
+                    val body = if (bodyIdx >= 0) runCatching { c.getString(bodyIdx) }.getOrNull() else null
+                    val date = if (dateIdx >= 0) {
+                        runCatching { c.getLong(dateIdx) }.getOrDefault(System.currentTimeMillis())
+                    } else {
+                        System.currentTimeMillis()
                     }
-                    val subId = readSubscriptionId(cursor)
-                    val simSlot = readSimSlotIndex(cursor)
+                    if (sinceEpochMillis != null && sinceEpochMillis > 0L && date < sinceEpochMillis) {
+                        continue
+                    }
+                    val subId = readSubscriptionId(c)
+                    val simSlot = readSimSlotIndex(c)
                     val matched = ProviderRegistry.matchProvider(address, body)
                     val sender = matched?.spec?.builtInSender ?: LocalSmsTransactionParser.matchAllowlistedSender(address)
                     val fingerprint = when {
@@ -157,8 +197,18 @@ object SmsInboxScanner {
                     )
                 }
             }
+        } catch (se: SecurityException) {
+            readError = se.localizedMessage ?: "SMS permission denied by system"
+        } catch (t: Throwable) {
+            readError = t.localizedMessage ?: "Unable to read SMS inbox"
         }
-        return messages
+
+        return SmsInboxReadResult(
+            permissionGranted = true,
+            cursorOpened = cursorOpened,
+            messages = messages,
+            errorMessage = readError
+        )
     }
 
     /**

@@ -104,7 +104,27 @@ data class V117Strings(
     val verifyPopupNotificationMissing: String,
     val verifyPopupNotificationAllowButton: String,
     val verifyPopupNotificationDeniedNotice: String,
-    val securityBiometricsEnrollSettingsButton: String
+    val securityBiometricsEnrollSettingsButton: String,
+
+    // v1.1.9 SMS Permission, Scan Feedback, Restricted Settings & Diagnostics
+    val smsScanningBanner: String,
+    val smsScanResultBanner: (Int, Int) -> String,
+    val smsScanEmptyHint: (Int) -> String,
+    val smsOpenPhoneSettingsButton: String,
+    val smsManualImportFallbackButton: String,
+    val smsDeniedRetryBody: String,
+    val smsRestrictedTitle: String,
+    val smsRestrictedBody: String,
+    val smsRestrictedStepsTitle: String,
+    val smsRestrictedStepsBody: String,
+    val smsPartialGrantNotice: String,
+    val smsDiagHeader: String,
+    val smsDiagPermissionLine: (String) -> String,
+    val smsDiagYes: String,
+    val smsDiagYesPartial: String,
+    val smsDiagNo: String,
+    val smsDiagCountsLine: (Int, Int) -> String,
+    val smsRescanHomeButton: String
 )
 
 object V117Localization {
@@ -202,7 +222,26 @@ object V117Localization {
         verifyPopupNotificationMissing = "Notifications are off — Android needs notification permission to show alerts when the app is in the background.",
         verifyPopupNotificationAllowButton = "Allow notifications",
         verifyPopupNotificationDeniedNotice = "Notification permission was denied. You can enable it anytime in Android app settings.",
-        securityBiometricsEnrollSettingsButton = "Set up in device settings"
+        securityBiometricsEnrollSettingsButton = "Set up in device settings",
+
+        smsScanningBanner = "Scanning SMS messages...",
+        smsScanResultBanner = { scanned, imported -> "Scanned $scanned messages, imported $imported" },
+        smsScanEmptyHint = { scanned -> "Scanned $scanned messages — 0 bank or Telebirr transactions found yet." },
+        smsOpenPhoneSettingsButton = "Open phone settings",
+        smsManualImportFallbackButton = "Import manually",
+        smsDeniedRetryBody = "SMS reading is off. Allow SMS access so PocketNest can read your bank & Telebirr balances offline.",
+        smsRestrictedTitle = "SMS permission blocked or turned off",
+        smsRestrictedBody = "Android blocked the direct permission prompt (or Restricted Settings is enabled). Open phone settings below to allow SMS, or import messages manually.",
+        smsRestrictedStepsTitle = "If SMS permission is greyed out (Restricted settings):",
+        smsRestrictedStepsBody = "1. Tap Open phone settings below\n2. Tap ⋮ (top-right menu) → Allow restricted settings\n3. Go to Permissions → SMS → Allow, then return here",
+        smsPartialGrantNotice = "Inbox reading is allowed (live incoming alerts also need SMS receive permission).",
+        smsDiagHeader = "SMS reading diagnostics",
+        smsDiagPermissionLine = { status -> "SMS permission granted: $status" },
+        smsDiagYes = "yes",
+        smsDiagYesPartial = "yes (read only)",
+        smsDiagNo = "no",
+        smsDiagCountsLine = { scanned, imported -> "Messages scanned: $scanned • Imported: $imported" },
+        smsRescanHomeButton = "Rescan"
     )
 
     val am = V117Strings(
@@ -295,7 +334,26 @@ object V117Localization {
         verifyPopupNotificationMissing = "ማሳወቂያዎች ጠፍተዋል — መተግበሪያው ከጀርባ ሲሆን ማንቂያ ለማሳየት የማሳወቂያ ፈቃድ ያስፈልጋል።",
         verifyPopupNotificationAllowButton = "ማሳወቂያዎችን ፍቀድ",
         verifyPopupNotificationDeniedNotice = "የማሳወቂያ ፈቃድ አልተፈቀደም። በስልኩ የመተግበሪያ ቅንብሮች ውስጥ በማንኛውም ጊዜ ማብራት ይችላሉ።",
-        securityBiometricsEnrollSettingsButton = "በስልክ ቅንብሮች ውስጥ አዘጋጅ"
+        securityBiometricsEnrollSettingsButton = "በስልክ ቅንብሮች ውስጥ አዘጋጅ",
+
+        smsScanningBanner = "የSMS መልእክቶችን በመቃኘት ላይ...",
+        smsScanResultBanner = { scanned, imported -> "$scanned መልእክቶች ተቃኝተዋል፣ $imported ገብተዋል" },
+        smsScanEmptyHint = { scanned -> "$scanned መልእክቶች ተቃኝተዋል — እስካሁን የባንክ ወይም የቴሌብር መልእክት አልተገኘም።" },
+        smsOpenPhoneSettingsButton = "የስልክ ቅንብሮችን ክፈት",
+        smsManualImportFallbackButton = "በእጅ አስገባ",
+        smsDeniedRetryBody = "የSMS ንባብ ጠፍቷል። PocketNest የባንክ እና የቴሌብር ቀሪ ሂሳብዎን ከመስመር ውጭ እንዲያነብ ፈቃድ ይስጡ።",
+        smsRestrictedTitle = "የSMS ፈቃድ ታግዷል ወይም ጠፍቷል",
+        smsRestrictedBody = "አንድሮይድ ቀጥታ የፈቃድ ጥያቄውን አግዶታል። የስልክ ቅንብሮችን ከፍተው SMSን ይፍቀዱ ወይም መልእክቶችን በእጅ ያስገቡ።",
+        smsRestrictedStepsTitle = "የSMS ፈቃድ ከተዘጋ (Restricted settings):",
+        smsRestrictedStepsBody = "1. ከታች 'የስልክ ቅንብሮችን ክፈት' የሚለውን ይንኩ\n2. ከላይ ቀኝ ያለውን ⋮ (ምናሌ) → Allow restricted settings ይንኩ\n3. Permissions → SMS → Allow ከመረጡ በኋላ ወደዚህ ይመለሱ",
+        smsPartialGrantNotice = "የገቢ መልእክት ንባብ ተፈቅዷል (ለቀጥታ አዲስ መልእክት ማንቂያ RECEIVE_SMS ያስፈልጋል)።",
+        smsDiagHeader = "የSMS ንባብ መረጃ",
+        smsDiagPermissionLine = { status -> "የSMS ፈቃድ ተሰጥቷል: $status" },
+        smsDiagYes = "አዎ",
+        smsDiagYesPartial = "አዎ (ንባብ ብቻ)",
+        smsDiagNo = "አይ",
+        smsDiagCountsLine = { scanned, imported -> "የተቃኙ መልእክቶች: $scanned • የገቡ: $imported" },
+        smsRescanHomeButton = "እንደገና ቃኝ"
     )
 
     val om = V117Strings(
@@ -388,7 +446,26 @@ object V117Localization {
         verifyPopupNotificationMissing = "Beeksisni cufaadha — yeroo appiin duuba jiru akeekkachiisa agarsiisuuf eeyyama beeksisaa barbaachisa.",
         verifyPopupNotificationAllowButton = "Beeksisa hayyami",
         verifyPopupNotificationDeniedNotice = "Eeyyamni beeksisaa hin kennamne. Yeroo barbaaddanitti qindaa'ina appii keessatti banuu dandeessu.",
-        securityBiometricsEnrollSettingsButton = "Qindaa'ina bilbilaatti qopheessi"
+        securityBiometricsEnrollSettingsButton = "Qindaa'ina bilbilaatti qopheessi",
+
+        smsScanningBanner = "Ergaawwan SMS sakatta'amaa jira...",
+        smsScanResultBanner = { scanned, imported -> "Ergaawwan $scanned sakatta'aman, $imported galaniiru" },
+        smsScanEmptyHint = { scanned -> "Ergaawwan $scanned sakatta'aman — ergaan baankii ykn Telebirr hin argamne." },
+        smsOpenPhoneSettingsButton = "Qindaa'ina bilbilaa bani",
+        smsManualImportFallbackButton = "Harkaan galchi",
+        smsDeniedRetryBody = "Dubbisuun SMS cufaadha. PocketNest baalaansii baankii fi Telebirr keessan toora malee akka dubbisu eeyyama kennaa.",
+        smsRestrictedTitle = "Eeyyamni SMS uggurameera ykn cufaadha",
+        smsRestrictedBody = "Android gaaffii eeyyamaa kallattii uggureera (ykn Restricted Settings banaadha). Qindaa'ina bilbilaa gadiitti banaatii SMS hayyamaa, yookaan ergaa harkaan galchaa.",
+        smsRestrictedStepsTitle = "Yoo eeyyamni SMS cufame (Restricted settings):",
+        smsRestrictedStepsBody = "1. Gadiitti 'Qindaa'ina bilbilaa bani' tuqaa\n2. Gubaatti ⋮ (menu) → Allow restricted settings tuqaa\n3. Permissions → SMS → Allow filadhaa, sana booda as deebi'aa",
+        smsPartialGrantNotice = "Dubbisuun SMS hayyamameera (beeksisa battalumaa argachuuf eeyyamni RECEIVE_SMS barbaachisa).",
+        smsDiagHeader = "Odeeffannoo sakatta'insa SMS",
+        smsDiagPermissionLine = { status -> "Eeyyamni SMS kennameera: $status" },
+        smsDiagYes = "eeyyee",
+        smsDiagYesPartial = "eeyyee (dubbisa qofa)",
+        smsDiagNo = "lakki",
+        smsDiagCountsLine = { scanned, imported -> "Ergaawwan sakatta'aman: $scanned • Kan galan: $imported" },
+        smsRescanHomeButton = "Irra deebi'ii sakatta'i"
     )
 
     fun get(languageCode: String): V117Strings = when (languageCode.lowercase()) {

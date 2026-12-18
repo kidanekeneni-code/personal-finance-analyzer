@@ -166,6 +166,7 @@ class FinanceNavigationState(
     var pendingStatisticsReasonLabel by mutableStateOf<String?>(null)
     var pendingEditCategoryName by mutableStateOf<String?>(null)
     var pendingEditCategoryType by mutableStateOf<TransactionType?>(null)
+    var pendingOpenManualImport by mutableStateOf(false)
 
     fun selectTab(tab: FinanceTab) {
         currentDetail = null
@@ -205,18 +206,24 @@ class FinanceNavigationState(
         pendingStatisticsReasonLabel = null
     }
 
-    fun openSettings() {
+    fun openSettings(openManualImport: Boolean = false) {
         currentDetail = null
         isGuideOpen = false
         isCategoriesOpen = false
         isNotificationsOpen = false
+        pendingOpenManualImport = openManualImport
         previousTabBeforeSettings = selectedTab
         isSettingsOpen = true
+    }
+
+    fun consumePendingOpenManualImport() {
+        pendingOpenManualImport = false
     }
 
     fun closeSettings() {
         isGuideOpen = false
         isCategoriesOpen = false
+        pendingOpenManualImport = false
         isSettingsOpen = false
         selectedTab = previousTabBeforeSettings
     }
@@ -712,7 +719,9 @@ private fun FinanceContentArea(
             viewModel = settingsViewModel,
             onNavigateBack = { navState.closeSettings() },
             onOpenHowToUseGuide = { navState.openHowToUseGuide() },
-            onOpenCategories = { navState.openCategories() }
+            onOpenCategories = { navState.openCategories() },
+            initialOpenManualImport = navState.pendingOpenManualImport,
+            onConsumeInitialOpenManualImport = { navState.consumePendingOpenManualImport() }
         )
     } else {
         Crossfade(
@@ -762,6 +771,9 @@ private fun FinanceContentArea(
                     },
                     onOpenSavings = {
                         navState.openDetail(DetailDestination.Savings())
+                    },
+                    onOpenManualImport = {
+                        navState.openSettings(openManualImport = true)
                     },
                     openVerifyQueueRequested = openVerifyQueueRequested,
                     onConsumeVerifyQueueRequest = onConsumeVerifyQueueRequest

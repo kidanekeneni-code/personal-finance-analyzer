@@ -15,6 +15,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -105,6 +107,8 @@ import com.keneni.finance.security.LockTimeout
 import com.keneni.finance.security.SecurityMethod
 import com.keneni.finance.security.VerifyPopupMode
 import com.keneni.finance.sms.RawSmsMessage
+import com.keneni.finance.sms.SmsPermissionHelper
+import com.keneni.finance.sms.SmsPermissionStatus
 import com.keneni.finance.ui.components.FinanceCard
 import com.keneni.finance.ui.components.LearnedPatternsOverlay
 import com.keneni.finance.ui.components.ManualSmsImportOverlay
@@ -133,7 +137,9 @@ fun SettingsRoute(
     viewModel: AppSettingsViewModel,
     onNavigateBack: (() -> Unit)? = null,
     onOpenHowToUseGuide: () -> Unit = {},
-    onOpenCategories: () -> Unit = {}
+    onOpenCategories: () -> Unit = {},
+    initialOpenManualImport: Boolean = false,
+    onConsumeInitialOpenManualImport: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val strings = LocalStrings.current
@@ -147,17 +153,9 @@ fun SettingsRoute(
     var pendingRestoreData by remember { mutableStateOf<ValidatedBackupData?>(null) }
     var isRescanning by remember { mutableStateOf(false) }
 
-    fun checkReceiveSmsPermission(): Boolean =
-        ContextCompat.checkSelfPermission(
-            appContext,
-            Manifest.permission.RECEIVE_SMS
-        ) == PackageManager.PERMISSION_GRANTED
-
-    fun checkReadSmsPermission(): Boolean =
-        ContextCompat.checkSelfPermission(
-            appContext,
-            Manifest.permission.READ_SMS
-        ) == PackageManager.PERMISSION_GRANTED
+    fun checkReceiveSmsPermission(): Boolean = SmsPermissionHelper.hasReceiveSmsPermission(appContext)
+    fun checkReadSmsPermission(): Boolean = SmsPermissionHelper.hasReadSmsPermission(appContext)
+    fun checkShouldShowSmsRationale(): Boolean = SmsPermissionHelper.shouldShowReadSmsRationale(context)
 
     fun checkOverlayPermission(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.M || runCatching { Settings.canDrawOverlays(appContext) }.getOrDefault(false)
@@ -171,6 +169,8 @@ fun SettingsRoute(
 
     var hasSmsPermission by remember { mutableStateOf(checkReceiveSmsPermission()) }
     var hasReadSmsPermission by remember { mutableStateOf(checkReadSmsPermission()) }
+    var shouldShowSmsRationale by remember { mutableStateOf(checkShouldShowSmsRationale()) }
+    var hasPromptedSmsInSession by rememberSaveable { mutableStateOf(false) }
     var canDrawOverlays by remember { mutableStateOf(checkOverlayPermission()) }
     var hasNotificationPermission by remember { mutableStateOf(checkNotificationPermission()) }
     var smsStatusNotice by remember { mutableStateOf<String?>(null) }
@@ -185,12 +185,14 @@ fun SettingsRoute(
             }
             val msg = res.fold(
                 onSuccess = { result ->
-                    if (result.importedCount > 0) {
-                        v114.importedCountToast(result.importedCount)
-                    } else if (result.foundCountsByProvider.isNotEmpty()) {
-                        result.foundCountsByProvider.entries.joinToString(" • ") { "${it.key}: ${it.value}" }
-                    } else {
-                        v114.noBankMessagesFound
+                    when {
+                        !result.scanError.isNullOrBlank() -> result.scanError
+                        result.importedCount > 0 -> v117.smsScanResultBanner(result.parsedMessageCount, result.importedCount)
+                        result.foundCountsByProvider.isNotEmpty() ->
+                            "${v117.smsScanResultBanner(result.parsedMessageCount, 0)} (${
+                                result.foundCountsByProvider.entries.joinToString(" • ") { "${it.key}: ${it.value}" }
+                            })"
+                        else -> v117.smsScanEmptyHint(result.parsedMessageCount)
                     }
                 },
                 onFailure = { err ->
@@ -204,17 +206,41 @@ fun SettingsRoute(
     val readSmsRescanLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
+        hasPromptedSmsInSession = true
         val readGranted = (permissions[Manifest.permission.READ_SMS] == true) || checkReadSmsPermission()
         val receiveGranted = (permissions[Manifest.permission.RECEIVE_SMS] == true) || checkReceiveSmsPermission()
         hasReadSmsPermission = readGranted
         hasSmsPermission = receiveGranted
+        shouldShowSmsRationale = checkShouldShowSmsRationale()
         if (readGranted) {
-            if (receiveGranted) {
-                viewModel.setSmsDetectionEnabled(true)
-            }
+            viewModel.setSmsDetectionEnabled(true)
+            smsStatusNotice = if (!receiveGranted) v117.smsPartialGrantNotice else null
             triggerRescanInbox()
         } else {
             smsStatusNotice = strings.settingsSmsDeniedNotice
+        }
+    }
+
+    val smsAppSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        val wasRead = hasReadSmsPermission
+        val nowRead = checkReadSmsPermission()
+        val nowReceive = checkReceiveSmsPermission()
+        hasReadSmsPermission = nowRead
+        hasSmsPermission = nowReceive
+        shouldShowSmsRationale = checkShouldShowSmsRationale()
+        if (!wasRead && nowRead) {
+            viewModel.setSmsDetectionEnabled(true)
+            smsStatusNotice = if (!nowReceive) v117.smsPartialGrantNotice else null
+            triggerRescanInbox()
+        }
+    }
+
+    fun openSmsPhoneSettings() {
+        com.keneni.finance.security.AppLockSession.beginExternalFlow()
+        runCatching {
+            smsAppSettingsLauncher.launch(SmsPermissionHelper.createAppDetailsSettingsIntent(appContext))
         }
     }
 
@@ -225,10 +251,21 @@ fun SettingsRoute(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                hasSmsPermission = checkReceiveSmsPermission()
-                hasReadSmsPermission = checkReadSmsPermission()
+                val wasRead = hasReadSmsPermission
+                val nowReceive = checkReceiveSmsPermission()
+                val nowRead = checkReadSmsPermission()
+                hasSmsPermission = nowReceive
+                hasReadSmsPermission = nowRead
+                shouldShowSmsRationale = checkShouldShowSmsRationale()
                 canDrawOverlays = checkOverlayPermission()
                 hasNotificationPermission = checkNotificationPermission()
+                if (!wasRead && nowRead) {
+                    viewModel.setSmsDetectionEnabled(true)
+                    smsStatusNotice = if (!nowReceive) v117.smsPartialGrantNotice else null
+                    triggerRescanInbox()
+                } else if (wasRead && !nowRead) {
+                    viewModel.onSmsPermissionRevoked()
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -240,12 +277,18 @@ fun SettingsRoute(
     val receiveSmsPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
+        hasPromptedSmsInSession = true
         val receiveGranted = (permissions[Manifest.permission.RECEIVE_SMS] == true) || checkReceiveSmsPermission()
         val readGranted = (permissions[Manifest.permission.READ_SMS] == true) || checkReadSmsPermission()
         hasSmsPermission = receiveGranted
         hasReadSmsPermission = readGranted
-        if (receiveGranted || readGranted) {
-            smsStatusNotice = null
+        shouldShowSmsRationale = checkShouldShowSmsRationale()
+        if (readGranted) {
+            viewModel.setSmsDetectionEnabled(true)
+            smsStatusNotice = if (!receiveGranted) v117.smsPartialGrantNotice else null
+            triggerRescanInbox()
+        } else if (receiveGranted) {
+            smsStatusNotice = strings.settingsSmsDeniedNotice
             viewModel.setSmsDetectionEnabled(true)
         } else {
             viewModel.setSmsDetectionEnabled(false)
@@ -386,25 +429,36 @@ fun SettingsRoute(
         )
     }
 
-    val hasAnySmsPermission = hasSmsPermission || hasReadSmsPermission
-    val effectiveSmsChecked = uiState.smsDetectionEnabled && hasAnySmsPermission
+    val smsPermissionStatus = SmsPermissionHelper.resolveSmsPermissionStatus(
+        hasReadSms = hasReadSmsPermission,
+        hasReceiveSms = hasSmsPermission,
+        hasPromptedBefore = hasPromptedSmsInSession || uiState.lastScanStatus.isNotBlank(),
+        shouldShowRationale = shouldShowSmsRationale
+    )
+    val effectiveSmsChecked = uiState.smsDetectionEnabled && smsPermissionStatus.canReadInbox
     val effectiveNotice = when {
-        uiState.smsDetectionEnabled && !hasAnySmsPermission ->
+        uiState.smsDetectionEnabled && !smsPermissionStatus.canReadInbox ->
             strings.settingsSmsRevokedNotice
+        smsPermissionStatus == SmsPermissionStatus.PARTIAL_READ_ONLY && smsStatusNotice == null ->
+            v117.smsPartialGrantNotice
         else -> smsStatusNotice
     }
 
     SettingsScreen(
         uiState = uiState,
         effectiveSmsEnabled = effectiveSmsChecked,
+        smsPermissionStatus = smsPermissionStatus,
         smsStatusNotice = effectiveNotice,
         snackbarHostState = snackbarHostState,
+        initialOpenManualImport = initialOpenManualImport,
+        onConsumeInitialOpenManualImport = onConsumeInitialOpenManualImport,
         onNavigateBack = onNavigateBack,
         onToggleTheme = viewModel::setDarkTheme,
         onShowAllBalances = viewModel::showAllBalances,
         onSelectLanguage = viewModel::setLanguageCode,
         onOpenHowToUseGuide = onOpenHowToUseGuide,
         onOpenCategories = onOpenCategories,
+        onOpenSmsPhoneSettings = ::openSmsPhoneSettings,
         onToggleSmsDetection = { desiredEnabled ->
             if (!desiredEnabled) {
                 smsStatusNotice = null
@@ -412,10 +466,25 @@ fun SettingsRoute(
             } else {
                 hasSmsPermission = checkReceiveSmsPermission()
                 hasReadSmsPermission = checkReadSmsPermission()
-                if (hasSmsPermission && hasReadSmsPermission) {
-                    smsStatusNotice = null
+                shouldShowSmsRationale = checkShouldShowSmsRationale()
+                val statusNow = SmsPermissionHelper.resolveSmsPermissionStatus(
+                    hasReadSms = hasReadSmsPermission,
+                    hasReceiveSms = hasSmsPermission,
+                    hasPromptedBefore = hasPromptedSmsInSession || uiState.lastScanStatus.isNotBlank(),
+                    shouldShowRationale = shouldShowSmsRationale
+                )
+                if (statusNow.canReadInbox) {
+                    smsStatusNotice = if (statusNow == SmsPermissionStatus.PARTIAL_READ_ONLY) {
+                        v117.smsPartialGrantNotice
+                    } else {
+                        null
+                    }
                     viewModel.setSmsDetectionEnabled(true)
+                    triggerRescanInbox()
+                } else if (statusNow == SmsPermissionStatus.PERMANENTLY_DENIED_OR_RESTRICTED) {
+                    openSmsPhoneSettings()
                 } else {
+                    hasPromptedSmsInSession = true
                     com.keneni.finance.security.AppLockSession.beginExternalFlow()
                     runCatching {
                         receiveSmsPermissionLauncher.launch(
@@ -464,9 +533,19 @@ fun SettingsRoute(
         isRescanning = isRescanning,
         onRescanNow = {
             hasReadSmsPermission = checkReadSmsPermission()
-            if (hasReadSmsPermission) {
+            shouldShowSmsRationale = checkShouldShowSmsRationale()
+            val statusNow = SmsPermissionHelper.resolveSmsPermissionStatus(
+                hasReadSms = hasReadSmsPermission,
+                hasReceiveSms = checkReceiveSmsPermission(),
+                hasPromptedBefore = hasPromptedSmsInSession || uiState.lastScanStatus.isNotBlank(),
+                shouldShowRationale = shouldShowSmsRationale
+            )
+            if (statusNow.canReadInbox) {
                 triggerRescanInbox()
+            } else if (statusNow == SmsPermissionStatus.PERMANENTLY_DENIED_OR_RESTRICTED) {
+                openSmsPhoneSettings()
             } else {
+                hasPromptedSmsInSession = true
                 com.keneni.finance.security.AppLockSession.beginExternalFlow()
                 runCatching {
                     readSmsRescanLauncher.launch(
@@ -566,18 +645,23 @@ fun SettingsRoute(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     uiState: SettingsUiState,
     effectiveSmsEnabled: Boolean = uiState.smsDetectionEnabled,
+    smsPermissionStatus: SmsPermissionStatus = if (effectiveSmsEnabled) SmsPermissionStatus.GRANTED else SmsPermissionStatus.NOT_REQUESTED,
     smsStatusNotice: String? = null,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    initialOpenManualImport: Boolean = false,
+    onConsumeInitialOpenManualImport: () -> Unit = {},
     onNavigateBack: (() -> Unit)? = null,
     onToggleTheme: (Boolean) -> Unit = {},
     onShowAllBalances: () -> Unit = {},
     onSelectLanguage: (String) -> Unit = {},
     onOpenHowToUseGuide: () -> Unit = {},
     onOpenCategories: () -> Unit = {},
+    onOpenSmsPhoneSettings: () -> Unit = {},
     onToggleSmsDetection: (Boolean) -> Unit,
     onExportCsv: () -> Unit = {},
     onBackupJson: () -> Unit = {},
@@ -644,6 +728,7 @@ fun SettingsScreen(
     val tokens = LocalRichPathTokens.current
     val strings = LocalStrings.current
     val v114 = LocalV114Strings.current
+    val v117 = LocalV117Strings.current
     var showEditNameDialog by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showSimManager by rememberSaveable { mutableStateOf(false) }
@@ -651,6 +736,13 @@ fun SettingsScreen(
     var showLearnedPatterns by rememberSaveable { mutableStateOf(false) }
     var showIgnoredSendersDialog by remember { mutableStateOf(false) }
     var editNameInput by remember(uiState.userName) { mutableStateOf(uiState.userName) }
+
+    LaunchedEffect(initialOpenManualImport) {
+        if (initialOpenManualImport) {
+            showManualImport = true
+            onConsumeInitialOpenManualImport()
+        }
+    }
 
     if (showManualImport) {
         ManualSmsImportOverlay(
@@ -1363,52 +1455,123 @@ fun SettingsScreen(
                     }
                 }
 
-                // 1. SMS Detection Switch (default OFF; opt-in runtime RECEIVE_SMS gate)
+                // 1. SMS Detection Switch (honest permission state + automatic full scan + Restricted Settings recovery)
                 item(key = "settings_sms_switch") {
                     FinanceCard(contentPadding = 16.dp) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onToggleSmsDetection(!effectiveSmsEnabled) }
-                                .padding(vertical = 4.dp)
-                                .testTag("settings_sms_detection_row"),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Sms,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = strings.settingsSmsDetection,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onToggleSmsDetection(!effectiveSmsEnabled) }
+                                    .padding(vertical = 4.dp)
+                                    .testTag("settings_sms_detection_row"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Sms,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
                                 )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = when {
-                                        smsStatusNotice != null -> smsStatusNotice
-                                        effectiveSmsEnabled -> strings.settingsSmsActiveDesc
-                                        else -> strings.settingsSmsOffDesc
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (smsStatusNotice != null) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = strings.settingsSmsDetection,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = when {
+                                            smsStatusNotice != null -> smsStatusNotice
+                                            effectiveSmsEnabled -> strings.settingsSmsActiveDesc
+                                            else -> strings.settingsSmsOffDesc
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (smsStatusNotice != null) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Switch(
+                                    checked = effectiveSmsEnabled,
+                                    onCheckedChange = onToggleSmsDetection,
+                                    modifier = Modifier.testTag("settings_sms_detection_switch")
                                 )
                             }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Switch(
-                                checked = effectiveSmsEnabled,
-                                onCheckedChange = onToggleSmsDetection,
-                                modifier = Modifier.testTag("settings_sms_detection_switch")
-                            )
+
+                            if (!smsPermissionStatus.canReadInbox &&
+                                (smsPermissionStatus == SmsPermissionStatus.DENIED_CAN_RETRY ||
+                                    smsPermissionStatus == SmsPermissionStatus.PERMANENTLY_DENIED_OR_RESTRICTED)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_sms_recovery_box")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (smsPermissionStatus == SmsPermissionStatus.PERMANENTLY_DENIED_OR_RESTRICTED) {
+                                            Text(
+                                                text = v117.smsRestrictedStepsTitle,
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = v117.smsRestrictedStepsBody,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        } else {
+                                            Text(
+                                                text = v117.smsDeniedRetryBody,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            if (smsPermissionStatus == SmsPermissionStatus.DENIED_CAN_RETRY) {
+                                                Button(
+                                                    onClick = { onToggleSmsDetection(true) },
+                                                    modifier = Modifier.testTag("settings_sms_retry_allow_button")
+                                                ) {
+                                                    Text(strings.allowLabel, style = MaterialTheme.typography.labelMedium)
+                                                }
+                                            }
+                                            OutlinedButton(
+                                                onClick = onOpenSmsPhoneSettings,
+                                                modifier = Modifier.testTag("settings_sms_open_settings_button")
+                                            ) {
+                                                Text(v117.smsOpenPhoneSettingsButton, style = MaterialTheme.typography.labelMedium)
+                                            }
+                                            OutlinedButton(
+                                                onClick = { showManualImport = true },
+                                                modifier = Modifier.testTag("settings_sms_manual_fallback_button")
+                                            ) {
+                                                Text(v117.smsManualImportFallbackButton, style = MaterialTheme.typography.labelMedium)
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (smsPermissionStatus == SmsPermissionStatus.PARTIAL_READ_ONLY) {
+                                OutlinedButton(
+                                    onClick = onOpenSmsPhoneSettings,
+                                    modifier = Modifier.testTag("settings_sms_open_settings_button")
+                                ) {
+                                    Text(v117.smsOpenPhoneSettingsButton, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
                         }
                     }
                 }
@@ -1446,7 +1609,7 @@ fun SettingsScreen(
                     )
                 }
 
-                // 1b. Rescan SMS Inbox card with honest last-scan timestamp & per-provider counts
+                // 1b. Rescan SMS Inbox card with honest last-scan timestamp, permission diagnostics & per-provider counts
                 item(key = "settings_rescan_sms") {
                     val scanDateFormatter = remember { DateTimeFormatter.ofPattern("MMM d, yyyy • HH:mm") }
                     FinanceCard(contentPadding = 16.dp) {
@@ -1484,19 +1647,70 @@ fun SettingsScreen(
                             } else {
                                 v114.neverScannedYet
                             }
-                            Text(
-                                text = lastScanLine,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.testTag("settings_last_scan_time")
-                            )
-                            if (uiState.lastScanProviderSummary.isNotBlank()) {
-                                Text(
-                                    text = "${v114.scanFoundSummaryLabel}: ${uiState.lastScanProviderSummary}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.testTag("settings_last_scan_counts")
-                                )
+                            val permissionAnswer = when (smsPermissionStatus) {
+                                SmsPermissionStatus.GRANTED -> v117.smsDiagYes
+                                SmsPermissionStatus.PARTIAL_READ_ONLY -> v117.smsDiagYesPartial
+                                else -> v117.smsDiagNo
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                border = BorderStroke(1.dp, financeColors.cardBorder.copy(alpha = 0.6f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("settings_sms_diagnostics_box")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = v117.smsDiagHeader,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = v117.smsDiagPermissionLine(permissionAnswer),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                        color = if (smsPermissionStatus.canReadInbox) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.error
+                                        },
+                                        modifier = Modifier.testTag("settings_diag_permission_granted")
+                                    )
+                                    Text(
+                                        text = lastScanLine,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.testTag("settings_last_scan_time")
+                                    )
+                                    Text(
+                                        text = v117.smsDiagCountsLine(
+                                            uiState.lastScanScannedCount,
+                                            uiState.lastScanImportedCount
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.testTag("settings_diag_scan_counts")
+                                    )
+                                    if (uiState.lastScanProviderSummary.isNotBlank()) {
+                                        Text(
+                                            text = "${v114.scanFoundSummaryLabel}: ${uiState.lastScanProviderSummary}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.testTag("settings_last_scan_counts")
+                                        )
+                                    }
+                                    if (uiState.lastScanStatus.startsWith("ERROR:")) {
+                                        Text(
+                                            text = uiState.lastScanStatus,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.testTag("settings_diag_scan_error")
+                                        )
+                                    }
+                                }
                             }
                             OutlinedButton(
                                 onClick = onRescanNow,

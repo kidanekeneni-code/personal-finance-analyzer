@@ -40,6 +40,10 @@ data class UserPreferences(
     val lastHandledVersionCode: Int = 0,
     val lastScanEpochMillis: Long = 0L,
     val lastScanProviderSummary: String = "",
+    val lastScanScannedCount: Int = 0,
+    val lastScanImportedCount: Int = 0,
+    val lastScanStatus: String = "",
+    val hasCompletedFullInboxScan: Boolean = false,
     val reserveSavingsInRunway: Boolean = true,
     // v1.1.7 App Security (strictly OFF by default for existing & new users)
     val securityMethod: SecurityMethod = SecurityMethod.OFF,
@@ -121,6 +125,10 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
         val LAST_HANDLED_VERSION_CODE = intPreferencesKey("last_handled_version_code")
         val LAST_SCAN_EPOCH_MILLIS = longPreferencesKey("last_scan_epoch_millis")
         val LAST_SCAN_PROVIDER_SUMMARY = stringPreferencesKey("last_scan_provider_summary")
+        val LAST_SCAN_SCANNED_COUNT = intPreferencesKey("last_scan_scanned_count")
+        val LAST_SCAN_IMPORTED_COUNT = intPreferencesKey("last_scan_imported_count")
+        val LAST_SCAN_STATUS = stringPreferencesKey("last_scan_status")
+        val HAS_COMPLETED_FULL_INBOX_SCAN = booleanPreferencesKey("has_completed_full_inbox_scan")
         val RESERVE_SAVINGS_IN_RUNWAY = booleanPreferencesKey("reserve_savings_in_runway")
         val SECURITY_METHOD = stringPreferencesKey("security_method")
         val SECURITY_HASH = stringPreferencesKey("security_hash")
@@ -176,6 +184,10 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
             lastHandledVersionCode = prefs[Keys.LAST_HANDLED_VERSION_CODE] ?: 0,
             lastScanEpochMillis = prefs[Keys.LAST_SCAN_EPOCH_MILLIS] ?: 0L,
             lastScanProviderSummary = prefs[Keys.LAST_SCAN_PROVIDER_SUMMARY] ?: "",
+            lastScanScannedCount = prefs[Keys.LAST_SCAN_SCANNED_COUNT] ?: 0,
+            lastScanImportedCount = prefs[Keys.LAST_SCAN_IMPORTED_COUNT] ?: 0,
+            lastScanStatus = prefs[Keys.LAST_SCAN_STATUS] ?: "",
+            hasCompletedFullInboxScan = prefs[Keys.HAS_COMPLETED_FULL_INBOX_SCAN] ?: false,
             reserveSavingsInRunway = prefs[Keys.RESERVE_SAVINGS_IN_RUNWAY] ?: true,
             securityMethod = effectiveMethod,
             securityHashBase64 = parsedHash,
@@ -344,10 +356,43 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
         }
     }
 
-    suspend fun setLastScanSummary(timestampMillis: Long, providerSummary: String) {
+    suspend fun setLastScanSummary(
+        timestampMillis: Long,
+        providerSummary: String,
+        scannedCount: Int = 0,
+        importedCount: Int = 0,
+        status: String = "",
+        markFullScanCompleted: Boolean = false
+    ) {
         dataStore.edit { prefs ->
             prefs[Keys.LAST_SCAN_EPOCH_MILLIS] = timestampMillis
             prefs[Keys.LAST_SCAN_PROVIDER_SUMMARY] = providerSummary
+            prefs[Keys.LAST_SCAN_SCANNED_COUNT] = scannedCount
+            prefs[Keys.LAST_SCAN_IMPORTED_COUNT] = importedCount
+            if (status.isNotBlank()) {
+                prefs[Keys.LAST_SCAN_STATUS] = status
+            }
+            if (markFullScanCompleted) {
+                prefs[Keys.HAS_COMPLETED_FULL_INBOX_SCAN] = true
+            }
+        }
+    }
+
+    suspend fun recordLastScanDiagnosticsOnly(
+        scannedCount: Int,
+        importedCount: Int,
+        status: String
+    ) {
+        dataStore.edit { prefs ->
+            prefs[Keys.LAST_SCAN_SCANNED_COUNT] = scannedCount
+            prefs[Keys.LAST_SCAN_IMPORTED_COUNT] = importedCount
+            prefs[Keys.LAST_SCAN_STATUS] = status
+        }
+    }
+
+    suspend fun clearFullInboxScanFlag() {
+        dataStore.edit { prefs ->
+            prefs[Keys.HAS_COMPLETED_FULL_INBOX_SCAN] = false
         }
     }
 

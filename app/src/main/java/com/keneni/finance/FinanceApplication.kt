@@ -14,6 +14,7 @@ import com.keneni.finance.data.preferences.UserPreferencesRepository
 import com.keneni.finance.data.repository.FinanceRepository
 import com.keneni.finance.sms.SimSubscriptionHelper
 import com.keneni.finance.sms.SmsInboxScanner
+import com.keneni.finance.sms.SmsPermissionHelper
 import com.keneni.finance.sms.SmsTransactionReceiver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -79,10 +80,18 @@ class FinanceApplication : Application() {
                                 isUserTriggered = false,
                                 isAuthoritativeFullScan = true
                             )
-                            val summary = scanRes.foundCountsByProvider.entries
-                                .sortedByDescending { it.value }
-                                .joinToString(", ") { "${it.key}: ${it.value}" }
-                            container.userPreferencesRepository.setLastScanSummary(System.currentTimeMillis(), summary)
+                            val summary = SmsPermissionHelper.formatProviderCountsSummary(
+                                foundCountsByProvider = scanRes.foundCountsByProvider,
+                                importedCountsByProvider = scanRes.importedCountsByProvider
+                            )
+                            container.userPreferencesRepository.setLastScanSummary(
+                                timestampMillis = System.currentTimeMillis(),
+                                providerSummary = summary,
+                                scannedCount = rawMsgs.size,
+                                importedCount = scanRes.importedCount,
+                                status = if (rawMsgs.isEmpty()) "EMPTY_INBOX" else "OK",
+                                markFullScanCompleted = true
+                            )
                             val profilesById = container.financeRepository.allSimProfiles.first().associateBy { it.id }
                             scanRes.newlyCreatedCandidates.forEach { candidate ->
                                 val sim = profilesById[candidate.simProfileId]
@@ -153,6 +162,6 @@ class FinanceApplication : Application() {
     }
 
     companion object {
-        const val CURRENT_APP_VERSION_CODE = 19
+        const val CURRENT_APP_VERSION_CODE = 20
     }
 }
