@@ -41,10 +41,7 @@ class SmsTransactionReceiver : BroadcastReceiver() {
         if (intent?.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
         val appContext = context.applicationContext ?: context
 
-        val hasPermission = ContextCompat.checkSelfPermission(
-            appContext,
-            Manifest.permission.RECEIVE_SMS
-        ) == PackageManager.PERMISSION_GRANTED
+        val hasPermission = SmsPermissionHelper.hasReceiveSmsPermission(appContext)
         if (!hasPermission) return
 
         val smsMessages = runCatching {
@@ -63,8 +60,20 @@ class SmsTransactionReceiver : BroadcastReceiver() {
                 val app = appContext as? FinanceApplication
                 val prefsRepo = app?.container?.userPreferencesRepository
                     ?: UserPreferencesRepository(appContext)
-                val smsEnabled = prefsRepo.userPreferences.first().smsDetectionEnabled
-                if (!smsEnabled) return@launch
+                val prefs = prefsRepo.userPreferences.first()
+                if (!prefs.smsDetectionEnabled) {
+                    val firstSender = groupedBySender.keys.firstOrNull().orEmpty()
+                    runCatching {
+                        prefsRepo.recordLiveSmsDiagnostic(
+                            timestampMillis = System.currentTimeMillis(),
+                            sender = firstSender,
+                            classification = "SKIPPED",
+                            popupShown = false,
+                            reason = "SMS detection is off"
+                        )
+                    }
+                    return@launch
+                }
 
                 val repository = app?.container?.financeRepository
                     ?: FinanceRepository(FinanceDatabase.getInstance(appContext))
@@ -77,22 +86,21 @@ class SmsTransactionReceiver : BroadcastReceiver() {
                 val matchedSub = subId?.let { id -> activeSubs.firstOrNull { it.subscriptionId == id } }
                 val customSpecs = repository.getRegisteredCustomAccountSpecs()
 
-                for ((sender, parts) in groupedBySender) {
-                    val fullBody = parts.joinToString(separator = "") { it.messageBody.orEmpty() }
-                    val timestampMillis = parts.firstOrNull()?.timestampMillis
-                        ?.takeIf { it > 0L }
-                        ?: System.currentTimeMillis()
+                for ((sender, rawParts) in groupedBySender) {
+                    val smsParts = rawParts.map { part ->
+                        SmsPart(
+                            body = part.messageBody.orEmpty(),
+                            timestampMillis = part.timestampMillis,
+                            indexOnIcc = runCatching { part.indexOnIcc }.getOrDefault(-1)
+                        )
+                    }
+                    val (fullBody, timestampMillis) = assembleMultipartSms(
+                        parts = smsParts,
+                        fallbackTimestampMillis = System.currentTimeMillis()
+                    )
                     val resolvedSlot = slotIndex ?: matchedSub?.slotIndex
 
-                    val parsedMovement = LocalSmsTransactionParser.parseRegisteredMovementAlert(
-                        rawSender = sender,
-                        body = fullBody,
-                        timestampMillis = timestampMillis,
-                        customAccounts = customSpecs,
-                        subscriptionId = subId,
-                        simSlotIndex = resolvedSlot
-                    )
-                    val parsedBalance = LocalSmsTransactionParser.parseRegisteredBalanceAlert(
+                    val classified = classifyLiveSms(
                         rawSender = sender,
                         body = fullBody,
                         timestampMillis = timestampMillis,
@@ -101,26 +109,18 @@ class SmsTransactionReceiver : BroadcastReceiver() {
                         simSlotIndex = resolvedSlot
                     )
 
+                    val parsedMovement = classified.movement
+                    val parsedBalance = classified.balanceAlert
+
                     if (parsedMovement == null && parsedBalance == null) {
-                        val isKnownSender = LocalSmsTransactionParser.matchAllowlistedSender(sender) != null ||
-                            LocalSmsTransactionParser.matchRegisteredCustomSender(sender, customSpecs) != null
-                        if (!isKnownSender) {
-                            val candidate = repository.recordUnknownBankCandidateIfQualified(
-                                rawSender = sender,
-                                body = fullBody,
+                        runCatching {
+                            prefsRepo.recordLiveSmsDiagnostic(
                                 timestampMillis = timestampMillis,
-                                subscriptionId = subId,
-                                simSlotIndex = resolvedSlot,
-                                carrierName = matchedSub?.carrierName,
-                                maskedNumber = matchedSub?.maskedNumber
+                                sender = classified.displaySender,
+                                classification = classified.classification.name,
+                                popupShown = false,
+                                reason = classified.detailReason
                             )
-                            if (candidate != null) {
-                                val targetProfile = repository.allSimProfiles.first()
-                                    .firstOrNull { it.id == candidate.simProfileId }
-                                if (targetProfile?.isHidden != true) {
-                                    postNewAccountDetectedNotification(context, candidate, targetProfile)
-                                }
-                            }
                         }
                         continue
                     }
@@ -140,6 +140,15 @@ class SmsTransactionReceiver : BroadcastReceiver() {
                     )
 
                     if (repository.isSenderIgnoredForSim(accountKey, simProfile.id, fingerprint)) {
+                        runCatching {
+                            prefsRepo.recordLiveSmsDiagnostic(
+                                timestampMillis = timestampMillis,
+                                sender = displayName,
+                                classification = classified.classification.name,
+                                popupShown = false,
+                                reason = "Sender ignored for SIM"
+                            )
+                        }
                         continue
                     }
 
@@ -150,107 +159,185 @@ class SmsTransactionReceiver : BroadcastReceiver() {
                         maskedTail = fingerprint
                     )
                     if (!isConfirmed) {
-                        val recorded = repository.recordCandidateForUnconfirmedAccount(
-                            senderKey = accountKey,
-                            rawSender = sender.trim().ifBlank { displayName },
-                            suggestedName = displayName,
-                            maskedAccountTail = fingerprint,
-                            cleanSnippet = SimIdentityUtils.scrubRawNumbers(fullBody.take(160)),
-                            detectedBalance = parsedBalance?.balance,
-                            detectedAmount = parsedMovement?.amount,
-                            isIncoming = parsedMovement?.isIncoming,
-                            confidenceScore = 100,
-                            timestampMillis = timestampMillis,
-                            simProfileId = simProfile.id
-                        )
-                        if (recorded != null && recorded.isNewlyDiscovered && !simProfile.isHidden) {
-                            postNewAccountDetectedNotification(context, recorded.candidate, simProfile)
+                        val candidate = if (classified.classification == LiveSmsClassification.GENERIC_BANK_TX) {
+                            repository.recordUnknownBankCandidateIfQualified(
+                                rawSender = sender,
+                                body = fullBody,
+                                timestampMillis = timestampMillis,
+                                subscriptionId = subId,
+                                simSlotIndex = resolvedSlot,
+                                carrierName = matchedSub?.carrierName,
+                                maskedNumber = matchedSub?.maskedNumber
+                            )
+                        } else {
+                            repository.recordCandidateForUnconfirmedAccount(
+                                senderKey = accountKey,
+                                rawSender = sender.trim().ifBlank { displayName },
+                                suggestedName = displayName,
+                                maskedAccountTail = fingerprint,
+                                cleanSnippet = SimIdentityUtils.scrubRawNumbers(fullBody.take(160)),
+                                detectedBalance = parsedBalance?.balance,
+                                detectedAmount = parsedMovement?.amount,
+                                isIncoming = parsedMovement?.isIncoming,
+                                confidenceScore = 100,
+                                timestampMillis = timestampMillis,
+                                simProfileId = simProfile.id
+                            )?.takeIf { it.isNewlyDiscovered }?.candidate
                         }
-                        continue
+                        if (candidate != null && !simProfile.isHidden) {
+                            postNewAccountDetectedNotification(appContext, candidate, simProfile)
+                        }
                     }
 
-                    if (parsedBalance != null) {
+                    if (parsedBalance != null && isConfirmed) {
                         repository.saveSimAccountBalance(
                             simProfileId = simProfile.id,
                             detected = parsedBalance.copy(simProfileId = simProfile.id)
                         )
                     }
 
-                    if (parsedMovement != null) {
-                        val imported = repository.importSmsMovements(
-                            movements = listOf(parsedMovement),
-                            isLiveSms = true,
-                            explicitSimProfileId = simProfile.id
-                        )
-                        if (imported > 0 && !simProfile.isHidden) {
-                            val prefs = prefsRepo.userPreferences.first()
-                            val queuedItem = repository.enqueueVerifyReasonForMovement(simProfile, parsedMovement)
-                            val canOverlay = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
-                            val decision = VerifyReasonTriggerEvaluator.evaluate(
-                                verifyPopupEnabled = prefs.verifyPopupEnabled,
-                                verifyPopupMode = prefs.verifyPopupMode,
-                                verifyPopupOverlayEnabled = prefs.verifyPopupOverlayEnabled,
-                                canDrawOverlays = canOverlay,
-                                importedCount = imported,
-                                movement = parsedMovement,
-                                simProfile = simProfile,
-                                queuedItem = queuedItem,
-                                securityMethod = prefs.securityMethod
+                    if (parsedMovement == null) {
+                        runCatching {
+                            prefsRepo.recordLiveSmsDiagnostic(
+                                timestampMillis = timestampMillis,
+                                sender = displayName,
+                                classification = classified.classification.name,
+                                popupShown = false,
+                                reason = "Balance-only alert (no transaction)"
                             )
-                            if (decision.shouldTrigger && queuedItem != null) {
-                                when (decision.deliveryChannel) {
-                                    VerifyDeliveryChannel.OVERLAY -> {
-                                        val startedOverlay = runCatching {
-                                            context.startActivity(VerifyReasonPopupActivity.createIntent(context))
-                                        }.isSuccess
-                                        if (!startedOverlay) {
-                                            VerifyReasonNotificationHelper.postVerifyNotification(
-                                                context = context,
-                                                item = queuedItem,
-                                                currencyCode = prefs.currencyCode,
-                                                languageCode = prefs.languageCode,
-                                                redactDetails = decision.redactDetails
-                                            )
-                                        }
-                                    }
-                                    VerifyDeliveryChannel.HEADS_UP_NOTIFICATION -> {
-                                        VerifyReasonNotificationHelper.postVerifyNotification(
-                                            context = context,
-                                            item = queuedItem,
-                                            currencyCode = prefs.currencyCode,
-                                            languageCode = prefs.languageCode,
-                                            redactDetails = decision.redactDetails
-                                        )
-                                    }
-                                    VerifyDeliveryChannel.NONE -> Unit
-                                }
-                            } else {
-                                val redactRegular = AppLockSession.shouldRedactSensitivePopup(prefs.securityMethod)
-                                postSystemNotification(
-                                    context = context,
-                                    movement = parsedMovement,
-                                    simProfile = simProfile,
-                                    redactDetails = redactRegular
+                        }
+                        continue
+                    }
+
+                    // v1.2.0: Save every classified bank/Telebirr/generic transaction even if account
+                    // was not previously confirmed so the immediate popup works end-to-end.
+                    val imported = repository.importSmsMovements(
+                        movements = listOf(parsedMovement),
+                        isLiveSms = true,
+                        explicitSimProfileId = simProfile.id
+                    )
+
+                    val existingTx = repository.findImportedTransactionForMovement(simProfile.id, parsedMovement)
+                    val existingQueue = existingTx?.let { repository.findVerifyReasonByTransactionId(it.id) }
+                    val isDuplicateUnverified = imported == 0 &&
+                        existingTx != null &&
+                        !existingTx.isNoteUserEdited &&
+                        existingQueue?.status != com.keneni.finance.data.local.entity.VerifyReasonQueueEntity.STATUS_CONFIRMED &&
+                        existingQueue?.status != com.keneni.finance.data.local.entity.VerifyReasonQueueEntity.STATUS_DISMISSED
+
+                    val queuedItem = if (imported > 0 || isDuplicateUnverified) {
+                        repository.enqueueVerifyReasonForMovement(simProfile, parsedMovement)
+                    } else {
+                        null
+                    }
+
+                    val accountBalance = parsedMovement.reportedBalance
+                        ?: parsedBalance?.balance
+                        ?: runCatching { repository.findLatestAccountBalance(simProfile.id, accountKey) }.getOrNull()
+
+                    val canOverlay = SmsPermissionHelper.canDrawOverlays(appContext)
+                    val canFullScreen = SmsPermissionHelper.canUseFullScreenIntent(appContext)
+                    val hasNotifPerm = SmsPermissionHelper.hasNotificationPermission(appContext)
+                    val alreadyPopped = queuedItem != null &&
+                        VerifyReasonTriggerEvaluator.hasPoppedForTransaction(queuedItem.transactionId)
+
+                    val decision = VerifyReasonTriggerEvaluator.evaluate(
+                        verifyPopupEnabled = prefs.verifyPopupEnabled,
+                        verifyPopupMode = prefs.verifyPopupMode,
+                        verifyPopupOverlayEnabled = prefs.verifyPopupOverlayEnabled,
+                        canDrawOverlays = canOverlay,
+                        importedCount = imported,
+                        movement = parsedMovement,
+                        simProfile = simProfile,
+                        queuedItem = queuedItem,
+                        securityMethod = prefs.securityMethod,
+                        canUseFullScreenIntent = canFullScreen,
+                        hasNotificationPermission = hasNotifPerm,
+                        isDuplicateUnverified = isDuplicateUnverified,
+                        hasAlreadyPoppedForTx = alreadyPopped
+                    )
+
+                    var popupShown = false
+                    var finalReason = decision.diagnosticReason
+
+                    if (decision.shouldTrigger && queuedItem != null) {
+                        VerifyReasonTriggerEvaluator.markPoppedForTransaction(queuedItem.transactionId)
+
+                        // (a) Overlay popup activity immediately when granted
+                        var startedOverlay = false
+                        if (decision.shouldLaunchOverlayActivity) {
+                            startedOverlay = runCatching {
+                                appContext.startActivity(
+                                    VerifyReasonPopupActivity.createIntent(
+                                        context = appContext,
+                                        balance = if (decision.redactDetails) null else accountBalance
+                                    )
                                 )
+                            }.isSuccess
+                            if (startedOverlay) {
+                                popupShown = true
                             }
-                            if (parsedMovement.isIncoming && !simProfile.isRemovedFromDevice) {
-                                val eligiblePair = repository.findEligibleIncomeForSavingsPromptAfterImport(
-                                    simProfileId = simProfile.id,
-                                    importedMovement = parsedMovement
+                        }
+
+                        // (b) ALWAYS also post HIGH-importance heads-up RemoteInput notification
+                        // (with fullScreenIntent attached when usable) so even if overlay is blocked
+                        // by OEM background limits, the user still gets an immediate prompt.
+                        if (decision.shouldPostHeadsUpNotification) {
+                            VerifyReasonNotificationHelper.postVerifyNotification(
+                                context = appContext,
+                                item = queuedItem,
+                                currencyCode = prefs.currencyCode,
+                                languageCode = prefs.languageCode,
+                                redactDetails = decision.redactDetails,
+                                canUseFullScreenIntent = decision.shouldAttachFullScreenIntent,
+                                accountBalance = accountBalance
+                            )
+                            popupShown = true
+                        }
+
+                        if (decision.shouldLaunchOverlayActivity && !startedOverlay) {
+                            finalReason = if (decision.shouldPostHeadsUpNotification) {
+                                "Overlay launch blocked by OS; heads-up/full-screen posted"
+                            } else {
+                                "Overlay launch blocked by OS; notification permission missing"
+                            }
+                        }
+                    } else if (imported > 0 && !simProfile.isHidden) {
+                        val redactRegular = AppLockSession.shouldRedactSensitivePopup(prefs.securityMethod)
+                        postSystemNotification(
+                            context = appContext,
+                            movement = parsedMovement,
+                            simProfile = simProfile,
+                            redactDetails = redactRegular
+                        )
+                    }
+
+                    runCatching {
+                        prefsRepo.recordLiveSmsDiagnostic(
+                            timestampMillis = timestampMillis,
+                            sender = displayName,
+                            classification = classified.classification.name,
+                            popupShown = popupShown,
+                            reason = finalReason
+                        )
+                    }
+
+                    if (imported > 0 && parsedMovement.isIncoming && !simProfile.isHidden && !simProfile.isRemovedFromDevice) {
+                        val eligiblePair = repository.findEligibleIncomeForSavingsPromptAfterImport(
+                            simProfileId = simProfile.id,
+                            importedMovement = parsedMovement
+                        )
+                        if (eligiblePair != null) {
+                            val (tx, goal) = eligiblePair
+                            val currency = prefs.currencyCode
+                            if (!AppLockSession.shouldRedactSensitivePopup(prefs.securityMethod)) {
+                                postIncomeSavingsPromptNotification(
+                                    context = appContext,
+                                    transactionId = tx.id,
+                                    amount = tx.amount,
+                                    goalName = goal.name,
+                                    currencyCode = currency
                                 )
-                                if (eligiblePair != null) {
-                                    val (tx, goal) = eligiblePair
-                                    val currency = prefs.currencyCode
-                                    if (!AppLockSession.shouldRedactSensitivePopup(prefs.securityMethod)) {
-                                        postIncomeSavingsPromptNotification(
-                                            context = context,
-                                            transactionId = tx.id,
-                                            amount = tx.amount,
-                                            goalName = goal.name,
-                                            currencyCode = currency
-                                        )
-                                    }
-                                }
                             }
                         }
                     }
@@ -339,6 +426,208 @@ class SmsTransactionReceiver : BroadcastReceiver() {
         const val EXTRA_OPEN_ACCOUNT_CANDIDATES = "extra_open_account_candidates"
         const val EXTRA_OPEN_SAVINGS_GOAL_ID = "extra_open_savings_goal_id"
         const val EXTRA_OPEN_SAVINGS_INCOME_TX_ID = "extra_open_savings_income_tx_id"
+
+        data class SmsPart(
+            val body: String,
+            val timestampMillis: Long,
+            val indexOnIcc: Int = -1
+        )
+
+        enum class LiveSmsClassification {
+            KNOWN_BANK_TX,
+            GENERIC_BANK_TX,
+            BALANCE_ONLY,
+            OTP_OR_PROMO,
+            FAILURE_OR_REVERSAL,
+            PERSONAL_OR_NON_TX
+        }
+
+        data class LiveSmsClassificationResult(
+            val classification: LiveSmsClassification,
+            val movement: ParsedSmsMovement?,
+            val balanceAlert: DetectedAccountBalance?,
+            val unknownDetection: UnknownBankDetectionResult?,
+            val displaySender: String,
+            val detailReason: String
+        )
+
+        /**
+         * Joins multipart SMS segments in deterministic order (by ICC slot index when available,
+         * otherwise preserving telephony delivery order) without dropping or scrambling text.
+         */
+        fun assembleMultipartSms(
+            parts: List<SmsPart>,
+            fallbackTimestampMillis: Long = System.currentTimeMillis()
+        ): Pair<String, Long> {
+            if (parts.isEmpty()) return "" to fallbackTimestampMillis
+            val hasValidIndices = parts.size > 1 && parts.all { it.indexOnIcc >= 0 } &&
+                parts.map { it.indexOnIcc }.distinct().size == parts.size
+            val ordered = if (hasValidIndices) {
+                parts.sortedBy { it.indexOnIcc }
+            } else {
+                parts
+            }
+            val joinedBody = ordered.joinToString(separator = "") { it.body }
+            val timestamp = ordered.firstOrNull { it.timestampMillis > 0L }?.timestampMillis
+                ?: fallbackTimestampMillis
+            return joinedBody to timestamp
+        }
+
+        /**
+         * Classifies any incoming SMS message for the live receiver pipeline:
+         * 1. Known/registered banks & Telebirr via LocalSmsTransactionParser (exact existing behavior).
+         * 2. Balance-only alerts from known/registered banks.
+         * 3. Unknown/new bank-like senders via UnknownBankDetector (strictly rejecting OTP, promo,
+         *    personal chats, and failures/reversals).
+         */
+        fun classifyLiveSms(
+            rawSender: String,
+            body: String,
+            timestampMillis: Long,
+            customAccounts: List<CustomAccountMatchSpec> = emptyList(),
+            subscriptionId: Int? = null,
+            simSlotIndex: Int? = null
+        ): LiveSmsClassificationResult {
+            val cleanSender = rawSender.trim().ifBlank { "Unknown" }
+            val parsedMovement = LocalSmsTransactionParser.parseRegisteredMovementAlert(
+                rawSender = rawSender,
+                body = body,
+                timestampMillis = timestampMillis,
+                customAccounts = customAccounts,
+                subscriptionId = subscriptionId,
+                simSlotIndex = simSlotIndex
+            )
+            val parsedBalance = LocalSmsTransactionParser.parseRegisteredBalanceAlert(
+                rawSender = rawSender,
+                body = body,
+                timestampMillis = timestampMillis,
+                customAccounts = customAccounts,
+                subscriptionId = subscriptionId,
+                simSlotIndex = simSlotIndex
+            )
+
+            if (parsedMovement != null) {
+                return LiveSmsClassificationResult(
+                    classification = LiveSmsClassification.KNOWN_BANK_TX,
+                    movement = parsedMovement,
+                    balanceAlert = parsedBalance,
+                    unknownDetection = null,
+                    displaySender = parsedMovement.accountDisplayName,
+                    detailReason = "Recognized ${parsedMovement.accountDisplayName} transaction"
+                )
+            }
+
+            if (parsedBalance != null) {
+                return LiveSmsClassificationResult(
+                    classification = LiveSmsClassification.BALANCE_ONLY,
+                    movement = null,
+                    balanceAlert = parsedBalance,
+                    unknownDetection = null,
+                    displaySender = parsedBalance.accountDisplayName,
+                    detailReason = "Balance-only alert (no transaction)"
+                )
+            }
+
+            val lowerBody = body.lowercase(java.util.Locale.US)
+            val isExplicitFailure = listOf(
+                "reversed", "reversal", "failed", "unsuccessful", "cancelled", "canceled",
+                "declined", "rejected", "could not be completed", "not credited"
+            ).any { lowerBody.contains(it) }
+            val isExplicitOtpOrPromo = listOf(
+                "otp", "verification code", "verify code", "one time password", "one-time password",
+                "security code", "auth code", "login code", "passcode", "2fa",
+                "promo", "promotion", "discount", "% off", "special offer", "limited offer",
+                "lottery", "raffle", "jackpot", "loan offer", "win ", "winner"
+            ).any { lowerBody.contains(it) }
+
+            val detection = UnknownBankDetector.inspect(rawSender = rawSender, body = body)
+            if (detection.qualifies &&
+                detection.detectedAmount != null &&
+                detection.detectedAmount > 0.0 &&
+                detection.isIncoming != null
+            ) {
+                val genericMovement = buildGenericMovementFromDetection(
+                    detection = detection,
+                    body = body,
+                    timestampMillis = timestampMillis,
+                    subscriptionId = subscriptionId,
+                    simSlotIndex = simSlotIndex
+                )
+                return LiveSmsClassificationResult(
+                    classification = LiveSmsClassification.GENERIC_BANK_TX,
+                    movement = genericMovement,
+                    balanceAlert = null,
+                    unknownDetection = detection,
+                    displaySender = genericMovement.accountDisplayName,
+                    detailReason = "Detected bank-like transaction (${genericMovement.accountDisplayName})"
+                )
+            }
+
+            val exclusion = detection.exclusionReason.orEmpty()
+            val exclLower = exclusion.lowercase(java.util.Locale.US)
+            val classification = when {
+                isExplicitFailure || exclLower.contains("failure") || exclLower.contains("reversal") ->
+                    LiveSmsClassification.FAILURE_OR_REVERSAL
+                isExplicitOtpOrPromo || exclLower.contains("otp") || exclLower.contains("promo") ||
+                    exclLower.contains("marketing") || exclLower.contains("airtime") ->
+                    LiveSmsClassification.OTP_OR_PROMO
+                else ->
+                    LiveSmsClassification.PERSONAL_OR_NON_TX
+            }
+            return LiveSmsClassificationResult(
+                classification = classification,
+                movement = null,
+                balanceAlert = null,
+                unknownDetection = detection,
+                displaySender = cleanSender,
+                detailReason = exclusion.ifBlank { "Not a transaction" }
+            )
+        }
+
+        private fun buildGenericMovementFromDetection(
+            detection: UnknownBankDetectionResult,
+            body: String,
+            timestampMillis: Long,
+            subscriptionId: Int?,
+            simSlotIndex: Int?
+        ): ParsedSmsMovement {
+            val isIncoming = detection.isIncoming == true
+            val amount = detection.detectedAmount ?: 0.0
+            val refOrTime = detection.referenceId?.takeIf { it.isNotBlank() }
+                ?: (timestampMillis / 60_000L).toString()
+            val rawDedupe = "${detection.senderKey}|$isIncoming|${String.format(java.util.Locale.US, "%.2f", amount)}|$refOrTime"
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(rawDedupe.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+                .take(24)
+
+            val safeDisplay = detection.suggestedDisplayName.trim()
+                .ifBlank { detection.rawSender.trim().ifBlank { "Bank" } }
+            val preview = SimIdentityUtils.scrubRawNumbers(body.replace(Regex("\\s+"), " ").trim().take(180))
+
+            return ParsedSmsMovement(
+                sender = SmsBankSender.CBE,
+                rawSender = detection.rawSender,
+                amount = amount,
+                isIncoming = isIncoming,
+                dateEpochMillis = timestampMillis,
+                referenceId = detection.referenceId,
+                dedupeKey = "GEN:$digest",
+                reason = "",
+                bodyPreview = preview,
+                counterpartyAccountMasked = null,
+                counterpartyBank = null,
+                reasonConfidence = com.keneni.finance.data.local.entity.TransactionEntity.REASON_CONFIDENCE_LOW,
+                subscriptionId = subscriptionId,
+                simSlotIndex = simSlotIndex,
+                simFingerprintMasked = detection.maskedAccountTail.ifBlank { null },
+                customAccountKey = detection.senderKey,
+                customDisplayName = safeDisplay,
+                customIconKey = "bank",
+                customColorHex = 0xFF0EA5E9L,
+                reportedBalance = detection.detectedBalance
+            )
+        }
 
         fun postNewAccountDetectedNotification(
             context: Context,

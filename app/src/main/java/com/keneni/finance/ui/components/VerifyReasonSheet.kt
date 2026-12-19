@@ -102,7 +102,9 @@ fun VerifyReasonCardContent(
     onConfirmReason: (reason: String, applyAlways: Boolean) -> Unit,
     onLater: () -> Unit,
     onUnlockToVerify: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    accountBalance: Double? = null,
+    isTestPreview: Boolean = false
 ) {
     val v117 = LocalV117Strings.current
     val v114 = LocalV114Strings.current
@@ -229,6 +231,22 @@ fun VerifyReasonCardContent(
                 }
             }
 
+            if (isTestPreview) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)),
+                    modifier = Modifier.testTag("verify_reason_test_badge")
+                ) {
+                    Text(
+                        text = v117.popupTestPreviewBanner,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+
             // Bank + SIM pill (distinct warning if friend / secondary SIM)
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -289,6 +307,14 @@ fun VerifyReasonCardContent(
                     color = amountColor,
                     modifier = Modifier.testTag("verify_reason_amount_text")
                 )
+                if (accountBalance != null && accountBalance.isFinite()) {
+                    Text(
+                        text = v117.popupBalanceLabel(FinanceFormatters.formatMoney(accountBalance, currencyCode)),
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.testTag("verify_reason_balance_text")
+                    )
+                }
                 Text(
                     text = AccountBalanceCalculator.formatBalanceSourceDate(item.dateEpochMillis),
                     style = MaterialTheme.typography.bodySmall,

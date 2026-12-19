@@ -866,8 +866,8 @@ class V114CompleteSuiteTest {
         assertTrue(en.savingPlanTitle.isNotBlank() && am.savingPlanTitle.isNotBlank() && om.savingPlanTitle.isNotBlank())
         assertTrue(en.savingPlanTitle != am.savingPlanTitle && en.savingPlanTitle != om.savingPlanTitle)
 
-        // Verify v1.1.8 / versionCode 19
-        assertEquals("1.1.8", BuildConfig.VERSION_NAME)
-        assertEquals(19, BuildConfig.VERSION_CODE)
+        // Verify v1.2.0 / versionCode 21
+        assertEquals("1.2.0", BuildConfig.VERSION_NAME)
+        assertEquals(21, BuildConfig.VERSION_CODE)
     }
 }

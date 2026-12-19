@@ -23,6 +23,8 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Optional user-enabled on-screen reason verification popup; falls back cleanly to heads-up notification when denied/off -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Allows immediate full-screen reason popup notification when a new transaction SMS arrives over lockscreen/other apps -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
     <application
         android:name=".FinanceApplication"
@@ -51,8 +53,10 @@
             android:exported="false"
             android:excludeFromRecents="true"
             android:launchMode="singleTop"
+            android:showWhenLocked="true"
             android:taskAffinity=""
             android:theme="@style/Theme.PocketNest.TransparentDialog"
+            android:turnScreenOn="true"
             android:windowSoftInputMode="adjustResize" />
 
         <!-- Protected by BROADCAST_SMS so only system telephony can deliver SMS_RECEIVED -->
@@ -61,7 +65,7 @@
             android:enabled="true"
             android:exported="true"
             android:permission="android.permission.BROADCAST_SMS">
-            <intent-filter>
+            <intent-filter android:priority="999">
                 <action android:name="android.provider.Telephony.SMS_RECEIVED" />
             </intent-filter>
         </receiver>

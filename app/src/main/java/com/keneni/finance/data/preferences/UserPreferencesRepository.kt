@@ -54,10 +54,17 @@ data class UserPreferences(
     val failedUnlockAttempts: Int = 0,
     val lockoutUntilEpochMillis: Long = 0L,
     val hasDismissedSecurityNote: Boolean = false,
-    // v1.1.7 New Message Verify Reason Popup
+    // v1.1.7 / v1.2.0 New Message Verify Reason Popup (ON by default)
     val verifyPopupEnabled: Boolean = true,
     val verifyPopupMode: VerifyPopupMode = VerifyPopupMode.EVERY_TRANSACTION,
-    val verifyPopupOverlayEnabled: Boolean = false
+    val verifyPopupOverlayEnabled: Boolean = true,
+    val hasMigratedPopupDefaultsV120: Boolean = false,
+    // v1.2.0 Live SMS Popup Diagnostics
+    val lastLiveSmsEpochMillis: Long = 0L,
+    val lastLiveSmsSender: String = "",
+    val lastLiveSmsClassification: String = "",
+    val lastLiveSmsPopupShown: Boolean = false,
+    val lastLiveSmsPopupReason: String = ""
 ) {
     fun isAccountHidden(sender: SmsBankSender, simProfileId: Long = 1L): Boolean =
         accountVisibilityKey(sender, simProfileId) in hiddenAccountIds
@@ -141,6 +148,12 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
         val VERIFY_POPUP_ENABLED = booleanPreferencesKey("verify_popup_enabled")
         val VERIFY_POPUP_MODE = stringPreferencesKey("verify_popup_mode")
         val VERIFY_POPUP_OVERLAY_ENABLED = booleanPreferencesKey("verify_popup_overlay_enabled")
+        val HAS_MIGRATED_POPUP_DEFAULTS_V120 = booleanPreferencesKey("has_migrated_popup_defaults_v120")
+        val LAST_LIVE_SMS_EPOCH_MILLIS = longPreferencesKey("last_live_sms_epoch_millis")
+        val LAST_LIVE_SMS_SENDER = stringPreferencesKey("last_live_sms_sender")
+        val LAST_LIVE_SMS_CLASSIFICATION = stringPreferencesKey("last_live_sms_classification")
+        val LAST_LIVE_SMS_POPUP_SHOWN = booleanPreferencesKey("last_live_sms_popup_shown")
+        val LAST_LIVE_SMS_POPUP_REASON = stringPreferencesKey("last_live_sms_popup_reason")
     }
 
     val userPreferences: Flow<UserPreferences> = dataStore.data.map { prefs ->
@@ -199,7 +212,13 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
             hasDismissedSecurityNote = prefs[Keys.DISMISSED_SECURITY_NOTE] ?: false,
             verifyPopupEnabled = prefs[Keys.VERIFY_POPUP_ENABLED] ?: true,
             verifyPopupMode = parsedPopupMode,
-            verifyPopupOverlayEnabled = prefs[Keys.VERIFY_POPUP_OVERLAY_ENABLED] ?: false
+            verifyPopupOverlayEnabled = prefs[Keys.VERIFY_POPUP_OVERLAY_ENABLED] ?: true,
+            hasMigratedPopupDefaultsV120 = prefs[Keys.HAS_MIGRATED_POPUP_DEFAULTS_V120] ?: false,
+            lastLiveSmsEpochMillis = prefs[Keys.LAST_LIVE_SMS_EPOCH_MILLIS] ?: 0L,
+            lastLiveSmsSender = prefs[Keys.LAST_LIVE_SMS_SENDER] ?: "",
+            lastLiveSmsClassification = prefs[Keys.LAST_LIVE_SMS_CLASSIFICATION] ?: "",
+            lastLiveSmsPopupShown = prefs[Keys.LAST_LIVE_SMS_POPUP_SHOWN] ?: false,
+            lastLiveSmsPopupReason = prefs[Keys.LAST_LIVE_SMS_POPUP_REASON] ?: ""
         )
     }
 
@@ -477,6 +496,37 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
     suspend fun setVerifyPopupOverlayEnabled(enabled: Boolean) {
         dataStore.edit { prefs ->
             prefs[Keys.VERIFY_POPUP_OVERLAY_ENABLED] = enabled
+        }
+    }
+
+    /**
+     * One-time v1.2.0 migration so existing installs upgraded from older UNSURE_ONLY /
+     * overlayEnabled=false defaults switch to immediate every-transaction popups.
+     * Users can still turn it off afterwards and the migration will not run again.
+     */
+    suspend fun ensureV120PopupDefaults() {
+        dataStore.edit { prefs ->
+            if (prefs[Keys.HAS_MIGRATED_POPUP_DEFAULTS_V120] == true) return@edit
+            prefs[Keys.VERIFY_POPUP_ENABLED] = true
+            prefs[Keys.VERIFY_POPUP_MODE] = VerifyPopupMode.EVERY_TRANSACTION.name
+            prefs[Keys.VERIFY_POPUP_OVERLAY_ENABLED] = true
+            prefs[Keys.HAS_MIGRATED_POPUP_DEFAULTS_V120] = true
+        }
+    }
+
+    suspend fun recordLiveSmsDiagnostic(
+        timestampMillis: Long,
+        sender: String,
+        classification: String,
+        popupShown: Boolean,
+        reason: String
+    ) {
+        dataStore.edit { prefs ->
+            prefs[Keys.LAST_LIVE_SMS_EPOCH_MILLIS] = timestampMillis
+            prefs[Keys.LAST_LIVE_SMS_SENDER] = sender.trim().take(64)
+            prefs[Keys.LAST_LIVE_SMS_CLASSIFICATION] = classification.take(64)
+            prefs[Keys.LAST_LIVE_SMS_POPUP_SHOWN] = popupShown
+            prefs[Keys.LAST_LIVE_SMS_POPUP_REASON] = reason.take(160)
         }
     }
 

@@ -157,15 +157,9 @@ fun SettingsRoute(
     fun checkReadSmsPermission(): Boolean = SmsPermissionHelper.hasReadSmsPermission(appContext)
     fun checkShouldShowSmsRationale(): Boolean = SmsPermissionHelper.shouldShowReadSmsRationale(context)
 
-    fun checkOverlayPermission(): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.M || runCatching { Settings.canDrawOverlays(appContext) }.getOrDefault(false)
-
-    fun checkNotificationPermission(): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(
-                appContext,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
+    fun checkOverlayPermission(): Boolean = SmsPermissionHelper.canDrawOverlays(appContext)
+    fun checkNotificationPermission(): Boolean = SmsPermissionHelper.hasNotificationPermission(appContext)
+    fun checkFullScreenIntentPermission(): Boolean = SmsPermissionHelper.canUseFullScreenIntent(appContext)
 
     var hasSmsPermission by remember { mutableStateOf(checkReceiveSmsPermission()) }
     var hasReadSmsPermission by remember { mutableStateOf(checkReadSmsPermission()) }
@@ -173,6 +167,7 @@ fun SettingsRoute(
     var hasPromptedSmsInSession by rememberSaveable { mutableStateOf(false) }
     var canDrawOverlays by remember { mutableStateOf(checkOverlayPermission()) }
     var hasNotificationPermission by remember { mutableStateOf(checkNotificationPermission()) }
+    var canUseFullScreenIntent by remember { mutableStateOf(checkFullScreenIntentPermission()) }
     var smsStatusNotice by remember { mutableStateOf<String?>(null) }
 
     fun triggerRescanInbox() {
@@ -259,6 +254,7 @@ fun SettingsRoute(
                 shouldShowSmsRationale = checkShouldShowSmsRationale()
                 canDrawOverlays = checkOverlayPermission()
                 hasNotificationPermission = checkNotificationPermission()
+                canUseFullScreenIntent = checkFullScreenIntentPermission()
                 if (!wasRead && nowRead) {
                     viewModel.setSmsDetectionEnabled(true)
                     smsStatusNotice = if (!nowReceive) v117.smsPartialGrantNotice else null
@@ -302,10 +298,17 @@ fun SettingsRoute(
         canDrawOverlays = checkOverlayPermission()
     }
 
+    val fullScreenSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        canUseFullScreenIntent = checkFullScreenIntentPermission()
+    }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasNotificationPermission = granted || checkNotificationPermission()
+        canUseFullScreenIntent = checkFullScreenIntentPermission()
         if (!hasNotificationPermission) {
             scope.launch {
                 snackbarHostState.showSnackbar(v117.verifyPopupNotificationDeniedNotice)
@@ -603,12 +606,37 @@ fun SettingsRoute(
         onDeleteLearnedPattern = viewModel::deleteLearnedPattern,
         canDrawOverlays = canDrawOverlays,
         hasNotificationPermission = hasNotificationPermission,
+        canUseFullScreenIntent = canUseFullScreenIntent,
+        onRequestSmsPermissionForPopup = {
+            com.keneni.finance.security.AppLockSession.beginExternalFlow()
+            runCatching {
+                receiveSmsPermissionLauncher.launch(
+                    arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS)
+                )
+            }
+        },
         onRequestNotificationPermission = {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 com.keneni.finance.security.AppLockSession.beginExternalFlow()
                 runCatching {
                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
+            }
+        },
+        onOpenFullScreenIntentSettings = {
+            com.keneni.finance.security.AppLockSession.beginExternalFlow()
+            val primary = SmsPermissionHelper.createFullScreenIntentSettingsIntent(appContext)
+            val openedPrimary = runCatching { fullScreenSettingsLauncher.launch(primary) }.isSuccess
+            if (!openedPrimary) {
+                val fallback = SmsPermissionHelper.createAppNotificationSettingsIntent(appContext)
+                runCatching { fullScreenSettingsLauncher.launch(fallback) }
+            }
+        },
+        onTestPopupNow = {
+            runCatching {
+                context.startActivity(
+                    com.keneni.finance.sms.VerifyReasonPopupActivity.createTestIntent(context)
+                )
             }
         },
         onDismissSecurityNote = viewModel::dismissSecurityNote,
@@ -623,16 +651,10 @@ fun SettingsRoute(
         onOpenOverlaySettings = {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 com.keneni.finance.security.AppLockSession.beginExternalFlow()
-                val primary = Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:${context.packageName}")
-                )
+                val primary = SmsPermissionHelper.createOverlaySettingsIntent(appContext)
                 val openedPrimary = runCatching { overlaySettingsLauncher.launch(primary) }.isSuccess
                 if (!openedPrimary) {
-                    val fallback = Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:${context.packageName}")
-                    )
+                    val fallback = SmsPermissionHelper.createAppDetailsSettingsIntent(appContext)
                     val openedFallback = runCatching { overlaySettingsLauncher.launch(fallback) }.isSuccess
                     if (!openedFallback) {
                         scope.launch {
@@ -722,7 +744,11 @@ fun SettingsScreen(
     onToggleVerifyOverlay: (Boolean) -> Unit = {},
     onOpenOverlaySettings: () -> Unit = {},
     hasNotificationPermission: Boolean = true,
-    onRequestNotificationPermission: () -> Unit = {}
+    onRequestNotificationPermission: () -> Unit = {},
+    canUseFullScreenIntent: Boolean = true,
+    onRequestSmsPermissionForPopup: () -> Unit = {},
+    onOpenFullScreenIntentSettings: () -> Unit = {},
+    onTestPopupNow: () -> Unit = {}
 ) {
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
@@ -1588,7 +1614,17 @@ fun SettingsScreen(
                         onToggleOverlayEnabled = onToggleVerifyOverlay,
                         onOpenOverlaySettings = onOpenOverlaySettings,
                         hasNotificationPermission = hasNotificationPermission,
-                        onRequestNotificationPermission = onRequestNotificationPermission
+                        onRequestNotificationPermission = onRequestNotificationPermission,
+                        hasSmsPermission = smsPermissionStatus == SmsPermissionStatus.GRANTED,
+                        onRequestSmsPermission = onRequestSmsPermissionForPopup,
+                        canUseFullScreenIntent = canUseFullScreenIntent,
+                        onOpenFullScreenIntentSettings = onOpenFullScreenIntentSettings,
+                        onTestPopupNow = onTestPopupNow,
+                        lastLiveSmsEpochMillis = uiState.lastLiveSmsEpochMillis,
+                        lastLiveSmsSender = uiState.lastLiveSmsSender,
+                        lastLiveSmsClassification = uiState.lastLiveSmsClassification,
+                        lastLiveSmsPopupShown = uiState.lastLiveSmsPopupShown,
+                        lastLiveSmsPopupReason = uiState.lastLiveSmsPopupReason
                     )
                 }
 

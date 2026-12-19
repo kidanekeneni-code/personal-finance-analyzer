@@ -363,13 +363,14 @@ class V117SecurityAndVerifyPopupTest {
             canDrawOverlays = false,
             importedCount = 1,
             movement = unsureMovement,
-            simProfile = friendSim
+            simProfile = friendSim,
+            canUseFullScreenIntent = false
         )
         assertTrue(unsureDecision.shouldTrigger)
         assertTrue(unsureDecision.isUnsureReason)
         assertEquals(VerifyDeliveryChannel.HEADS_UP_NOTIFICATION, unsureDecision.deliveryChannel)
 
-        // Overlay ON + permission refused -> cleanly falls back to HEADS_UP_NOTIFICATION
+        // Overlay ON + permission refused + no full-screen -> cleanly falls back to HEADS_UP_NOTIFICATION
         val declinedOverlay = VerifyReasonTriggerEvaluator.evaluate(
             verifyPopupEnabled = true,
             verifyPopupMode = VerifyPopupMode.EVERY_TRANSACTION,
@@ -377,7 +378,8 @@ class V117SecurityAndVerifyPopupTest {
             canDrawOverlays = false,
             importedCount = 1,
             movement = clearMovement,
-            simProfile = mainSim
+            simProfile = mainSim,
+            canUseFullScreenIntent = false
         )
         assertTrue(declinedOverlay.shouldTrigger)
         assertEquals(VerifyDeliveryChannel.HEADS_UP_NOTIFICATION, declinedOverlay.deliveryChannel)
@@ -659,8 +661,8 @@ class V117SecurityAndVerifyPopupTest {
     @Test
     fun versionIs118AndCode19_applicationIdUnchanged() {
         assertEquals("com.keneni.finance", BuildConfig.APPLICATION_ID)
-        assertEquals("1.1.8", BuildConfig.VERSION_NAME)
-        assertEquals(19, BuildConfig.VERSION_CODE)
-        assertEquals(19, FinanceApplication.CURRENT_APP_VERSION_CODE)
+        assertEquals("1.2.0", BuildConfig.VERSION_NAME)
+        assertEquals(21, BuildConfig.VERSION_CODE)
+        assertEquals(21, FinanceApplication.CURRENT_APP_VERSION_CODE)
     }
 }

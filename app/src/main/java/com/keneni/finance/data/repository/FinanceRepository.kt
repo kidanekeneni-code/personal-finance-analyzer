@@ -4354,6 +4354,16 @@ class FinanceRepository(
         verifyReasonQueueDao.getActiveQueueSnapshot()
     }
 
+    suspend fun findVerifyReasonByTransactionId(transactionId: Long): VerifyReasonQueueEntity? = withContext(Dispatchers.IO) {
+        verifyReasonQueueDao.findByTransactionId(transactionId)
+    }
+
+    suspend fun findLatestAccountBalance(simProfileId: Long, accountKey: String): Double? = withContext(Dispatchers.IO) {
+        simAccountDao.getAccountsForProfileSnapshot(simProfileId)
+            .firstOrNull { it.senderName.equals(accountKey, ignoreCase = true) }
+            ?.balance
+    }
+
     suspend fun confirmVerifyReasonItem(
         transactionId: Long,
         userReason: String,

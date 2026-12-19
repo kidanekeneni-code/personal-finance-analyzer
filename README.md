@@ -1,4 +1,4 @@
-# PocketNest (v1.1.9)
+# PocketNest (v1.2.0)
 
 *(formerly Personal Finance Analyzer)*
 
@@ -12,11 +12,31 @@
 
 **PocketNest** is designed to deliver crystal-clear visibility into your personal cashflow without complexity, account logins, subscriptions, or cloud tracking. All financial records and settings reside exclusively on your physical device.
 
-- **Application ID**: `com.keneni.finance` *(kept unchanged so v1.1.8 updates seamlessly over v1.1.7 with all local data preserved)*
-- **Version**: `1.1.9` (versionCode `20`)
+- **Application ID**: `com.keneni.finance` *(kept unchanged so v1.2.0 updates seamlessly over v1.1.9 with all local data preserved)*
+- **Version**: `1.2.0` (versionCode `21`)
 - **Target OS**: Android 8.0+ (API level 26+)
 - **Primary Currency**: Ethiopian Birr (ETB)
 - **Demo Asset**: [`docs/demo/intro-video.mp4`](docs/demo/intro-video.mp4) *(Demo animation preview; trim to 4–5s if converting to GIF)*
+
+---
+
+## What's New in v1.2.0
+
+1. **Immediate Transaction Reason Popup Fix (Live SMS Cascade)**:
+   - **Root causes fixed**: Added missing `USE_FULL_SCREEN_INTENT` permission, `SMS_RECEIVED` `android:priority="999"`, and `showWhenLocked`/`turnScreenOn` attributes on `VerifyReasonPopupActivity` (with API 26/27+ window flags and `onNewIntent` for `singleTop`). Switched default popup settings to **ON** (`verifyPopupEnabled = true`, `EVERY_TRANSACTION`, `verifyPopupOverlayEnabled = true`) with a one-time v1.2.0 migration for upgraded installs.
+   - **Universal transaction detection**: Every incoming bank/Telebirr SMS (and new/unknown bank-like senders matching amount + debit/credit/transfer/balance wording via `UnknownBankDetector`) is saved and triggers an immediate prompt, while OTPs, promos, personal chats, and failures/reversals stay rejected. Multipart SMS segments are joined cleanly in order.
+   - **Full immediate delivery cascade**: (a) If overlay permission is granted, opens `VerifyReasonPopupActivity` right away; (b) **always also** posts a HIGH-importance heads-up notification with `RemoteInput` inline reply and `contentIntent` pointing directly to `VerifyReasonPopupActivity`, attaching `setFullScreenIntent` when allowed (Android 14+); (c) falls back cleanly to heads-up notification if neither overlay nor full-screen intent is granted. Duplicate SMS never double-save, yet still prompt once if the transaction reason is still unverified. One transaction never launches two popups; App Lock redacts details when locked.
+2. **Settings → Popup Controls, Test Preview & Live Diagnostics**:
+   - Added 4 clear permission status rows + **Grant** buttons (**SMS**, **Notifications**, **Overlay**, and **Full-screen intent** for Android 14+ with guide text), refreshed on return/`ON_RESUME`.
+   - Added **Test popup now** button launching a clearly-labelled sample preview (balance + editable reason + quick chips + Confirm/Later) without creating or editing any Room record.
+   - Added **Live SMS popup diagnostics** showing last received live SMS timestamp, sender/bank, classification, popup shown yes/no, and skip/delivery reason.
+3. **Permissions to Allow on Phone (for immediate popup over other apps / lockscreen)**:
+   - **SMS** (`READ_SMS` + `RECEIVE_SMS`)
+   - **Notifications** (`POST_NOTIFICATIONS`, Android 13+)
+   - **Overlay** (*Display over other apps* — `SYSTEM_ALERT_WINDOW`)
+   - **Full-screen intent** (*Full-screen notifications*, Android 14+ — `Settings → Popup → Grant`)
+4. **Honest Phone Retest Steps**:
+   - Automated unit/Robolectric tests cannot receive real carrier SMS or test OEM background popup restrictions. On your phone: open **Settings → Popup**, grant all 4 permissions above, tap **Test popup now** to verify the popup card appears immediately, then close PocketNest (or open another app) and send/receive a real bank or Telebirr transaction SMS. If anything doesn't pop up, check the **Live SMS popup diagnostics** box right inside **Settings → Popup** to see the exact sender, classification, and reason.
 
 ---
 

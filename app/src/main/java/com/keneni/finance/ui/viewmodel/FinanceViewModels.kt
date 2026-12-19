@@ -120,7 +120,13 @@ data class SettingsUiState(
     val hasDismissedSecurityNote: Boolean = false,
     val verifyPopupEnabled: Boolean = true,
     val verifyPopupMode: VerifyPopupMode = VerifyPopupMode.EVERY_TRANSACTION,
-    val verifyPopupOverlayEnabled: Boolean = false
+    val verifyPopupOverlayEnabled: Boolean = true,
+    // v1.2.0 Live SMS Popup Diagnostics
+    val lastLiveSmsEpochMillis: Long = 0L,
+    val lastLiveSmsSender: String = "",
+    val lastLiveSmsClassification: String = "",
+    val lastLiveSmsPopupShown: Boolean = false,
+    val lastLiveSmsPopupReason: String = ""
 ) {
     val hasAnyHiddenBalance: Boolean
         get() = isTotalBalanceHidden || hiddenAccountIds.isNotEmpty()
@@ -182,7 +188,12 @@ class AppSettingsViewModel(
             hasDismissedSecurityNote = prefs.hasDismissedSecurityNote,
             verifyPopupEnabled = prefs.verifyPopupEnabled,
             verifyPopupMode = prefs.verifyPopupMode,
-            verifyPopupOverlayEnabled = prefs.verifyPopupOverlayEnabled
+            verifyPopupOverlayEnabled = prefs.verifyPopupOverlayEnabled,
+            lastLiveSmsEpochMillis = prefs.lastLiveSmsEpochMillis,
+            lastLiveSmsSender = prefs.lastLiveSmsSender,
+            lastLiveSmsClassification = prefs.lastLiveSmsClassification,
+            lastLiveSmsPopupShown = prefs.lastLiveSmsPopupShown,
+            lastLiveSmsPopupReason = prefs.lastLiveSmsPopupReason
         )
     }
         .conflate()

@@ -2,7 +2,9 @@ package com.keneni.finance.sms
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,7 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -20,6 +25,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.keneni.finance.FinanceApplication
 import com.keneni.finance.MainActivity
 import com.keneni.finance.data.local.FinanceDatabase
+import com.keneni.finance.data.local.entity.TransactionEntity
+import com.keneni.finance.data.local.entity.VerifyReasonQueueEntity
 import com.keneni.finance.data.preferences.UserPreferences
 import com.keneni.finance.data.preferences.UserPreferencesRepository
 import com.keneni.finance.data.repository.FinanceRepository
@@ -35,14 +42,20 @@ import com.keneni.finance.ui.util.V117Localization
 import kotlinx.coroutines.launch
 
 /**
- * Translucent popup dialog activity shown ONLY when user explicitly enabled overlay popup
- * and granted SYSTEM_ALERT_WINDOW permission. Falls back to heads-up notifications otherwise.
- * Redacts all financial details if App Lock is enabled and locked.
+ * Translucent popup dialog activity shown immediately when a live bank/Telebirr transaction
+ * arrives (via overlay permission, full-screen intent notification, or tapping the notification).
+ * Also supports a safe Test Popup mode (`EXTRA_IS_TEST_POPUP = true`) that never touches Room.
+ * Strictly redacts all financial details if App Lock is enabled and locked.
  */
 class VerifyReasonPopupActivity : FragmentActivity() {
 
+    private var isTestPopupState = mutableStateOf(false)
+    private var balanceExtraState = mutableStateOf<Double?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyLockScreenWindowFlags()
+        syncFromIntent(intent)
 
         val app = application as? FinanceApplication
         val repository = app?.container?.financeRepository
@@ -52,31 +65,10 @@ class VerifyReasonPopupActivity : FragmentActivity() {
 
         setContent {
             val prefs by prefsRepo.userPreferences.collectAsStateWithLifecycle(initialValue = UserPreferences())
-            val pendingQueue: List<com.keneni.finance.data.local.entity.VerifyReasonQueueEntity>? by repository.pendingVerifyReasonQueue.collectAsStateWithLifecycle(initialValue = null)
+            val isTestPopup by isTestPopupState
+            val balanceExtra by balanceExtraState
             val isAppLocked by AppLockSession.isLocked.collectAsStateWithLifecycle()
             val scope = rememberCoroutineScope()
-
-            LaunchedEffect(pendingQueue) {
-                if (pendingQueue != null && pendingQueue!!.isEmpty()) {
-                    finish()
-                }
-            }
-
-            val loadedQueue = pendingQueue
-            if (loadedQueue == null) {
-                Box(modifier = Modifier.fillMaxSize())
-                return@setContent
-            }
-
-            val head = loadedQueue.firstOrNull()
-            if (head == null) {
-                return@setContent
-            }
-
-            val redacted = AppLockSession.shouldRedactSensitivePopup(
-                securityMethod = prefs.securityMethod,
-                isAppInForegroundUnlocked = !isAppLocked
-            )
 
             PersonalFinanceTheme(darkTheme = prefs.isDarkTheme) {
                 CompositionLocalProvider(
@@ -90,64 +82,183 @@ class VerifyReasonPopupActivity : FragmentActivity() {
                             .padding(horizontal = 18.dp, vertical = 24.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        VerifyReasonCardContent(
-                            item = head,
-                            queueIndex = 1,
-                            queueTotal = loadedQueue.size,
-                            currencyCode = prefs.currencyCode,
-                            isDarkTheme = prefs.isDarkTheme,
-                            isLockedRedacted = redacted,
-                            onConfirmReason = { reason, applyAlways ->
-                                scope.launch {
-                                    runCatching {
-                                        repository.confirmVerifyReasonItem(
-                                            transactionId = head.transactionId,
-                                            userReason = reason,
-                                            applyAlways = applyAlways
+                        if (isTestPopup) {
+                            val sampleItem = remember { buildSampleTestItem() }
+                            VerifyReasonCardContent(
+                                item = sampleItem,
+                                queueIndex = 1,
+                                queueTotal = 1,
+                                currencyCode = prefs.currencyCode,
+                                isDarkTheme = prefs.isDarkTheme,
+                                isLockedRedacted = false,
+                                accountBalance = SAMPLE_TEST_BALANCE,
+                                isTestPreview = true,
+                                onConfirmReason = { _, _ -> finish() },
+                                onLater = { finish() },
+                                onUnlockToVerify = { finish() },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            val pendingQueue: List<VerifyReasonQueueEntity>? by repository.pendingVerifyReasonQueue.collectAsStateWithLifecycle(initialValue = null)
+                            val simAccounts by repository.allSimAccounts.collectAsStateWithLifecycle(initialValue = emptyList())
+
+                            LaunchedEffect(pendingQueue) {
+                                if (pendingQueue != null && pendingQueue!!.isEmpty()) {
+                                    finish()
+                                }
+                            }
+
+                            val loadedQueue = pendingQueue
+                            val head = loadedQueue?.firstOrNull()
+                            if (loadedQueue == null || head == null) {
+                                return@Box
+                            }
+
+                            val redacted = AppLockSession.shouldRedactSensitivePopup(
+                                securityMethod = prefs.securityMethod,
+                                isAppInForegroundUnlocked = !isAppLocked
+                            )
+                            val resolvedBalance = if (redacted) {
+                                null
+                            } else {
+                                balanceExtra ?: simAccounts.firstOrNull {
+                                    it.simProfileId == head.simProfileId &&
+                                        it.senderName.equals(head.senderKey, ignoreCase = true)
+                                }?.balance
+                            }
+
+                            VerifyReasonCardContent(
+                                item = head,
+                                queueIndex = 1,
+                                queueTotal = loadedQueue.size,
+                                currencyCode = prefs.currencyCode,
+                                isDarkTheme = prefs.isDarkTheme,
+                                isLockedRedacted = redacted,
+                                accountBalance = resolvedBalance,
+                                isTestPreview = false,
+                                onConfirmReason = { reason, applyAlways ->
+                                    scope.launch {
+                                        runCatching {
+                                            repository.confirmVerifyReasonItem(
+                                                transactionId = head.transactionId,
+                                                userReason = reason,
+                                                applyAlways = applyAlways
+                                            )
+                                        }
+                                        VerifyReasonNotificationHelper.cancelVerifyNotification(
+                                            this@VerifyReasonPopupActivity,
+                                            head.transactionId
                                         )
+                                        if (loadedQueue.size <= 1) {
+                                            finish()
+                                        }
                                     }
-                                    VerifyReasonNotificationHelper.cancelVerifyNotification(
-                                        this@VerifyReasonPopupActivity,
-                                        head.transactionId
-                                    )
-                                    if (loadedQueue.size <= 1) {
-                                        finish()
+                                },
+                                onLater = {
+                                    scope.launch {
+                                        runCatching { repository.markVerifyReasonLater(head.id) }
+                                        VerifyReasonNotificationHelper.cancelVerifyNotification(
+                                            this@VerifyReasonPopupActivity,
+                                            head.transactionId
+                                        )
+                                        if (loadedQueue.size <= 1) {
+                                            finish()
+                                        }
                                     }
-                                }
-                            },
-                            onLater = {
-                                scope.launch {
-                                    runCatching { repository.markVerifyReasonLater(head.id) }
-                                    VerifyReasonNotificationHelper.cancelVerifyNotification(
-                                        this@VerifyReasonPopupActivity,
-                                        head.transactionId
-                                    )
-                                    if (loadedQueue.size <= 1) {
-                                        finish()
+                                },
+                                onUnlockToVerify = {
+                                    val openMain = Intent(this@VerifyReasonPopupActivity, MainActivity::class.java).apply {
+                                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                        putExtra(VerifyReasonNotificationHelper.EXTRA_OPEN_VERIFY_REASON_QUEUE, true)
+                                        putExtra(VerifyReasonNotificationHelper.EXTRA_VERIFY_TX_ID, head.transactionId)
                                     }
-                                }
-                            },
-                            onUnlockToVerify = {
-                                val openMain = Intent(this@VerifyReasonPopupActivity, MainActivity::class.java).apply {
-                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                                    putExtra(VerifyReasonNotificationHelper.EXTRA_OPEN_VERIFY_REASON_QUEUE, true)
-                                    putExtra(VerifyReasonNotificationHelper.EXTRA_VERIFY_TX_ID, head.transactionId)
-                                }
-                                runCatching { startActivity(openMain) }
-                                finish()
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                                    runCatching { startActivity(openMain) }
+                                    finish()
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
             }
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        applyLockScreenWindowFlags()
+        syncFromIntent(intent)
+    }
+
+    private fun syncFromIntent(intent: Intent?) {
+        val isTest = intent?.getBooleanExtra(EXTRA_IS_TEST_POPUP, false) == true
+        isTestPopupState.value = isTest
+        balanceExtraState.value = if (intent?.hasExtra(EXTRA_BALANCE_VALUE) == true) {
+            intent.getDoubleExtra(EXTRA_BALANCE_VALUE, Double.NaN).takeIf { it.isFinite() }
+        } else {
+            null
+        }
+    }
+
+    private fun applyLockScreenWindowFlags() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                setShowWhenLocked(true)
+                setTurnScreenOn(true)
+            } else {
+                @Suppress("DEPRECATION")
+                window.addFlags(
+                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                        WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                        WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                )
+            }
+        }
+    }
+
     companion object {
-        fun createIntent(context: Context): Intent =
+        const val EXTRA_IS_TEST_POPUP = "extra_is_test_popup"
+        const val EXTRA_BALANCE_VALUE = "extra_balance_value"
+        const val SAMPLE_TEST_BALANCE = 2_450.00
+        const val SAMPLE_TEST_AMOUNT = 125.00
+
+        fun createIntent(context: Context, balance: Double? = null): Intent =
             Intent(context, VerifyReasonPopupActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(EXTRA_IS_TEST_POPUP, false)
+                if (balance != null && balance.isFinite()) {
+                    putExtra(EXTRA_BALANCE_VALUE, balance)
+                }
             }
+
+        fun createTestIntent(context: Context): Intent =
+            Intent(context, VerifyReasonPopupActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(EXTRA_IS_TEST_POPUP, true)
+                putExtra(EXTRA_BALANCE_VALUE, SAMPLE_TEST_BALANCE)
+            }
+
+        fun buildSampleTestItem(nowMillis: Long = System.currentTimeMillis()): VerifyReasonQueueEntity =
+            VerifyReasonQueueEntity(
+                id = -1L,
+                transactionId = -1L,
+                dedupeKey = "TEST_PREVIEW_ONLY",
+                senderKey = "TELEBIRR",
+                bankDisplayName = "Telebirr (Sample)",
+                amount = SAMPLE_TEST_AMOUNT,
+                isIncoming = false,
+                dateEpochMillis = nowMillis,
+                detectedReason = "Coffee",
+                reasonConfidence = TransactionEntity.REASON_CONFIDENCE_LOW,
+                bodyPreview = "Sample preview — nothing is saved.",
+                counterpartyMasked = null,
+                simProfileId = 1L,
+                simName = "Main SIM",
+                isFriendOrSecondarySim = false,
+                status = VerifyReasonQueueEntity.STATUS_PENDING,
+                createdAt = nowMillis,
+                updatedAt = nowMillis
+            )
     }
 }

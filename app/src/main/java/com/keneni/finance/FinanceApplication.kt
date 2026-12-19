@@ -47,6 +47,9 @@ class FinanceApplication : Application() {
                 container.financeRepository.ensureDefaultCategories()
                 container.financeRepository.ensureMainSimProfile()
                 val prefs = container.userPreferencesRepository.userPreferences.first()
+                if (!prefs.hasMigratedPopupDefaultsV120) {
+                    container.userPreferencesRepository.ensureV120PopupDefaults()
+                }
                 if (prefs.detectedBalances.isNotEmpty()) {
                     container.financeRepository.migrateLegacyBalancesToMainSim(prefs.detectedBalances)
                 }
@@ -162,6 +165,6 @@ class FinanceApplication : Application() {
     }
 
     companion object {
-        const val CURRENT_APP_VERSION_CODE = 20
+        const val CURRENT_APP_VERSION_CODE = 21
     }
 }

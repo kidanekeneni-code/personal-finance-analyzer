@@ -41,7 +41,9 @@ object VerifyReasonNotificationHelper {
                 "Verify Transaction Reasons",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Heads-up prompts to confirm reasons for newly arrived bank or Telebirr transactions."
+                description = "Immediate heads-up prompts to confirm reasons for newly arrived bank or Telebirr transactions."
+                enableVibration(true)
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             }
             manager.createNotificationChannel(channel)
         }
@@ -53,37 +55,57 @@ object VerifyReasonNotificationHelper {
         item: VerifyReasonQueueEntity,
         currencyCode: String,
         languageCode: String,
-        redactDetails: Boolean
+        redactDetails: Boolean,
+        canUseFullScreenIntent: Boolean = false,
+        accountBalance: Double? = null
     ): Notification {
         val v117 = V117Localization.get(languageCode)
-        val openAppIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        val popupIntent = VerifyReasonPopupActivity.createIntent(
+            context = context,
+            balance = if (redactDetails) null else accountBalance
+        ).apply {
             putExtra(EXTRA_OPEN_VERIFY_REASON_QUEUE, true)
             putExtra(EXTRA_VERIFY_TX_ID, item.transactionId)
         }
         val contentPendingIntent = PendingIntent.getActivity(
             context,
             notificationIdForTransaction(item.transactionId),
-            openAppIntent,
+            popupIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
+        val fullScreenPendingIntent = if (canUseFullScreenIntent) {
+            PendingIntent.getActivity(
+                context,
+                ("fsi_${item.transactionId}").hashCode(),
+                popupIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+        } else null
+
         if (redactDetails) {
-            return NotificationCompat.Builder(context, CHANNEL_ID_VERIFY_REASON)
+            val builder = NotificationCompat.Builder(context, CHANNEL_ID_VERIFY_REASON)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle(v117.verifyNotificationLockedTitle)
                 .setContentText(v117.verifyNotificationLockedBody)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setAutoCancel(true)
                 .setContentIntent(contentPendingIntent)
-                .build()
+            if (fullScreenPendingIntent != null) {
+                builder.setFullScreenIntent(fullScreenPendingIntent, true)
+            }
+            return builder.build()
         }
 
         val sign = if (item.isIncoming) "+" else "-"
         val amtText = "$sign$currencyCode ${String.format(Locale.US, "%,.2f", item.amount)}"
         val reasonText = item.detectedReason.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+        val balText = accountBalance?.takeIf { it.isFinite() }?.let {
+            " · Bal $currencyCode ${String.format(Locale.US, "%,.2f", it)}"
+        }.orEmpty()
         val simLabel = if (item.isFriendOrSecondarySim) {
             v117.verifyPopupFriendSimWarning(item.simName)
         } else {
@@ -135,17 +157,21 @@ object VerifyReasonNotificationHelper {
             laterPendingIntent
         ).build()
 
-        return NotificationCompat.Builder(context, CHANNEL_ID_VERIFY_REASON)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID_VERIFY_REASON)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(v117.verifyNotificationTitle(item.bankDisplayName, simLabel))
-            .setContentText("$amtText$reasonText")
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setContentText("$amtText$reasonText$balText")
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(if (fullScreenPendingIntent != null) NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_MESSAGE)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setAutoCancel(true)
             .setContentIntent(contentPendingIntent)
             .addAction(replyAction)
             .addAction(laterAction)
-            .build()
+        if (fullScreenPendingIntent != null) {
+            builder.setFullScreenIntent(fullScreenPendingIntent, true)
+        }
+        return builder.build()
     }
 
     fun postVerifyNotification(
@@ -153,12 +179,12 @@ object VerifyReasonNotificationHelper {
         item: VerifyReasonQueueEntity,
         currencyCode: String,
         languageCode: String,
-        redactDetails: Boolean
+        redactDetails: Boolean,
+        canUseFullScreenIntent: Boolean = SmsPermissionHelper.canUseFullScreenIntent(context),
+        accountBalance: Double? = null
     ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                return
-            }
+        if (!SmsPermissionHelper.hasNotificationPermission(context)) {
+            return
         }
         runCatching {
             val manager = ensureChannel(context)
@@ -167,7 +193,9 @@ object VerifyReasonNotificationHelper {
                 item = item,
                 currencyCode = currencyCode,
                 languageCode = languageCode,
-                redactDetails = redactDetails
+                redactDetails = redactDetails,
+                canUseFullScreenIntent = canUseFullScreenIntent,
+                accountBalance = accountBalance
             )
             manager.notify(notificationIdForTransaction(item.transactionId), notification)
         }

@@ -7,13 +7,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
-import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,11 +38,15 @@ import androidx.compose.ui.unit.dp
 import com.keneni.finance.security.VerifyPopupMode
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.util.LocalV117Strings
-
-import android.os.Build
+import java.text.DateFormat
+import java.util.Date
 
 /**
- * Settings section for Live SMS Reason Verification Popup & Android Overlay fallback honesty.
+ * Settings "Popup" section for v1.2.0 immediate incoming transaction prompts:
+ * - Toggle "Popup for every transaction" (default ON)
+ * - Status + Grant buttons for SMS, Notifications, Overlay, and Full-screen intent (Android 14+)
+ * - "Test popup now" button opening VerifyReasonPopupActivity in safe non-saving preview mode
+ * - Live SMS diagnostics readout
  */
 @Composable
 fun VerifyPopupSettingsSection(
@@ -50,10 +59,21 @@ fun VerifyPopupSettingsSection(
     onToggleOverlayEnabled: (Boolean) -> Unit,
     onOpenOverlaySettings: () -> Unit,
     hasNotificationPermission: Boolean = true,
-    onRequestNotificationPermission: () -> Unit = {}
+    onRequestNotificationPermission: () -> Unit = {},
+    hasSmsPermission: Boolean = false,
+    onRequestSmsPermission: () -> Unit = {},
+    canUseFullScreenIntent: Boolean = true,
+    onOpenFullScreenIntentSettings: () -> Unit = {},
+    onTestPopupNow: () -> Unit = {},
+    lastLiveSmsEpochMillis: Long = 0L,
+    lastLiveSmsSender: String = "",
+    lastLiveSmsClassification: String = "",
+    lastLiveSmsPopupShown: Boolean = false,
+    lastLiveSmsPopupReason: String = ""
 ) {
     val v117 = LocalV117Strings.current
     val financeColors = LocalFinanceColors.current
+    val isEveryTxActive = verifyPopupEnabled && verifyPopupMode == VerifyPopupMode.EVERY_TRANSACTION
 
     FinanceCard(contentPadding = 16.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -61,7 +81,14 @@ fun VerifyPopupSettingsSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable { onToggleVerifyPopupEnabled(!verifyPopupEnabled) }
+                    .clickable {
+                        val turnOn = !isEveryTxActive
+                        onToggleVerifyPopupEnabled(turnOn)
+                        if (turnOn) {
+                            onSelectVerifyPopupMode(VerifyPopupMode.EVERY_TRANSACTION)
+                            if (!verifyPopupOverlayEnabled) onToggleOverlayEnabled(true)
+                        }
+                    }
                     .padding(vertical = 4.dp)
                     .testTag("settings_verify_popup_row"),
                 verticalAlignment = Alignment.CenterVertically
@@ -75,20 +102,26 @@ fun VerifyPopupSettingsSection(
                 Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = v117.verifyPopupEnabledTitle,
+                        text = v117.popupForEveryTxTitle,
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = v117.verifyPopupEnabledDesc,
+                        text = v117.popupForEveryTxDesc,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Switch(
-                    checked = verifyPopupEnabled,
-                    onCheckedChange = onToggleVerifyPopupEnabled,
+                    checked = isEveryTxActive,
+                    onCheckedChange = { checked ->
+                        onToggleVerifyPopupEnabled(checked)
+                        if (checked) {
+                            onSelectVerifyPopupMode(VerifyPopupMode.EVERY_TRANSACTION)
+                            if (!verifyPopupOverlayEnabled) onToggleOverlayEnabled(true)
+                        }
+                    },
                     modifier = Modifier.testTag("settings_verify_popup_switch")
                 )
             }
@@ -136,94 +169,212 @@ fun VerifyPopupSettingsSection(
                         }
                     }
                 }
+            }
 
-                HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.6f))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onToggleOverlayEnabled(!verifyPopupOverlayEnabled) }
-                        .padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.6f))
+
+            Text(
+                text = v117.popupPermissionsHeader,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            PopupPermissionStatusRow(
+                label = v117.popupPermSmsLabel,
+                isGranted = hasSmsPermission,
+                grantedText = v117.popupPermGranted,
+                missingText = v117.popupPermMissing,
+                grantButtonText = v117.popupPermGrantButton,
+                onGrant = onRequestSmsPermission,
+                rowTag = "popup_perm_sms_row",
+                buttonTag = "popup_perm_sms_grant_button"
+            )
+            PopupPermissionStatusRow(
+                label = v117.popupPermNotificationsLabel,
+                isGranted = hasNotificationPermission,
+                grantedText = v117.popupPermGranted,
+                missingText = v117.popupPermMissing,
+                grantButtonText = v117.popupPermGrantButton,
+                onGrant = onRequestNotificationPermission,
+                rowTag = "popup_perm_notif_row",
+                buttonTag = "verify_notification_allow_button"
+            )
+            PopupPermissionStatusRow(
+                label = v117.popupPermOverlayLabel,
+                isGranted = canDrawOverlays,
+                grantedText = v117.popupPermGranted,
+                missingText = v117.popupPermMissing,
+                grantButtonText = v117.popupPermGrantButton,
+                onGrant = onOpenOverlaySettings,
+                rowTag = "popup_perm_overlay_row",
+                buttonTag = "verify_overlay_open_settings_button"
+            )
+            PopupPermissionStatusRow(
+                label = v117.popupPermFullScreenLabel,
+                isGranted = canUseFullScreenIntent,
+                grantedText = v117.popupPermGranted,
+                missingText = v117.popupPermMissing,
+                grantButtonText = v117.popupPermGrantButton,
+                onGrant = onOpenFullScreenIntentSettings,
+                rowTag = "popup_perm_fullscreen_row",
+                buttonTag = "popup_perm_fullscreen_grant_button"
+            )
+            Text(
+                text = v117.popupFullScreenGuide,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Button(
+                onClick = onTestPopupNow,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("settings_test_popup_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.NotificationsActive,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(v117.popupTestNowButton)
+            }
+
+            HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.6f))
+
+            // Live SMS popup diagnostics box
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                border = BorderStroke(1.dp, financeColors.cardBorder.copy(alpha = 0.7f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_live_popup_diagnostics_box")
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = v117.verifyPopupOverlayTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = v117.verifyPopupOverlayDesc,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Switch(
-                        checked = verifyPopupOverlayEnabled,
-                        onCheckedChange = onToggleOverlayEnabled,
-                        modifier = Modifier.testTag("settings_verify_overlay_switch")
-                    )
-                }
-
-                if (verifyPopupOverlayEnabled) {
                     Text(
-                        text = if (canDrawOverlays) {
-                            v117.verifyPopupOverlayPermissionGranted
-                        } else {
-                            v117.verifyPopupOverlayPermissionMissing
-                        },
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                        color = if (canDrawOverlays) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.testTag("verify_overlay_permission_status")
+                        text = v117.popupLiveDiagHeader,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
                     )
-                    if (!canDrawOverlays) {
+                    if (lastLiveSmsEpochMillis <= 0L) {
                         Text(
-                            text = v117.verifyPopupOverlayFallbackNote,
+                            text = v117.popupLiveDiagNone,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        OutlinedButton(
-                            onClick = onOpenOverlaySettings,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("verify_overlay_open_settings_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.OpenInNew,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
+                    } else {
+                        val formattedTime = DateFormat.getDateTimeInstance(
+                            DateFormat.SHORT,
+                            DateFormat.MEDIUM
+                        ).format(Date(lastLiveSmsEpochMillis))
+                        Text(
+                            text = v117.popupLiveDiagLastTime(formattedTime),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = v117.popupLiveDiagSender(lastLiveSmsSender.ifBlank { "—" }),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = v117.popupLiveDiagClass(lastLiveSmsClassification.ifBlank { "—" }),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = v117.popupLiveDiagShown(lastLiveSmsPopupShown),
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (lastLiveSmsPopupShown) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                        if (lastLiveSmsPopupReason.isNotBlank()) {
+                            Text(
+                                text = v117.popupLiveDiagReason(lastLiveSmsPopupReason),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(v117.verifyPopupOverlayOpenSettings)
                         }
-                    }
-                }
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission) {
-                    HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.6f))
-                    Text(
-                        text = v117.verifyPopupNotificationMissing,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("verify_notification_permission_missing")
-                    )
-                    OutlinedButton(
-                        onClick = onRequestNotificationPermission,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("verify_notification_allow_button")
-                    ) {
-                        Text(v117.verifyPopupNotificationAllowButton)
                     }
                 }
             }
         }
     }
 }
+
+@Composable
+private fun PopupPermissionStatusRow(
+    label: String,
+    isGranted: Boolean,
+    grantedText: String,
+    missingText: String,
+    grantButtonText: String,
+    onGrant: () -> Unit,
+    rowTag: String,
+    buttonTag: String
+) {
+    val financeColors = LocalFinanceColors.current
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, financeColors.cardBorder.copy(alpha = 0.65f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(rowTag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = if (isGranted) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+                contentDescription = if (isGranted) grantedText else missingText,
+                tint = if (isGranted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
+                modifier = Modifier.size(18.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = if (isGranted) grantedText else missingText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isGranted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (!isGranted) {
+                OutlinedButton(
+                    onClick = onGrant,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag(buttonTag)
+                ) {
+                    Text(
+                        text = grantButtonText,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
+        }
+    }
+}
+

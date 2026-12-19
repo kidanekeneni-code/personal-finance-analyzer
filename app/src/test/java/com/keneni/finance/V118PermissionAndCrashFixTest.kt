@@ -109,6 +109,10 @@ class V118PermissionAndCrashFixTest {
     @Test
     fun smsAllowCallback_updatesPreferencesAndCompletesBackgroundScanSafely() = runBlocking {
         val dashboardVm = DashboardViewModel(repo, prefsRepo)
+        Shadows.shadowOf(context as android.app.Application).grantPermissions(
+            android.Manifest.permission.READ_SMS,
+            android.Manifest.permission.RECEIVE_SMS
+        )
         val wrappedContext = ContextWrapper(context)
 
         dashboardVm.onSmsPermissionGranted(wrappedContext)
@@ -291,7 +295,8 @@ class V118PermissionAndCrashFixTest {
             importedCount = 1,
             movement = movement,
             simProfile = sim,
-            securityMethod = SecurityMethod.OFF
+            securityMethod = SecurityMethod.OFF,
+            canUseFullScreenIntent = false
         )
         assertTrue(fallbackDecision.shouldTrigger)
         assertEquals(VerifyDeliveryChannel.HEADS_UP_NOTIFICATION, fallbackDecision.deliveryChannel)
@@ -381,9 +386,9 @@ class V118PermissionAndCrashFixTest {
     @Test
     fun version118MetadataAndLocalizationStringsAreComplete() {
         assertEquals("com.keneni.finance", BuildConfig.APPLICATION_ID)
-        assertEquals("1.1.9", BuildConfig.VERSION_NAME)
-        assertEquals(20, BuildConfig.VERSION_CODE)
-        assertEquals(20, FinanceApplication.CURRENT_APP_VERSION_CODE)
+        assertEquals("1.2.0", BuildConfig.VERSION_NAME)
+        assertEquals(21, BuildConfig.VERSION_CODE)
+        assertEquals(21, FinanceApplication.CURRENT_APP_VERSION_CODE)
 
         val en = V117Localization.get("en")
         val am = V117Localization.get("am")

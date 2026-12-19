@@ -124,7 +124,30 @@ data class V117Strings(
     val smsDiagYesPartial: String,
     val smsDiagNo: String,
     val smsDiagCountsLine: (Int, Int) -> String,
-    val smsRescanHomeButton: String
+    val smsRescanHomeButton: String,
+
+    // v1.2.0 Immediate Popup Settings, 4-Permission Status, Test Preview & Live Diagnostics
+    val popupForEveryTxTitle: String,
+    val popupForEveryTxDesc: String,
+    val popupPermissionsHeader: String,
+    val popupPermSmsLabel: String,
+    val popupPermNotificationsLabel: String,
+    val popupPermOverlayLabel: String,
+    val popupPermFullScreenLabel: String,
+    val popupPermGranted: String,
+    val popupPermMissing: String,
+    val popupPermGrantButton: String,
+    val popupFullScreenGuide: String,
+    val popupTestNowButton: String,
+    val popupTestPreviewBanner: String,
+    val popupBalanceLabel: (String) -> String,
+    val popupLiveDiagHeader: String,
+    val popupLiveDiagNone: String,
+    val popupLiveDiagLastTime: (String) -> String,
+    val popupLiveDiagSender: (String) -> String,
+    val popupLiveDiagClass: (String) -> String,
+    val popupLiveDiagShown: (Boolean) -> String,
+    val popupLiveDiagReason: (String) -> String
 )
 
 object V117Localization {
@@ -241,7 +264,29 @@ object V117Localization {
         smsDiagYesPartial = "yes (read only)",
         smsDiagNo = "no",
         smsDiagCountsLine = { scanned, imported -> "Messages scanned: $scanned • Imported: $imported" },
-        smsRescanHomeButton = "Rescan"
+        smsRescanHomeButton = "Rescan",
+
+        popupForEveryTxTitle = "Popup for every transaction",
+        popupForEveryTxDesc = "Ask 'what is it for?' immediately on every live bank or Telebirr SMS, even with another app open",
+        popupPermissionsHeader = "Permissions for immediate popup",
+        popupPermSmsLabel = "SMS permission",
+        popupPermNotificationsLabel = "Notifications permission",
+        popupPermOverlayLabel = "Overlay (display over other apps)",
+        popupPermFullScreenLabel = "Full-screen intent (Android 14+)",
+        popupPermGranted = "Granted",
+        popupPermMissing = "Not granted",
+        popupPermGrantButton = "Grant",
+        popupFullScreenGuide = "On Android 14+, allow Full-screen notifications so new bank SMS can open the reason popup right away over lockscreen or other apps.",
+        popupTestNowButton = "Test popup now",
+        popupTestPreviewBanner = "Sample test preview — nothing is saved",
+        popupBalanceLabel = { bal -> "Balance: $bal" },
+        popupLiveDiagHeader = "Live SMS popup diagnostics",
+        popupLiveDiagNone = "No live incoming SMS received yet since install.",
+        popupLiveDiagLastTime = { t -> "Last SMS: $t" },
+        popupLiveDiagSender = { s -> "Sender / bank: $s" },
+        popupLiveDiagClass = { c -> "Classification: $c" },
+        popupLiveDiagShown = { shown -> if (shown) "Popup shown: yes" else "Popup shown: no" },
+        popupLiveDiagReason = { r -> "Detail: $r" }
     )
 
     val am = V117Strings(
@@ -353,7 +398,29 @@ object V117Localization {
         smsDiagYesPartial = "አዎ (ንባብ ብቻ)",
         smsDiagNo = "አይ",
         smsDiagCountsLine = { scanned, imported -> "የተቃኙ መልእክቶች: $scanned • የገቡ: $imported" },
-        smsRescanHomeButton = "እንደገና ቃኝ"
+        smsRescanHomeButton = "እንደገና ቃኝ",
+
+        popupForEveryTxTitle = "ለእያንዳንዱ ግብይት ብቅ-ባይ",
+        popupForEveryTxDesc = "ሌላ መተግበሪያ ክፍት ቢሆንም አዲስ የባንክ ወይም የቴሌብር SMS ሲገባ ወዲያውኑ ምክንያት ይጠይቃል",
+        popupPermissionsHeader = "ለፈጣን ብቅ-ባይ የሚያስፈልጉ ፈቃዶች",
+        popupPermSmsLabel = "የSMS ፈቃድ",
+        popupPermNotificationsLabel = "የማሳወቂያ ፈቃድ",
+        popupPermOverlayLabel = "ከሌሎች መተግበሪያዎች በላይ ማሳያ",
+        popupPermFullScreenLabel = "ሙሉ ስክሪን ማሳወቂያ (Android 14+)",
+        popupPermGranted = "ተሰጥቷል",
+        popupPermMissing = "አልተሰጠም",
+        popupPermGrantButton = "ፍቀድ",
+        popupFullScreenGuide = "በAndroid 14+ ላይ አዲስ የባንክ SMS ወዲያውኑ ብቅ-ባይ እንዲከፍት ሙሉ ስክሪን ማሳወቂያን ይፍቀዱ።",
+        popupTestNowButton = "ብቅ-ባዩን አሁን ሞክር",
+        popupTestPreviewBanner = "የናሙና ሙከራ — ምንም አይቀመጥም",
+        popupBalanceLabel = { bal -> "ቀሪ ሂሳብ: $bal" },
+        popupLiveDiagHeader = "የቀጥታ SMS ብቅ-ባይ መረጃ",
+        popupLiveDiagNone = "እስካሁን አዲስ የቀጥታ SMS አልደረሰም።",
+        popupLiveDiagLastTime = { t -> "የመጨረሻ SMS: $t" },
+        popupLiveDiagSender = { s -> "ላኪ / ባንክ: $s" },
+        popupLiveDiagClass = { c -> "ምድብ: $c" },
+        popupLiveDiagShown = { shown -> if (shown) "ብቅ-ባይ ታይቷል: አዎ" else "ብቅ-ባይ ታይቷል: አይ" },
+        popupLiveDiagReason = { r -> "ዝርዝር: $r" }
     )
 
     val om = V117Strings(
@@ -465,7 +532,29 @@ object V117Localization {
         smsDiagYesPartial = "eeyyee (dubbisa qofa)",
         smsDiagNo = "lakki",
         smsDiagCountsLine = { scanned, imported -> "Ergaawwan sakatta'aman: $scanned • Kan galan: $imported" },
-        smsRescanHomeButton = "Irra deebi'ii sakatta'i"
+        smsRescanHomeButton = "Irra deebi'ii sakatta'i",
+
+        popupForEveryTxTitle = "Galmee hundaaf battalumatti ol baasi",
+        popupForEveryTxDesc = "Appiin biraan yoo banaa ta'es ergaan baankii ykn Telebirr haaraan yeroo dhufu battalumatti sababa gaafata",
+        popupPermissionsHeader = "Eeyyamoota pop-up battalumaa",
+        popupPermSmsLabel = "Eeyyama SMS",
+        popupPermNotificationsLabel = "Eeyyama beeksisaa",
+        popupPermOverlayLabel = "Appii biraa irratti mul'isuu",
+        popupPermFullScreenLabel = "Beeksisa iskiriinii guutuu (Android 14+)",
+        popupPermGranted = "Kennameera",
+        popupPermMissing = "Hin kennamne",
+        popupPermGrantButton = "Eeyyami",
+        popupFullScreenGuide = "Android 14+ irratti ergaan baankii haaraan battalumatti akka banamuuf beeksisa iskiriinii guutuu hayyamaa.",
+        popupTestNowButton = "Pop-up amma yaali",
+        popupTestPreviewBanner = "Fakkii yaalii — homaa hin kuusamu",
+        popupBalanceLabel = { bal -> "Haftee: $bal" },
+        popupLiveDiagHeader = "Odeeffannoo pop-up SMS kallattii",
+        popupLiveDiagNone = "Hanga ammaatti ergaan SMS kallattii haaraan hin dhufne.",
+        popupLiveDiagLastTime = { t -> "SMS dhumaa: $t" },
+        popupLiveDiagSender = { s -> "Ergaa / baankii: $s" },
+        popupLiveDiagClass = { c -> "Ramaddii: $c" },
+        popupLiveDiagShown = { shown -> if (shown) "Pop-up mul'ateera: eeyyee" else "Pop-up mul'ateera: lakki" },
+        popupLiveDiagReason = { r -> "Bal'ina: $r" }
     )
 
     fun get(languageCode: String): V117Strings = when (languageCode.lowercase()) {
