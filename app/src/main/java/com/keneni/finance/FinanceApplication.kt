@@ -121,6 +121,21 @@ class FinanceApplication : Application() {
                         targetAmount = goal.targetAmount
                     )
                 }
+
+                val duePreservations = container.financeRepository.checkAndRecordDuePreservations()
+                duePreservations.forEach { item ->
+                    SmsTransactionReceiver.postPreservationReminderNotification(
+                        context = this@FinanceApplication,
+                        preservationId = item.id,
+                        reason = item.reason,
+                        amount = item.amount
+                    )
+                }
+                val allPreservations = container.financeRepository.getAllPreservedMoneySnapshot()
+                com.keneni.finance.sms.PreservationReminderScheduler.rescheduleAllActive(
+                    context = this@FinanceApplication,
+                    items = allPreservations
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
@@ -165,6 +180,6 @@ class FinanceApplication : Application() {
     }
 
     companion object {
-        const val CURRENT_APP_VERSION_CODE = 21
+        const val CURRENT_APP_VERSION_CODE = 22
     }
 }

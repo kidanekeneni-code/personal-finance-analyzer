@@ -190,7 +190,8 @@ object SavingsAndRunwayCalculator {
         activeGoals: List<SavingsGoalEntity>,
         reserveSavingsInRunway: Boolean = true,
         referenceDate: LocalDate = LocalDate.now(),
-        zoneId: ZoneId = ZoneId.systemDefault()
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        preservedAmount: Double = 0.0
     ): MoneyRunwaySummary {
         val approved = simTransactions.filter { it.transaction.isApproved }
         val ownedLabels = simBalances
@@ -219,8 +220,9 @@ object SavingsAndRunwayCalculator {
         } else {
             0.0
         }
+        val safePreserved = preservedAmount.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
         val spendableBalance = if (hasValidBalance) {
-            (rawTrueBalance - reservedGoalAmount).coerceAtLeast(0.0)
+            (rawTrueBalance - reservedGoalAmount - safePreserved).coerceAtLeast(0.0)
         } else {
             0.0
         }
@@ -714,7 +716,8 @@ object SavingsAndRunwayCalculator {
         allSimGoals: List<SavingsGoalEntity> = listOfNotNull(activeGoal),
         reserveSavingsInRunway: Boolean = true,
         referenceDate: LocalDate = LocalDate.now(),
-        zoneId: ZoneId = ZoneId.systemDefault()
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        preservedAmount: Double = 0.0
     ): DailySpendingLimitSummary {
         val runway = computeMoneyRunway(
             simTransactions = simTransactions,
@@ -722,7 +725,8 @@ object SavingsAndRunwayCalculator {
             activeGoals = allSimGoals,
             reserveSavingsInRunway = reserveSavingsInRunway,
             referenceDate = referenceDate,
-            zoneId = zoneId
+            zoneId = zoneId,
+            preservedAmount = preservedAmount
         )
 
         val approved = simTransactions.filter { it.transaction.isApproved }

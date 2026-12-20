@@ -418,3 +418,33 @@ data class VerifyReasonQueueEntity(
         const val STATUS_DISMISSED = "DISMISSED"
     }
 }
+
+@Entity(
+    tableName = "preserved_money",
+    indices = [
+        Index(value = ["simProfileId"]),
+        Index(value = ["status"]),
+        Index(value = ["payDateEpochMillis"])
+    ]
+)
+data class PreservedMoneyEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val simProfileId: Long = SimProfileEntity.MAIN_SIM_ID,
+    val reason: String,
+    val amount: Double,
+    val payDateEpochMillis: Long? = null,
+    val accountKey: String? = null,
+    val note: String = "",
+    val status: String = STATUS_ACTIVE,
+    val paidExpenseTxId: Long? = null,
+    val reminderNotifiedAt: Long? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+) {
+    companion object {
+        const val STATUS_ACTIVE = "ACTIVE"
+        const val STATUS_PAID = "PAID"
+        const val STATUS_CANCELLED = "CANCELLED"
+    }
+}
+

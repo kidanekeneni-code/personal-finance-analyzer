@@ -660,7 +660,9 @@ data class DashboardUiState(
     val dailySpendingLimit: com.keneni.finance.ui.util.DailySpendingLimitSummary = com.keneni.finance.ui.util.DailySpendingLimitSummary(),
     val pendingIncomeSavingsPrompt: TransactionEntity? = null,
     val hasAnySavingsGoals: Boolean = false,
-    val pendingSimReinsertionMerge: FinanceRepository.PendingSimReinsertionMerge? = null
+    val pendingSimReinsertionMerge: FinanceRepository.PendingSimReinsertionMerge? = null,
+    val allPreservedMoney: List<com.keneni.finance.data.local.entity.PreservedMoneyEntity> = emptyList(),
+    val preservationSummary: com.keneni.finance.ui.util.PreservationSummary = com.keneni.finance.ui.util.PreservationSummary()
 ) {
     fun isAccountHidden(sender: SmsBankSender): Boolean =
         UserPreferences.accountVisibilityKey(sender, activeSimProfileId) in hiddenAccountIds
@@ -728,15 +730,18 @@ class DashboardViewModel(
             repository.allCategories,
             repository.allSavingsGoals,
             repository.allSavingsContributions,
-            repository.pendingSimReinsertionMerge
-        ) { budgets, cats, goals, contribs, reinsertionMerge ->
-            BudgetAndSavingsInputs(budgets, cats, goals, contribs, reinsertionMerge)
+            combine(
+                repository.pendingSimReinsertionMerge,
+                repository.allPreservedMoney
+            ) { merge, preserved -> merge to preserved }
+        ) { budgets, cats, goals, contribs, mergeAndPreserved ->
+            BudgetAndSavingsInputs(budgets, cats, goals, contribs, mergeAndPreserved.first, mergeAndPreserved.second)
         },
         _accountHistoryBySim
     ) { simInputs, prefs, txAndCandidates, budgetAndSavings, historyBySim ->
         val (month, activeSimId, simProfiles, simAccounts, registeredAccounts) = simInputs
         val (rawAllTxs, allPendingList, allCandidates, dismissedIds) = txAndCandidates
-        val (allBudgets, allCats, allGoals, allContribs, reinsertionMerge) = budgetAndSavings
+        val (allBudgets, allCats, allGoals, allContribs, reinsertionMerge, allPreservedMoney) = budgetAndSavings
 
         val activeSimProfile = simProfiles.firstOrNull { it.id == activeSimId }
             ?: simProfiles.firstOrNull { it.isDefault && !it.isHidden }
@@ -838,18 +843,37 @@ class DashboardViewModel(
             )
         }
         val simApprovedTxs = rawAllTxs.filter { it.transaction.isApproved && it.transaction.simProfileId == effectiveSimId }
+        val preservedTotalForSim = com.keneni.finance.ui.util.PreservationCalculator.totalPreservedAmount(
+            allPreservations = allPreservedMoney,
+            simProfileId = effectiveSimId,
+            accountKey = null
+        )
+        val effectiveTotalForPreservation = effectiveBalances
+            .filter { it.balance.isFinite() && it.balance >= 0.0 }
+            .sumOf { it.balance }
+        val preservationSummary = com.keneni.finance.ui.util.PreservationCalculator.summarize(
+            totalBalance = effectiveTotalForPreservation,
+            hasValidBalance = effectiveBalances.isNotEmpty(),
+            allPreservations = allPreservedMoney,
+            simProfileId = effectiveSimId,
+            simApprovedTransactions = simApprovedTxs,
+            simBalances = effectiveBalances,
+            accountKey = null
+        )
         val moneyRunway = com.keneni.finance.ui.util.SavingsAndRunwayCalculator.computeMoneyRunway(
             simTransactions = simApprovedTxs,
             simBalances = effectiveBalances,
             activeGoals = simGoals,
-            reserveSavingsInRunway = prefs.reserveSavingsInRunway
+            reserveSavingsInRunway = prefs.reserveSavingsInRunway,
+            preservedAmount = preservedTotalForSim
         )
         val dailySpendingLimit = com.keneni.finance.ui.util.SavingsAndRunwayCalculator.computeDailySpendingLimit(
             simTransactions = simApprovedTxs,
             simBalances = effectiveBalances,
             activeGoal = activeGoal,
             allSimGoals = simGoals,
-            reserveSavingsInRunway = prefs.reserveSavingsInRunway
+            reserveSavingsInRunway = prefs.reserveSavingsInRunway,
+            preservedAmount = preservedTotalForSim
         )
         val ownedAccountLabels = effectiveBalances
             .map { ProviderRegistry.findByKey(it.canonicalAccountKey)?.shortLabel ?: it.accountDisplayName }
@@ -899,7 +923,9 @@ class DashboardViewModel(
             dailySpendingLimit = dailySpendingLimit,
             pendingIncomeSavingsPrompt = pendingIncomePrompt,
             hasAnySavingsGoals = simGoals.isNotEmpty(),
-            pendingSimReinsertionMerge = reinsertionMerge
+            pendingSimReinsertionMerge = reinsertionMerge,
+            allPreservedMoney = allPreservedMoney,
+            preservationSummary = preservationSummary
         )
     }
         .conflate()
@@ -920,7 +946,8 @@ class DashboardViewModel(
         val categories: List<CategoryEntity>,
         val goals: List<SavingsGoalEntity>,
         val contributions: List<com.keneni.finance.data.local.entity.SavingsContributionEntity>,
-        val reinsertionMerge: FinanceRepository.PendingSimReinsertionMerge?
+        val reinsertionMerge: FinanceRepository.PendingSimReinsertionMerge?,
+        val preservedMoney: List<com.keneni.finance.data.local.entity.PreservedMoneyEntity>
     )
 
     private fun hasSimData(
@@ -1470,6 +1497,119 @@ class DashboardViewModel(
             }
             repository.saveTransaction(targetTx)
         }
+    }
+
+    fun addPreservedMoney(
+        context: Context,
+        reason: String,
+        amount: Double,
+        payDateEpochMillis: Long?,
+        accountKey: String?,
+        note: String
+    ) {
+        val appContext = context.applicationContext ?: context
+        val simId = repository.activeSimProfileId.value
+        viewModelScope.launch {
+            runCatching {
+                val id = repository.addPreservedMoney(
+                    reason = reason,
+                    amount = amount,
+                    simProfileId = simId,
+                    payDateEpochMillis = payDateEpochMillis,
+                    accountKey = accountKey,
+                    note = note
+                )
+                if (payDateEpochMillis != null) {
+                    val scheduled = com.keneni.finance.sms.PreservationReminderScheduler.scheduleReminder(
+                        context = appContext,
+                        preservationId = id,
+                        reason = reason.trim(),
+                        amount = amount,
+                        payDateEpochMillis = payDateEpochMillis
+                    )
+                    if (!scheduled) {
+                        checkDuePreservationsNow(appContext)
+                    }
+                }
+            }
+        }
+    }
+
+    fun updatePreservedMoney(
+        context: Context,
+        item: com.keneni.finance.data.local.entity.PreservedMoneyEntity
+    ) {
+        val appContext = context.applicationContext ?: context
+        viewModelScope.launch {
+            runCatching {
+                repository.updatePreservedMoney(item)
+                if (item.payDateEpochMillis != null && item.status == com.keneni.finance.data.local.entity.PreservedMoneyEntity.STATUS_ACTIVE) {
+                    val scheduled = com.keneni.finance.sms.PreservationReminderScheduler.scheduleReminder(
+                        context = appContext,
+                        preservationId = item.id,
+                        reason = item.reason.trim(),
+                        amount = item.amount,
+                        payDateEpochMillis = item.payDateEpochMillis
+                    )
+                    if (!scheduled) {
+                        checkDuePreservationsNow(appContext)
+                    }
+                } else {
+                    com.keneni.finance.sms.PreservationReminderScheduler.cancelReminder(appContext, item.id)
+                }
+            }
+        }
+    }
+
+    fun markPreservedMoneyPaid(context: Context, id: Long, recordExpense: Boolean) {
+        val appContext = context.applicationContext ?: context
+        viewModelScope.launch {
+            runCatching {
+                repository.markPreservedMoneyPaid(id = id, recordExpense = recordExpense)
+                com.keneni.finance.sms.PreservationReminderScheduler.cancelReminder(appContext, id)
+            }
+        }
+    }
+
+    fun cancelPreservedMoney(context: Context, id: Long) {
+        val appContext = context.applicationContext ?: context
+        viewModelScope.launch {
+            runCatching {
+                repository.cancelPreservedMoney(id = id)
+                com.keneni.finance.sms.PreservationReminderScheduler.cancelReminder(appContext, id)
+            }
+        }
+    }
+
+    fun deletePreservedMoney(context: Context, id: Long) {
+        val appContext = context.applicationContext ?: context
+        viewModelScope.launch {
+            runCatching {
+                repository.deletePreservedMoney(id = id)
+                com.keneni.finance.sms.PreservationReminderScheduler.cancelReminder(appContext, id)
+            }
+        }
+    }
+
+    fun checkDuePreservations(context: Context) {
+        val appContext = context.applicationContext ?: context
+        viewModelScope.launch {
+            runCatching { checkDuePreservationsNow(appContext) }
+        }
+    }
+
+    private suspend fun checkDuePreservationsNow(appContext: Context) {
+        val due = repository.checkAndRecordDuePreservations()
+        due.forEach { item ->
+            SmsTransactionReceiver.postPreservationReminderNotification(
+                context = appContext,
+                preservationId = item.id,
+                reason = item.reason,
+                amount = item.amount
+            )
+        }
+        val all = repository.getAllPreservedMoneySnapshot()
+        com.keneni.finance.sms.PreservationReminderScheduler.rescheduleAllActive(appContext, all)
     }
 
     fun moveTransactionToSim(transactionId: Long, targetSimProfileId: Long) {

@@ -74,6 +74,11 @@
             android:name=".sms.VerifyReasonNotificationActionReceiver"
             android:enabled="true"
             android:exported="false" />
+
+        <receiver
+            android:name=".sms.PreservationReminderReceiver"
+            android:enabled="true"
+            android:exported="false" />
     </application>
 
 </manifest>

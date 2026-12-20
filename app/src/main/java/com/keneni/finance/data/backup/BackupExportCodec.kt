@@ -2,6 +2,7 @@ package com.keneni.finance.data.backup
 
 import com.keneni.finance.data.local.ReasonCategoryClassifier
 import com.keneni.finance.data.local.entity.CategoryEntity
+import com.keneni.finance.data.local.entity.PreservedMoneyEntity
 import com.keneni.finance.data.local.entity.SimAccountEntity
 import com.keneni.finance.data.local.entity.SimProfileEntity
 import com.keneni.finance.data.local.entity.TransactionEntity
@@ -28,7 +29,8 @@ data class ValidatedBackupData(
     val transactions: List<TransactionEntity>,
     val settings: BackupSettingsSnapshot,
     val simProfiles: List<SimProfileEntity> = emptyList(),
-    val simAccounts: List<SimAccountEntity> = emptyList()
+    val simAccounts: List<SimAccountEntity> = emptyList(),
+    val preservations: List<PreservedMoneyEntity> = emptyList()
 )
 
 /**
@@ -114,7 +116,8 @@ object BackupExportCodec {
         settings: BackupSettingsSnapshot,
         exportedAtEpochMillis: Long = System.currentTimeMillis(),
         simProfiles: List<SimProfileEntity> = emptyList(),
-        simAccounts: List<SimAccountEntity> = emptyList()
+        simAccounts: List<SimAccountEntity> = emptyList(),
+        preservations: List<PreservedMoneyEntity> = emptyList()
     ): String {
         val profilesById = simProfiles.associateBy { it.id }
         val sb = StringBuilder()
@@ -246,7 +249,41 @@ object BackupExportCodec {
             sb.append('\n')
         }
         if (transactions.isNotEmpty()) sb.append("  ")
-        sb.append("]\n")
+        sb.append("]")
+        if (preservations.isNotEmpty()) {
+            sb.append(",\n  \"preservations\": [\n")
+            preservations.forEachIndexed { idx, p ->
+                val safeReason = SimIdentityUtils.scrubRawNumbers(p.reason).ifBlank { "Preserved" }
+                val safeNote = SimIdentityUtils.scrubRawNumbers(p.note)
+                sb.append("    {\n")
+                sb.append("      \"id\": ").append(p.id).append(",\n")
+                sb.append("      \"simProfileId\": ").append(p.simProfileId).append(",\n")
+                sb.append("      \"reason\": ").append(jsonString(safeReason)).append(",\n")
+                sb.append("      \"amount\": ").append(p.amount).append(",\n")
+                if (p.payDateEpochMillis != null) {
+                    sb.append("      \"payDateEpochMillis\": ").append(p.payDateEpochMillis).append(",\n")
+                }
+                if (!p.accountKey.isNullOrBlank()) {
+                    sb.append("      \"accountKey\": ").append(jsonString(p.accountKey)).append(",\n")
+                }
+                sb.append("      \"note\": ").append(jsonString(safeNote)).append(",\n")
+                sb.append("      \"status\": ").append(jsonString(p.status)).append(",\n")
+                if (p.paidExpenseTxId != null) {
+                    sb.append("      \"paidExpenseTxId\": ").append(p.paidExpenseTxId).append(",\n")
+                }
+                if (p.reminderNotifiedAt != null) {
+                    sb.append("      \"reminderNotifiedAt\": ").append(p.reminderNotifiedAt).append(",\n")
+                }
+                sb.append("      \"createdAt\": ").append(p.createdAt).append(",\n")
+                sb.append("      \"updatedAt\": ").append(p.updatedAt).append("\n")
+                sb.append("    }")
+                if (idx < preservations.lastIndex) sb.append(',')
+                sb.append('\n')
+            }
+            sb.append("  ]\n")
+        } else {
+            sb.append('\n')
+        }
         sb.append("}")
         return sb.toString()
     }
@@ -474,6 +511,52 @@ object BackupExportCodec {
             )
         }
 
+        val preservations = mutableListOf<PreservedMoneyEntity>()
+        val preservationsArray = parsed.optionalArray("preservations")
+        preservationsArray?.forEachIndexed { index, node ->
+            val obj = node as? JsonNode.Obj
+                ?: throw IllegalArgumentException("Preservation #$index must be an object.")
+            val reason = SimIdentityUtils.scrubRawNumbers(obj.requireString("reason")).trim()
+            if (reason.isBlank()) {
+                throw IllegalArgumentException("Preservation #$index has empty reason.")
+            }
+            val amount = obj.requireDouble("amount")
+            if (!amount.isFinite() || amount <= 0.0) {
+                throw IllegalArgumentException("Preservation #$index has invalid amount.")
+            }
+            val rawStatus = obj.optionalString("status", PreservedMoneyEntity.STATUS_ACTIVE)
+            val status = when (rawStatus.uppercase(Locale.US)) {
+                PreservedMoneyEntity.STATUS_PAID -> PreservedMoneyEntity.STATUS_PAID
+                PreservedMoneyEntity.STATUS_CANCELLED -> PreservedMoneyEntity.STATUS_CANCELLED
+                else -> PreservedMoneyEntity.STATUS_ACTIVE
+            }
+            val payDate = obj.optionalNullableLong("payDateEpochMillis")
+            val accountKey = obj.optionalNullableString("accountKey")?.takeIf { it.isNotBlank() }
+            val note = SimIdentityUtils.scrubRawNumbers(obj.optionalString("note", ""))
+            val paidTxId = obj.optionalNullableLong("paidExpenseTxId")
+            val remindedAt = obj.optionalNullableLong("reminderNotifiedAt")
+            val now = System.currentTimeMillis()
+            val createdAt = obj.optionalLong("createdAt", now)
+            val updatedAt = obj.optionalLong("updatedAt", createdAt)
+            preservations.add(
+                PreservedMoneyEntity(
+                    id = obj.optionalLong("id", 0L),
+                    simProfileId = obj.optionalLong("simProfileId", SimProfileEntity.MAIN_SIM_ID)
+                        .coerceAtLeast(SimProfileEntity.MAIN_SIM_ID),
+                    reason = reason,
+                    amount = amount,
+                    payDateEpochMillis = payDate,
+                    accountKey = accountKey,
+                    note = note,
+                    status = status,
+                    paidExpenseTxId = paidTxId,
+                    reminderNotifiedAt = remindedAt,
+                    createdAt = createdAt,
+                    updatedAt = updatedAt
+                )
+            )
+        }
+
         ValidatedBackupData(
             formatVersion = formatVersion,
             exportedAtEpochMillis = exportedAt,
@@ -485,7 +568,8 @@ object BackupExportCodec {
                 isDarkTheme = isDarkTheme
             ),
             simProfiles = simProfiles,
-            simAccounts = simAccounts
+            simAccounts = simAccounts,
+            preservations = preservations
         )
     }
 
@@ -594,6 +678,18 @@ private fun JsonNode.Obj.optionalNullableInt(key: String): Int? {
 
 private fun JsonNode.Obj.requireLong(key: String): Long {
     val value = entries[key] ?: throw IllegalArgumentException("Missing required field: $key")
+    val raw = (value as? JsonNode.Num)?.raw
+        ?: throw IllegalArgumentException("Field '$key' must be an integer.")
+    if (raw.contains('.') || raw.contains('e', ignoreCase = true)) {
+        throw IllegalArgumentException("Field '$key' must be an integer.")
+    }
+    return raw.toLongOrNull()
+        ?: throw IllegalArgumentException("Field '$key' is not a valid integer.")
+}
+
+private fun JsonNode.Obj.optionalNullableLong(key: String): Long? {
+    val value = entries[key] ?: return null
+    if (value is JsonNode.Null) return null
     val raw = (value as? JsonNode.Num)?.raw
         ?: throw IllegalArgumentException("Field '$key' must be an integer.")
     if (raw.contains('.') || raw.contains('e', ignoreCase = true)) {

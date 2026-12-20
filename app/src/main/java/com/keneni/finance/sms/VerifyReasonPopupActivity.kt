@@ -36,9 +36,11 @@ import com.keneni.finance.ui.theme.PersonalFinanceTheme
 import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.LocalV114Strings
 import com.keneni.finance.ui.util.LocalV117Strings
+import com.keneni.finance.ui.util.LocalV121Strings
 import com.keneni.finance.ui.util.LocalizationProvider
 import com.keneni.finance.ui.util.V114Localization
 import com.keneni.finance.ui.util.V117Localization
+import com.keneni.finance.ui.util.V121Localization
 import kotlinx.coroutines.launch
 
 /**
@@ -74,7 +76,8 @@ class VerifyReasonPopupActivity : FragmentActivity() {
                 CompositionLocalProvider(
                     LocalStrings provides LocalizationProvider.get(prefs.languageCode),
                     LocalV114Strings provides V114Localization.get(prefs.languageCode),
-                    LocalV117Strings provides V117Localization.get(prefs.languageCode)
+                    LocalV117Strings provides V117Localization.get(prefs.languageCode),
+                    LocalV121Strings provides V121Localization.get(prefs.languageCode)
                 ) {
                     Box(
                         modifier = Modifier
@@ -101,6 +104,7 @@ class VerifyReasonPopupActivity : FragmentActivity() {
                         } else {
                             val pendingQueue: List<VerifyReasonQueueEntity>? by repository.pendingVerifyReasonQueue.collectAsStateWithLifecycle(initialValue = null)
                             val simAccounts by repository.allSimAccounts.collectAsStateWithLifecycle(initialValue = emptyList())
+                            val allPreserved by repository.allPreservedMoney.collectAsStateWithLifecycle(initialValue = emptyList())
 
                             LaunchedEffect(pendingQueue) {
                                 if (pendingQueue != null && pendingQueue!!.isEmpty()) {
@@ -126,6 +130,35 @@ class VerifyReasonPopupActivity : FragmentActivity() {
                                         it.senderName.equals(head.senderKey, ignoreCase = true)
                                 }?.balance
                             }
+                            val v121 = LocalV121Strings.current
+                            val preservationWarning = if (!redacted && !head.isIncoming) {
+                                val simTotalBal = simAccounts
+                                    .filter { it.simProfileId == head.simProfileId }
+                                    .sumOf { it.balance.coerceAtLeast(0.0) }
+                                    .takeIf { it > 0.0 } ?: resolvedBalance
+                                val eval = com.keneni.finance.ui.util.PreservationCalculator.evaluateSpendWarning(
+                                    expenseAmount = head.amount,
+                                    currentBalance = simTotalBal?.plus(head.amount),
+                                    allPreservations = allPreserved,
+                                    simProfileId = head.simProfileId,
+                                    accountKey = head.senderKey
+                                )
+                                if (eval.shouldWarn) {
+                                    val freeLeft = com.keneni.finance.ui.util.FinanceFormatters.formatMoney(
+                                        eval.remainingFreeAfterSpend,
+                                        prefs.currencyCode
+                                    )
+                                    val preservedAmt = com.keneni.finance.ui.util.FinanceFormatters.formatMoney(
+                                        eval.preservedTotal,
+                                        prefs.currencyCode
+                                    )
+                                    v121.spendWarningMessage(eval.primaryReason, freeLeft, preservedAmt)
+                                } else {
+                                    null
+                                }
+                            } else {
+                                null
+                            }
 
                             VerifyReasonCardContent(
                                 item = head,
@@ -136,6 +169,7 @@ class VerifyReasonPopupActivity : FragmentActivity() {
                                 isLockedRedacted = redacted,
                                 accountBalance = resolvedBalance,
                                 isTestPreview = false,
+                                preservationWarning = preservationWarning,
                                 onConfirmReason = { reason, applyAlways ->
                                     scope.launch {
                                         runCatching {

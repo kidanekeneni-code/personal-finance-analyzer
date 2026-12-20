@@ -15,6 +15,7 @@ import com.keneni.finance.data.local.entity.IgnoredSenderEntity
 import com.keneni.finance.data.local.entity.LearnedReasonPatternEntity
 import com.keneni.finance.data.local.entity.NotificationEntity
 import com.keneni.finance.data.local.entity.PendingSmsEntity
+import com.keneni.finance.data.local.entity.PreservedMoneyEntity
 import com.keneni.finance.data.local.entity.RegisteredAccountEntity
 import com.keneni.finance.data.local.entity.SavingsContributionEntity
 import com.keneni.finance.data.local.entity.SavingsGoalEntity
@@ -582,4 +583,59 @@ interface VerifyReasonQueueDao {
     @Query("DELETE FROM verify_reason_queue")
     suspend fun deleteAll()
 }
+
+@Dao
+interface PreservedMoneyDao {
+    @Query("SELECT * FROM preserved_money ORDER BY status ASC, COALESCE(payDateEpochMillis, 9223372036854775807) ASC, updatedAt DESC, id DESC")
+    fun observeAll(): Flow<List<PreservedMoneyEntity>>
+
+    @Query("SELECT * FROM preserved_money WHERE simProfileId = :simProfileId ORDER BY status ASC, COALESCE(payDateEpochMillis, 9223372036854775807) ASC, updatedAt DESC, id DESC")
+    fun observeAllForSim(simProfileId: Long): Flow<List<PreservedMoneyEntity>>
+
+    @Query("SELECT * FROM preserved_money WHERE simProfileId = :simProfileId AND status = 'ACTIVE' ORDER BY COALESCE(payDateEpochMillis, 9223372036854775807) ASC, updatedAt DESC, id DESC")
+    fun observeActiveForSim(simProfileId: Long): Flow<List<PreservedMoneyEntity>>
+
+    @Query("SELECT * FROM preserved_money ORDER BY id ASC")
+    suspend fun getAllSnapshot(): List<PreservedMoneyEntity>
+
+    @Query("SELECT * FROM preserved_money WHERE simProfileId = :simProfileId ORDER BY id ASC")
+    suspend fun getForSimSnapshot(simProfileId: Long): List<PreservedMoneyEntity>
+
+    @Query("SELECT * FROM preserved_money WHERE simProfileId = :simProfileId AND status = 'ACTIVE' ORDER BY COALESCE(payDateEpochMillis, 9223372036854775807) ASC, id ASC")
+    suspend fun getActiveForSimSnapshot(simProfileId: Long): List<PreservedMoneyEntity>
+
+    @Query("SELECT * FROM preserved_money WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): PreservedMoneyEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: PreservedMoneyEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<PreservedMoneyEntity>)
+
+    @Update
+    suspend fun update(item: PreservedMoneyEntity)
+
+    @Query("DELETE FROM preserved_money WHERE id = :id")
+    suspend fun deleteById(id: Long): Int
+
+    @Query("UPDATE preserved_money SET status = 'PAID', paidExpenseTxId = :paidExpenseTxId, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun markPaid(id: Long, paidExpenseTxId: Long?, updatedAt: Long = System.currentTimeMillis())
+
+    @Query("UPDATE preserved_money SET status = 'CANCELLED', updatedAt = :updatedAt WHERE id = :id")
+    suspend fun markCancelled(id: Long, updatedAt: Long = System.currentTimeMillis())
+
+    @Query("UPDATE preserved_money SET reminderNotifiedAt = :notifiedAt, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun markReminderNotified(id: Long, notifiedAt: Long, updatedAt: Long = notifiedAt)
+
+    @Query("UPDATE preserved_money SET simProfileId = :targetSimProfileId WHERE simProfileId = :sourceSimProfileId")
+    suspend fun moveForSim(sourceSimProfileId: Long, targetSimProfileId: Long): Int
+
+    @Query("DELETE FROM preserved_money WHERE simProfileId = :simProfileId")
+    suspend fun deleteForSim(simProfileId: Long): Int
+
+    @Query("DELETE FROM preserved_money")
+    suspend fun deleteAll()
+}
+
 

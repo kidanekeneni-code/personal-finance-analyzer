@@ -1,4 +1,4 @@
-# PocketNest (v1.2.0)
+# PocketNest (v1.2.1)
 
 *(formerly Personal Finance Analyzer)*
 
@@ -12,11 +12,25 @@
 
 **PocketNest** is designed to deliver crystal-clear visibility into your personal cashflow without complexity, account logins, subscriptions, or cloud tracking. All financial records and settings reside exclusively on your physical device.
 
-- **Application ID**: `com.keneni.finance` *(kept unchanged so v1.2.0 updates seamlessly over v1.1.9 with all local data preserved)*
-- **Version**: `1.2.0` (versionCode `21`)
+- **Application ID**: `com.keneni.finance` *(kept unchanged so v1.2.1 updates seamlessly over v1.2.0 with all local data preserved)*
+- **Version**: `1.2.1` (versionCode `22`)
 - **Target OS**: Android 8.0+ (API level 26+)
 - **Primary Currency**: Ethiopian Birr (ETB)
 - **Demo Asset**: [`docs/demo/intro-video.mp4`](docs/demo/intro-video.mp4) *(Demo animation preview; trim to 4–5s if converting to GIF)*
+
+---
+
+## What's New in v1.2.1
+
+1. **Preserved Money (Protect Upcoming Obligations Like Laundry)**:
+   - **Quiet Home Card**: Added one small quiet **Preserved money** card on Home displaying **Total balance** (true bank balance), **Preserved**, and **Free to spend** (`balance - preserved`), respecting the existing eye/hide toggle. Shows a red shortfall warning if balance drops below preserved total.
+   - **Preservation Panel**: Tap the Home card to add, edit, or delete multiple preservations (reason name, amount ETB, optional pay date, optional account/SIM, optional note). Includes **Mark Paid** (releases the reserve with an optional toggle to also record an expense using the reason name, with zero double-counting) and **Cancel preserve** (releases with no expense).
+   - **Honest Maths Everywhere**: Total bank balance never changes just by preserving. Daily spending limit and runway predictions now use **free-to-spend** (`balance - goal reserve - preserved`). Stored per SIM profile with zero-loss Room migration (`MIGRATION_14_15`, DB version 14 → 15) and included in JSON backup/restore (old backups without preservations still restore cleanly).
+   - **Gentle Non-Blocking Warnings**: Manual expenses, live bank SMS expenses, and the transaction reason popup gently warn when spending dips into preserved money (never blocking real transactions).
+   - **When Free Money May Finish + Chart**: Calculates estimated days/date from recent spending on **free-to-spend**, shows honest insufficient-data or zero-spend messages instead of inventing dates, and plots a Payno/coal **planned free-money decline vs. recent trend** `Canvas` chart.
+   - **Pay-Date Reminder & Languages**: Posts an in-app reminder and notification on/past the pay date while active (checked on app start and when opening Home — no new intrusive permissions or paid background services). Localized in English, Amharic, and Wellega Afaan Oromoo.
+2. **Honest Phone Test Steps**:
+   - Real-phone carrier SMS, background notifications, and exact timing cannot be verified in this environment. On your phone: (1) Open **Preserved money** from Home and add **Laundry** with an amount and today's pay date; (2) Confirm Home shows true Total balance unchanged, Preserved increased, and Free to spend lowered (and toggle the eye icon to verify masking); (3) Record an expense larger than Free to spend (or trigger a bank SMS) to verify the gentle non-blocking warning appears; (4) Tap **Mark Paid** with and without the expense toggle and confirm free-to-spend updates without double-counting; (5) Reopen PocketNest on the pay date with notifications allowed to confirm the reminder notification arrives.
 
 ---
 

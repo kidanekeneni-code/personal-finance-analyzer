@@ -71,8 +71,12 @@ class SavingsViewModel(
         repository.allTransactions,
         repository.allSavingsGoals,
         repository.allSavingsContributions,
-        dismissedTipCategoriesFlow
-    ) { simInputs, allTxs, allGoals, allContribs, dismissedTips ->
+        combine(
+            dismissedTipCategoriesFlow,
+            repository.allPreservedMoney
+        ) { dismissed, preserved -> dismissed to preserved }
+    ) { simInputs, allTxs, allGoals, allContribs, dismissedAndPreserved ->
+        val (dismissedTips, allPreservedMoney) = dismissedAndPreserved
         val (activeSimId, profiles, simAccounts, registeredAccounts, prefs) = simInputs
         val activeProfile = profiles.firstOrNull { it.id == activeSimId }
             ?: profiles.firstOrNull { it.isDefault && !it.isHidden }
@@ -149,18 +153,25 @@ class SavingsViewModel(
             ?: simGoals.firstOrNull { it.completedAt == null }
             ?: simGoals.firstOrNull()
 
+        val preservedTotalForSim = com.keneni.finance.ui.util.PreservationCalculator.totalPreservedAmount(
+            allPreservations = allPreservedMoney,
+            simProfileId = effectiveSimId,
+            accountKey = null
+        )
         val runway = SavingsAndRunwayCalculator.computeMoneyRunway(
             simTransactions = simTxs,
             simBalances = simBalances,
             activeGoals = simGoals,
-            reserveSavingsInRunway = prefs.reserveSavingsInRunway
+            reserveSavingsInRunway = prefs.reserveSavingsInRunway,
+            preservedAmount = preservedTotalForSim
         )
         val dailyLimit = SavingsAndRunwayCalculator.computeDailySpendingLimit(
             simTransactions = simTxs,
             simBalances = simBalances,
             activeGoal = activeGoal,
             allSimGoals = simGoals,
-            reserveSavingsInRunway = prefs.reserveSavingsInRunway
+            reserveSavingsInRunway = prefs.reserveSavingsInRunway,
+            preservedAmount = preservedTotalForSim
         )
         val ownedLabels = simBalances
             .map { ProviderRegistry.findByKey(it.canonicalAccountKey)?.shortLabel ?: it.accountDisplayName }

@@ -141,6 +141,7 @@ sealed class DetailDestination {
     data class Savings(
         val initialResultGoalId: Long? = null
     ) : DetailDestination()
+    object Preservation : DetailDestination()
 }
 
 /**
@@ -345,6 +346,7 @@ fun FinanceAppShell(
     pendingOpenAccountCandidates: Boolean = false,
     pendingOpenSavingsGoalId: Long? = null,
     pendingOpenVerifyReasonQueue: Boolean = false,
+    pendingOpenPreservation: Boolean = false,
     onConsumeDeepLinks: () -> Unit = {}
 ) {
     // Intercept back button when categories, detail, guide, settings, notifications open, or not on Home
@@ -364,12 +366,17 @@ fun FinanceAppShell(
 
     LaunchedEffect(Unit) {
         savingsViewModel.checkGoalOutcomes(context)
+        dashboardViewModel.checkDuePreservations(context)
     }
 
     var openVerifyQueueRequested by remember { mutableStateOf(false) }
 
-    LaunchedEffect(pendingOpenAccountCandidates, pendingOpenSavingsGoalId, pendingOpenVerifyReasonQueue) {
-        if (pendingOpenSavingsGoalId != null && pendingOpenSavingsGoalId > 0L) {
+    LaunchedEffect(pendingOpenAccountCandidates, pendingOpenSavingsGoalId, pendingOpenVerifyReasonQueue, pendingOpenPreservation) {
+        if (pendingOpenPreservation) {
+            navState.selectTab(FinanceTab.HOME)
+            navState.openDetail(DetailDestination.Preservation)
+            onConsumeDeepLinks()
+        } else if (pendingOpenSavingsGoalId != null && pendingOpenSavingsGoalId > 0L) {
             navState.selectTab(FinanceTab.HOME)
             navState.openDetail(DetailDestination.Savings(initialResultGoalId = pendingOpenSavingsGoalId))
             onConsumeDeepLinks()
@@ -385,6 +392,7 @@ fun FinanceAppShell(
     }
 
     val dashboardUiState by dashboardViewModel.uiState.collectAsStateWithLifecycle()
+    val v121 = com.keneni.finance.ui.util.LocalV121Strings.current
     var showAddSheet by remember { mutableStateOf(false) }
 
     if (showAddSheet) {
@@ -398,6 +406,46 @@ fun FinanceAppShell(
             onSave = { tx ->
                 dashboardViewModel.saveTransaction(tx)
                 showAddSheet = false
+                if (tx.type == TransactionType.EXPENSE && tx.amount > 0.0) {
+                    val simId = if (tx.id == 0L && tx.simProfileId == com.keneni.finance.data.local.entity.SimProfileEntity.MAIN_SIM_ID) {
+                        dashboardUiState.activeSimProfileId
+                    } else {
+                        tx.simProfileId
+                    }
+                    val warning = com.keneni.finance.ui.util.PreservationCalculator.evaluateSpendWarning(
+                        expenseAmount = tx.amount,
+                        currentBalance = dashboardUiState.preservationSummary.totalBalance.takeIf {
+                            dashboardUiState.detectedBalances.isNotEmpty()
+                        },
+                        allPreservations = dashboardUiState.allPreservedMoney,
+                        simProfileId = simId,
+                        accountKey = tx.accountKey
+                    )
+                    if (warning.shouldWarn) {
+                        val freeLeftText = if (dashboardUiState.isTotalBalanceHidden) {
+                            v121.hiddenMask
+                        } else {
+                            com.keneni.finance.ui.util.FinanceFormatters.formatMoney(
+                                warning.remainingFreeAfterSpend,
+                                dashboardUiState.currencyCode
+                            )
+                        }
+                        val preservedText = if (dashboardUiState.isTotalBalanceHidden) {
+                            v121.hiddenMask
+                        } else {
+                            com.keneni.finance.ui.util.FinanceFormatters.formatMoney(
+                                warning.preservedTotal,
+                                dashboardUiState.currencyCode
+                            )
+                        }
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                message = v121.spendWarningMessage(warning.primaryReason, freeLeftText, preservedText),
+                                duration = SnackbarDuration.Long
+                            )
+                        }
+                    }
+                }
             },
             onDelete = null
         )
@@ -625,7 +673,13 @@ private fun FinanceContentArea(
                     accountKey = currentDetail.accountKey,
                     accountDisplayName = currentDetail.displayName,
                     customIconKey = currentDetail.iconKey,
-                    customColorHex = currentDetail.colorHex
+                    customColorHex = currentDetail.colorHex,
+                    preservedAmountForAccount = com.keneni.finance.ui.util.PreservationCalculator.totalPreservedAmount(
+                        allPreservations = uiState.allPreservedMoney,
+                        simProfileId = uiState.activeSimProfileId,
+                        accountKey = currentDetail.accountKey
+                    ),
+                    isBalanceHidden = accBalance?.let { uiState.isAccountHidden(it) } ?: uiState.isTotalBalanceHidden
                 )
             }
             DetailDestination.Total -> {
@@ -700,6 +754,31 @@ private fun FinanceContentArea(
                     onNavigateBack = { navState.closeDetail() }
                 )
             }
+            is DetailDestination.Preservation -> {
+                com.keneni.finance.ui.screens.PreservationScreen(
+                    summary = uiState.preservationSummary,
+                    availableAccounts = uiState.detectedBalances,
+                    currencyCode = uiState.currencyCode,
+                    isBalanceHidden = uiState.isTotalBalanceHidden,
+                    isDarkTheme = settingsState.isDarkTheme,
+                    onNavigateBack = { navState.closeDetail() },
+                    onAddPreservation = { reason, amount, payDate, accountKey, note ->
+                        dashboardViewModel.addPreservedMoney(context, reason, amount, payDate, accountKey, note)
+                    },
+                    onUpdatePreservation = { item ->
+                        dashboardViewModel.updatePreservedMoney(context, item)
+                    },
+                    onMarkPaid = { id, recordExpense ->
+                        dashboardViewModel.markPreservedMoneyPaid(context, id, recordExpense)
+                    },
+                    onCancelPreserve = { id ->
+                        dashboardViewModel.cancelPreservedMoney(context, id)
+                    },
+                    onDeletePreservation = { id ->
+                        dashboardViewModel.deletePreservedMoney(context, id)
+                    }
+                )
+            }
         }
     } else if (navState.isNotificationsOpen) {
         com.keneni.finance.ui.screens.NotificationsRoute(
@@ -771,6 +850,9 @@ private fun FinanceContentArea(
                     },
                     onOpenSavings = {
                         navState.openDetail(DetailDestination.Savings())
+                    },
+                    onOpenPreservation = {
+                        navState.openDetail(DetailDestination.Preservation)
                     },
                     onOpenManualImport = {
                         navState.openSettings(openManualImport = true)

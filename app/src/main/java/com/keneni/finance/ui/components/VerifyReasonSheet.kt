@@ -104,7 +104,8 @@ fun VerifyReasonCardContent(
     onUnlockToVerify: () -> Unit,
     modifier: Modifier = Modifier,
     accountBalance: Double? = null,
-    isTestPreview: Boolean = false
+    isTestPreview: Boolean = false,
+    preservationWarning: String? = null
 ) {
     val v117 = LocalV117Strings.current
     val v114 = LocalV114Strings.current
@@ -320,6 +321,24 @@ fun VerifyReasonCardContent(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+
+            if (!preservationWarning.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("verify_reason_preservation_warning")
+                ) {
+                    Text(
+                        text = preservationWarning,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
             }
 
             // Editable reason input (pre-filled name-only)

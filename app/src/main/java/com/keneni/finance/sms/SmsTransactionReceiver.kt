@@ -322,6 +322,30 @@ class SmsTransactionReceiver : BroadcastReceiver() {
                         )
                     }
 
+                    if (imported > 0 && !parsedMovement.isIncoming && !simProfile.isHidden && !simProfile.isRemovedFromDevice) {
+                        val activePreserved = runCatching {
+                            repository.getActivePreservedMoneyForSimSnapshot(simProfile.id)
+                        }.getOrDefault(emptyList())
+                        if (activePreserved.isNotEmpty() && !AppLockSession.shouldRedactSensitivePopup(prefs.securityMethod)) {
+                            val warning = com.keneni.finance.ui.util.PreservationCalculator.evaluateSpendWarning(
+                                expenseAmount = parsedMovement.amount,
+                                currentBalance = accountBalance?.plus(parsedMovement.amount),
+                                allPreservations = activePreserved,
+                                simProfileId = simProfile.id,
+                                accountKey = accountKey
+                            )
+                            if (warning.shouldWarn) {
+                                postPreservationSpendWarningNotification(
+                                    context = appContext,
+                                    reason = warning.primaryReason,
+                                    remainingFree = warning.remainingFreeAfterSpend,
+                                    preservedTotal = warning.preservedTotal,
+                                    currencyCode = prefs.currencyCode
+                                )
+                            }
+                        }
+                    }
+
                     if (imported > 0 && parsedMovement.isIncoming && !simProfile.isHidden && !simProfile.isRemovedFromDevice) {
                         val eligiblePair = repository.findEligibleIncomeForSavingsPromptAfterImport(
                             simProfileId = simProfile.id,
@@ -426,6 +450,7 @@ class SmsTransactionReceiver : BroadcastReceiver() {
         const val EXTRA_OPEN_ACCOUNT_CANDIDATES = "extra_open_account_candidates"
         const val EXTRA_OPEN_SAVINGS_GOAL_ID = "extra_open_savings_goal_id"
         const val EXTRA_OPEN_SAVINGS_INCOME_TX_ID = "extra_open_savings_income_tx_id"
+        const val EXTRA_OPEN_PRESERVATION = "extra_open_preservation"
 
         data class SmsPart(
             val body: String,
@@ -777,6 +802,96 @@ class SmsTransactionReceiver : BroadcastReceiver() {
                 .build()
             runCatching {
                 notificationManager.notify(("income_save_$transactionId").hashCode(), notification)
+            }
+        }
+
+        fun postPreservationReminderNotification(
+            context: Context,
+            preservationId: Long,
+            reason: String,
+            amount: Double,
+            currencyCode: String = "ETB"
+        ) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    return
+                }
+            }
+            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    "PocketNest Bank Alerts",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                )
+                notificationManager.createNotificationChannel(channel)
+            }
+            val intent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(EXTRA_OPEN_PRESERVATION, true)
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                ("preserve_due_$preservationId").hashCode(),
+                intent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val amtText = "${String.format(java.util.Locale.US, "%,.0f", amount)} $currencyCode"
+            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle("Pay day reminder: $reason")
+                .setContentText("Your preserved $amtText for $reason is due. Tap to mark paid.")
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .build()
+            runCatching {
+                notificationManager.notify(("preserve_due_$preservationId").hashCode(), notification)
+            }
+        }
+
+        fun postPreservationSpendWarningNotification(
+            context: Context,
+            reason: String,
+            remainingFree: Double,
+            preservedTotal: Double,
+            currencyCode: String = "ETB"
+        ) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    return
+                }
+            }
+            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    "PocketNest Bank Alerts",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                )
+                notificationManager.createNotificationChannel(channel)
+            }
+            val intent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(EXTRA_OPEN_PRESERVATION, true)
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                ("preserve_warn_${reason.lowercase()}").hashCode(),
+                intent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val freeStr = "${String.format(java.util.Locale.US, "%,.0f", remainingFree)} $currencyCode"
+            val preservedStr = "${String.format(java.util.Locale.US, "%,.0f", preservedTotal)} $currencyCode"
+            val label = if (reason.isNotBlank()) "preserved $reason money" else "preserved money"
+            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setContentTitle("Preserved money alert")
+                .setContentText("Careful: this touches your $label. Free money left $freeStr, preserved $preservedStr.")
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .build()
+            runCatching {
+                notificationManager.notify(("preserve_warn_${reason.lowercase()}").hashCode(), notification)
             }
         }
     }

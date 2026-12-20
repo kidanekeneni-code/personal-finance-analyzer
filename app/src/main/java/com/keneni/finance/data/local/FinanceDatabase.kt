@@ -15,6 +15,7 @@ import com.keneni.finance.data.local.dao.IgnoredSenderDao
 import com.keneni.finance.data.local.dao.LearnedReasonPatternDao
 import com.keneni.finance.data.local.dao.NotificationDao
 import com.keneni.finance.data.local.dao.PendingSmsDao
+import com.keneni.finance.data.local.dao.PreservedMoneyDao
 import com.keneni.finance.data.local.dao.RegisteredAccountDao
 import com.keneni.finance.data.local.dao.SavingsContributionDao
 import com.keneni.finance.data.local.dao.SavingsGoalDao
@@ -31,6 +32,7 @@ import com.keneni.finance.data.local.entity.IgnoredSenderEntity
 import com.keneni.finance.data.local.entity.LearnedReasonPatternEntity
 import com.keneni.finance.data.local.entity.NotificationEntity
 import com.keneni.finance.data.local.entity.PendingSmsEntity
+import com.keneni.finance.data.local.entity.PreservedMoneyEntity
 import com.keneni.finance.data.local.entity.RegisteredAccountEntity
 import com.keneni.finance.data.local.entity.SavingsContributionEntity
 import com.keneni.finance.data.local.entity.SavingsGoalEntity
@@ -55,9 +57,10 @@ import com.keneni.finance.data.local.entity.VerifyReasonQueueEntity
         LearnedReasonPatternEntity::class,
         SavingsGoalEntity::class,
         SavingsContributionEntity::class,
-        VerifyReasonQueueEntity::class
+        VerifyReasonQueueEntity::class,
+        PreservedMoneyEntity::class
     ],
-    version = 14,
+    version = 15,
     exportSchema = false
 )
 @TypeConverters(FinanceTypeConverters::class)
@@ -77,6 +80,7 @@ abstract class FinanceDatabase : RoomDatabase() {
     abstract fun savingsGoalDao(): SavingsGoalDao
     abstract fun savingsContributionDao(): SavingsContributionDao
     abstract fun verifyReasonQueueDao(): VerifyReasonQueueDao
+    abstract fun preservedMoneyDao(): PreservedMoneyDao
 
     companion object {
         private const val DATABASE_NAME = "personal_finance_analyzer.db"
@@ -432,6 +436,32 @@ abstract class FinanceDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `preserved_money` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `simProfileId` INTEGER NOT NULL DEFAULT 1,
+                        `reason` TEXT NOT NULL,
+                        `amount` REAL NOT NULL,
+                        `payDateEpochMillis` INTEGER DEFAULT NULL,
+                        `accountKey` TEXT DEFAULT NULL,
+                        `note` TEXT NOT NULL DEFAULT '',
+                        `status` TEXT NOT NULL DEFAULT 'ACTIVE',
+                        `paidExpenseTxId` INTEGER DEFAULT NULL,
+                        `reminderNotifiedAt` INTEGER DEFAULT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_preserved_money_simProfileId` ON `preserved_money` (`simProfileId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_preserved_money_status` ON `preserved_money` (`status`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_preserved_money_payDateEpochMillis` ON `preserved_money` (`payDateEpochMillis`)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: FinanceDatabase? = null
 
@@ -455,7 +485,8 @@ abstract class FinanceDatabase : RoomDatabase() {
                         MIGRATION_10_11,
                         MIGRATION_11_12,
                         MIGRATION_12_13,
-                        MIGRATION_13_14
+                        MIGRATION_13_14,
+                        MIGRATION_14_15
                     )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()

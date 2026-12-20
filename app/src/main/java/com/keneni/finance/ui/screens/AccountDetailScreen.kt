@@ -106,7 +106,9 @@ fun AccountDetailScreen(
     accountKey: String = sender.name,
     accountDisplayName: String = sender.displayName,
     customIconKey: String? = null,
-    customColorHex: Long? = null
+    customColorHex: Long? = null,
+    preservedAmountForAccount: Double = 0.0,
+    isBalanceHidden: Boolean = false
 ) {
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
@@ -381,11 +383,33 @@ fun AccountDetailScreen(
                                 SimInlineBadge(profile = activeSimProfile)
                             }
                         }
+                        val v121 = com.keneni.finance.ui.util.LocalV121Strings.current
                         Text(
-                            text = FinanceFormatters.formatMoney(currentBalance, currencyCode),
+                            text = if (isBalanceHidden) v121.hiddenMask else FinanceFormatters.formatMoney(currentBalance, currencyCode),
                             style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.primary
                         )
+                        if (preservedAmountForAccount > 0.0) {
+                            val accFree = (currentBalance - preservedAmountForAccount).coerceAtLeast(0.0)
+                            val accShort = (preservedAmountForAccount - currentBalance).coerceAtLeast(0.0)
+                            val preservedStr = if (isBalanceHidden) v121.hiddenMask else FinanceFormatters.formatMoney(preservedAmountForAccount, currencyCode)
+                            val freeStr = if (isBalanceHidden) v121.hiddenMask else FinanceFormatters.formatMoney(accFree, currencyCode)
+                            Text(
+                                text = v121.accountPreservedNote(preservedStr, freeStr),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                color = if (accShort > 0.005) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("account_detail_preserved_note")
+                            )
+                            if (accShort > 0.005) {
+                                val shortStr = if (isBalanceHidden) v121.hiddenMask else FinanceFormatters.formatMoney(accShort, currencyCode)
+                                Text(
+                                    text = v121.shortfallWarning(shortStr),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.testTag("account_detail_shortfall_note")
+                                )
+                            }
+                        }
                         HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.5f))
                         Row(
                             modifier = Modifier.fillMaxWidth(),

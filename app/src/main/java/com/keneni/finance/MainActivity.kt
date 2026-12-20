@@ -31,10 +31,12 @@ import com.keneni.finance.ui.theme.PersonalFinanceTheme
 import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.LocalV114Strings
 import com.keneni.finance.ui.util.LocalV117Strings
+import com.keneni.finance.ui.util.LocalV121Strings
 import com.keneni.finance.ui.util.LocalizationProvider
 import com.keneni.finance.ui.util.StartupPromptGate
 import com.keneni.finance.ui.util.V114Localization
 import com.keneni.finance.ui.util.V117Localization
+import com.keneni.finance.ui.util.V121Localization
 import com.keneni.finance.ui.viewmodel.AppSettingsViewModel
 import com.keneni.finance.ui.viewmodel.FinanceViewModelFactory
 
@@ -52,6 +54,7 @@ class MainActivity : FragmentActivity() {
     private var pendingOpenAccountCandidates by mutableStateOf(false)
     private var pendingOpenSavingsGoalId by mutableStateOf<Long?>(null)
     private var pendingOpenVerifyReasonQueue by mutableStateOf(false)
+    private var pendingOpenPreservation by mutableStateOf(false)
     private var latestSecurityMethod: SecurityMethod = SecurityMethod.OFF
     private var latestSecurityTimeout = com.keneni.finance.security.LockTimeout.IMMEDIATELY
 
@@ -71,6 +74,9 @@ class MainActivity : FragmentActivity() {
         }
         if (intent.getBooleanExtra(VerifyReasonNotificationHelper.EXTRA_OPEN_VERIFY_REASON_QUEUE, false)) {
             pendingOpenVerifyReasonQueue = true
+        }
+        if (intent.getBooleanExtra(SmsTransactionReceiver.EXTRA_OPEN_PRESERVATION, false)) {
+            pendingOpenPreservation = true
         }
     }
 
@@ -147,7 +153,8 @@ class MainActivity : FragmentActivity() {
                 CompositionLocalProvider(
                     LocalStrings provides LocalizationProvider.get(settingsState.languageCode),
                     LocalV114Strings provides V114Localization.get(settingsState.languageCode),
-                    LocalV117Strings provides V117Localization.get(settingsState.languageCode)
+                    LocalV117Strings provides V117Localization.get(settingsState.languageCode),
+                    LocalV121Strings provides V121Localization.get(settingsState.languageCode)
                 ) {
                     val rootRoute = when {
                         !settingsState.isPreferencesLoaded -> AppRootRoute.LOADING
@@ -221,10 +228,12 @@ class MainActivity : FragmentActivity() {
                                         pendingOpenAccountCandidates = pendingOpenAccountCandidates,
                                         pendingOpenSavingsGoalId = pendingOpenSavingsGoalId,
                                         pendingOpenVerifyReasonQueue = pendingOpenVerifyReasonQueue,
+                                        pendingOpenPreservation = pendingOpenPreservation,
                                         onConsumeDeepLinks = {
                                             pendingOpenAccountCandidates = false
                                             pendingOpenSavingsGoalId = null
                                             pendingOpenVerifyReasonQueue = false
+                                            pendingOpenPreservation = false
                                         }
                                     )
                                 }

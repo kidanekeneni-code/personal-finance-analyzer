@@ -149,6 +149,7 @@ fun DashboardRoute(
     onOpenTrendingList: (HomeTransactionsPeriod, DailyFilterType) -> Unit = { _, _ -> },
     onEditCategory: (String, TransactionType) -> Unit = { _, _ -> },
     onOpenSavings: () -> Unit = {},
+    onOpenPreservation: () -> Unit = {},
     onOpenManualImport: () -> Unit = {},
     openVerifyQueueRequested: Boolean = false,
     onConsumeVerifyQueueRequest: () -> Unit = {}
@@ -339,6 +340,7 @@ fun DashboardRoute(
             )
         },
         onOpenSavings = onOpenSavings,
+        onOpenPreservation = onOpenPreservation,
         onMergeReinsertedSim = viewModel::mergeReinsertedSim,
         onDismissReinsertedSim = viewModel::dismissSimReinsertionMerge,
         onSaveReasonHint = viewModel::saveReasonHintAndPattern,
@@ -392,6 +394,7 @@ fun DashboardScreen(
     onDismissCandidateLater: (Long) -> Unit = {},
     onRegisterCustomAccount: (DetectedAccountCandidateEntity, String, String, Long, Long, () -> Unit) -> Unit = { _, _, _, _, _, onDone -> onDone() },
     onOpenSavings: () -> Unit = {},
+    onOpenPreservation: () -> Unit = {},
     onMergeReinsertedSim: (Long, Long) -> Unit = { _, _ -> },
     onDismissReinsertedSim: () -> Unit = {},
     onSaveReasonHint: (Long, String, Boolean, List<Long>) -> Unit = { _, _, _, _ -> },
@@ -1173,6 +1176,20 @@ fun DashboardScreen(
                         cardBg = cardBg,
                         cardBorder = cardBorder,
                         onClick = onOpenSavings
+                    )
+                }
+            }
+
+            // 2c. QUIET HOME PRESERVED MONEY CARD (v1.2.1; respects existing eye/hide toggle)
+            item(key = "home_preserved_money_card") {
+                Box(modifier = Modifier.padding(horizontal = 22.dp)) {
+                    com.keneni.finance.ui.components.PreservedMoneyHomeCard(
+                        summary = uiState.preservationSummary,
+                        currencyCode = uiState.currencyCode,
+                        isBalanceHidden = isTotalHidden,
+                        cardBg = cardBg,
+                        cardBorder = cardBorder,
+                        onClick = onOpenPreservation
                     )
                 }
             }

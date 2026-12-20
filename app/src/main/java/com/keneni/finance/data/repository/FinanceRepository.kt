@@ -16,6 +16,7 @@ import com.keneni.finance.data.local.entity.IgnoredSenderEntity
 import com.keneni.finance.data.local.entity.LearnedReasonPatternEntity
 import com.keneni.finance.data.local.entity.NotificationEntity
 import com.keneni.finance.data.local.entity.PendingSmsEntity
+import com.keneni.finance.data.local.entity.PreservedMoneyEntity
 import com.keneni.finance.data.local.entity.RegisteredAccountEntity
 import com.keneni.finance.data.local.entity.SavingsContributionEntity
 import com.keneni.finance.data.local.entity.SavingsGoalEntity
@@ -79,6 +80,7 @@ class FinanceRepository(
     private val savingsGoalDao = database.savingsGoalDao()
     private val savingsContributionDao = database.savingsContributionDao()
     private val verifyReasonQueueDao = database.verifyReasonQueueDao()
+    private val preservedMoneyDao = database.preservedMoneyDao()
 
     val allSimProfiles: Flow<List<SimProfileEntity>> = simProfileDao.observeAllSimProfiles()
     val allSimAccounts: Flow<List<SimAccountEntity>> = simAccountDao.observeAllSimAccounts()
@@ -106,6 +108,8 @@ class FinanceRepository(
         verifyReasonQueueDao.observeActiveQueue()
     val pendingVerifyReasonQueue: Flow<List<VerifyReasonQueueEntity>> =
         verifyReasonQueueDao.observePendingQueue()
+    val allPreservedMoney: Flow<List<PreservedMoneyEntity>> =
+        preservedMoneyDao.observeAll()
 
     private val _activeSimProfileId = MutableStateFlow(SimProfileEntity.MAIN_SIM_ID)
     val activeSimProfileId: StateFlow<Long> = _activeSimProfileId.asStateFlow()
@@ -1908,6 +1912,7 @@ class FinanceRepository(
                     savingsContributionDao.deleteForSim(simProfileId)
                     savingsGoalDao.deleteGoalsForSim(simProfileId)
                     verifyReasonQueueDao.deleteForSim(simProfileId)
+                    preservedMoneyDao.deleteForSim(simProfileId)
                     simProfileDao.deleteSimProfileById(simProfileId)
 
                     val fallback = remainingVisible.firstOrNull()
@@ -1990,6 +1995,7 @@ class FinanceRepository(
                     targetSimName = SimIdentityUtils.scrubRawNumbers(target.name),
                     isFriendOrSecondary = !target.isDefault
                 )
+                preservedMoneyDao.moveForSim(sourceSimProfileId, targetSimProfileId)
                 simProfileDao.deleteSimProfileById(sourceSimProfileId)
 
                 if (source.isDefault && !target.isUnknownBucket) {
@@ -3236,12 +3242,14 @@ class FinanceRepository(
         val transactions = transactionDao.getAllTransactionsForBackupSnapshot()
         val simProfiles = simProfileDao.getAllSimProfilesSnapshot()
         val simAccounts = simAccountDao.getAllSimAccountsSnapshot()
+        val preservations = preservedMoneyDao.getAllSnapshot()
         BackupExportCodec.encodeJsonBackup(
             categories = categories,
             transactions = transactions,
             settings = settings,
             simProfiles = simProfiles,
-            simAccounts = simAccounts
+            simAccounts = simAccounts,
+            preservations = preservations
         )
     }
 
@@ -3287,6 +3295,7 @@ class FinanceRepository(
                 categoryDao.deleteAllCategories()
                 simAccountDao.deleteAllSimAccounts()
                 verifyReasonQueueDao.deleteAll()
+                preservedMoneyDao.deleteAll()
 
                 if (validated.categories.isNotEmpty()) {
                     categoryDao.insertAll(validated.categories)
@@ -3315,6 +3324,16 @@ class FinanceRepository(
                         )
                     }
                     transactionDao.insertAll(remappedTransactions)
+                }
+
+                if (validated.preservations.isNotEmpty()) {
+                    val remappedPreservations = validated.preservations.map { p ->
+                        p.copy(
+                            id = 0L,
+                            simProfileId = simIdRemap[p.simProfileId] ?: main.id
+                        )
+                    }
+                    preservedMoneyDao.insertAll(remappedPreservations)
                 }
             }
             validated.transactions.size
@@ -4430,6 +4449,7 @@ class FinanceRepository(
             savingsContributionDao.deleteAllContributions()
             savingsGoalDao.deleteAllGoals()
             verifyReasonQueueDao.deleteAll()
+            preservedMoneyDao.deleteAll()
             categoryDao.deleteCustomCategories()
             if (categoryDao.getCategoryCount() == 0) {
                 categoryDao.insertAll(DefaultCategories.allDefaults)
@@ -4437,4 +4457,188 @@ class FinanceRepository(
             ensureMainSimInTx()
         }
     }
+
+    // ---------------- Preserved Money (v1.2.1) ----------------
+
+    fun observeActivePreservedMoneyForSim(simProfileId: Long): Flow<List<PreservedMoneyEntity>> =
+        preservedMoneyDao.observeActiveForSim(simProfileId)
+
+    suspend fun getActivePreservedMoneyForSimSnapshot(simProfileId: Long): List<PreservedMoneyEntity> =
+        withContext(Dispatchers.IO) { preservedMoneyDao.getActiveForSimSnapshot(simProfileId) }
+
+    suspend fun getAllPreservedMoneySnapshot(): List<PreservedMoneyEntity> =
+        withContext(Dispatchers.IO) { preservedMoneyDao.getAllSnapshot() }
+
+    suspend fun addPreservedMoney(
+        reason: String,
+        amount: Double,
+        simProfileId: Long = _activeSimProfileId.value,
+        payDateEpochMillis: Long? = null,
+        accountKey: String? = null,
+        note: String = ""
+    ): Long = withContext(Dispatchers.IO) {
+        val cleanReason = SimIdentityUtils.scrubRawNumbers(reason.trim())
+        require(cleanReason.isNotBlank()) { "Reason is required." }
+        require(amount.isFinite() && amount > 0.0) { "Amount must be greater than zero." }
+        val now = System.currentTimeMillis()
+        preservedMoneyDao.insert(
+            PreservedMoneyEntity(
+                simProfileId = simProfileId,
+                reason = cleanReason,
+                amount = amount,
+                payDateEpochMillis = payDateEpochMillis,
+                accountKey = accountKey?.trim()?.takeIf { it.isNotBlank() },
+                note = SimIdentityUtils.scrubRawNumbers(note.trim()),
+                status = PreservedMoneyEntity.STATUS_ACTIVE,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+    }
+
+    suspend fun updatePreservedMoney(item: PreservedMoneyEntity) = withContext(Dispatchers.IO) {
+        val cleanReason = SimIdentityUtils.scrubRawNumbers(item.reason.trim())
+        require(cleanReason.isNotBlank()) { "Reason is required." }
+        require(item.amount.isFinite() && item.amount > 0.0) { "Amount must be greater than zero." }
+        val existing = preservedMoneyDao.getById(item.id)
+        val payDateChanged = existing != null && existing.payDateEpochMillis != item.payDateEpochMillis
+        preservedMoneyDao.update(
+            item.copy(
+                reason = cleanReason,
+                accountKey = item.accountKey?.trim()?.takeIf { it.isNotBlank() },
+                note = SimIdentityUtils.scrubRawNumbers(item.note.trim()),
+                reminderNotifiedAt = if (payDateChanged) null else item.reminderNotifiedAt,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun deletePreservedMoney(id: Long) = withContext(Dispatchers.IO) {
+        preservedMoneyDao.deleteById(id)
+    }
+
+    suspend fun cancelPreservedMoney(id: Long) = withContext(Dispatchers.IO) {
+        preservedMoneyDao.markCancelled(id = id, updatedAt = System.currentTimeMillis())
+    }
+
+    /**
+     * Marks an active preservation as PAID (releasing the preserved reserve).
+     * When [recordExpense] is true, records a matching EXPENSE transaction using the reason name
+     * and adjusts the linked account's post-anchor delta so total balance drops once and
+     * free-to-spend remains honest with zero double-counting.
+     */
+    suspend fun markPreservedMoneyPaid(
+        id: Long,
+        recordExpense: Boolean,
+        categoryId: Long? = null,
+        paidAtEpochMillis: Long = System.currentTimeMillis()
+    ): Long? = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            val item = preservedMoneyDao.getById(id) ?: return@withTransaction null
+            if (item.status != PreservedMoneyEntity.STATUS_ACTIVE) {
+                return@withTransaction item.paidExpenseTxId
+            }
+            val recordedTxId: Long? = if (recordExpense) {
+                val resolvedCategoryId = categoryId ?: resolveDefaultExpenseCategoryId()
+                val paymentLabel = item.accountKey?.let { key ->
+                    ProviderRegistry.findByKey(key)?.shortLabel ?: key.removePrefix("CUSTOM_")
+                } ?: "Cash"
+                val cleanNote = if (item.note.isNotBlank()) {
+                    "${item.reason} — ${item.note}"
+                } else {
+                    item.reason
+                }
+                val insertedId = transactionDao.insertTransaction(
+                    TransactionEntity(
+                        title = item.reason,
+                        amount = item.amount,
+                        type = TransactionType.EXPENSE,
+                        categoryId = resolvedCategoryId,
+                        dateEpochMillis = paidAtEpochMillis,
+                        note = SimIdentityUtils.scrubRawNumbers(cleanNote),
+                        paymentMethod = paymentLabel,
+                        source = TransactionSource.MANUAL,
+                        isApproved = true,
+                        createdAt = paidAtEpochMillis,
+                        simProfileId = item.simProfileId,
+                        isNoteUserEdited = true,
+                        reasonSource = TransactionEntity.REASON_SOURCE_USER_EDITED,
+                        accountKey = item.accountKey
+                    )
+                )
+                if (!item.accountKey.isNullOrBlank()) {
+                    val account = simAccountDao.getAccount(item.simProfileId, item.accountKey)
+                    if (account != null) {
+                        val updatedDelta = account.postAnchorDelta - item.amount
+                        val updatedCount = account.postAnchorAdjustmentCount + 1
+                        simAccountDao.upsertSimAccount(
+                            account.copy(
+                                balance = (account.balance - item.amount).coerceAtLeast(0.0),
+                                postAnchorDelta = updatedDelta,
+                                postAnchorAdjustmentCount = updatedCount,
+                                updatedAt = paidAtEpochMillis
+                            )
+                        )
+                    }
+                }
+                insertedId
+            } else {
+                null
+            }
+            preservedMoneyDao.markPaid(
+                id = id,
+                paidExpenseTxId = recordedTxId,
+                updatedAt = paidAtEpochMillis
+            )
+            recordedTxId
+        }
+    }
+
+    private suspend fun resolveDefaultExpenseCategoryId(): Long {
+        val cats = categoryDao.getAllCategoriesSnapshot()
+        if (cats.isEmpty()) {
+            categoryDao.insertAll(DefaultCategories.allDefaults)
+        }
+        val refreshed = categoryDao.getAllCategoriesSnapshot()
+        return refreshed.firstOrNull {
+            it.type == TransactionType.EXPENSE && it.name.equals("Other", ignoreCase = true)
+        }?.id ?: refreshed.firstOrNull { it.type == TransactionType.EXPENSE }?.id ?: 1L
+    }
+
+    /**
+     * Checks active preservations whose optional pay date has arrived (today or overdue)
+     * and that have not been notified yet. Marks them notified and inserts an in-app
+     * NotificationEntity inside a transaction so duplicate reminders never fire.
+     */
+    suspend fun checkAndRecordDuePreservations(
+        nowEpochMillis: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): List<PreservedMoneyEntity> = withContext(Dispatchers.IO) {
+        val today = java.time.Instant.ofEpochMilli(nowEpochMillis).atZone(zoneId).toLocalDate()
+        database.withTransaction {
+            val all = preservedMoneyDao.getAllSnapshot()
+            val due = all.filter { item ->
+                if (item.status != PreservedMoneyEntity.STATUS_ACTIVE) return@filter false
+                if (item.reminderNotifiedAt != null) return@filter false
+                val payMillis = item.payDateEpochMillis ?: return@filter false
+                val payDate = java.time.Instant.ofEpochMilli(payMillis).atZone(zoneId).toLocalDate()
+                !payDate.isAfter(today)
+            }
+            for (item in due) {
+                preservedMoneyDao.markReminderNotified(item.id, nowEpochMillis, nowEpochMillis)
+                notificationDao.insertNotification(
+                    NotificationEntity(
+                        title = "Pay day reminder: ${item.reason}",
+                        message = "Your preserved ${String.format(Locale.US, "%,.0f", item.amount)} ETB for ${item.reason} is due.",
+                        type = "PRESERVATION",
+                        dedupeKey = "preservation_due_${item.id}",
+                        timestamp = nowEpochMillis,
+                        simProfileId = item.simProfileId
+                    )
+                )
+            }
+            due
+        }
+    }
 }
+
