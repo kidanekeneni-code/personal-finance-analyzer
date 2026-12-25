@@ -121,6 +121,7 @@ data class SettingsUiState(
     val verifyPopupEnabled: Boolean = true,
     val verifyPopupMode: VerifyPopupMode = VerifyPopupMode.EVERY_TRANSACTION,
     val verifyPopupOverlayEnabled: Boolean = true,
+    val verifyPopupTemplate: com.keneni.finance.security.PopupTemplate = com.keneni.finance.security.PopupTemplate.DEFAULT,
     // v1.2.0 Live SMS Popup Diagnostics
     val lastLiveSmsEpochMillis: Long = 0L,
     val lastLiveSmsSender: String = "",
@@ -189,6 +190,7 @@ class AppSettingsViewModel(
             verifyPopupEnabled = prefs.verifyPopupEnabled,
             verifyPopupMode = prefs.verifyPopupMode,
             verifyPopupOverlayEnabled = prefs.verifyPopupOverlayEnabled,
+            verifyPopupTemplate = prefs.verifyPopupTemplate,
             lastLiveSmsEpochMillis = prefs.lastLiveSmsEpochMillis,
             lastLiveSmsSender = prefs.lastLiveSmsSender,
             lastLiveSmsClassification = prefs.lastLiveSmsClassification,
@@ -599,6 +601,12 @@ class AppSettingsViewModel(
             preferencesRepository.setVerifyPopupOverlayEnabled(enabled)
         }
     }
+
+    fun setVerifyPopupTemplate(template: com.keneni.finance.security.PopupTemplate) {
+        viewModelScope.launch {
+            preferencesRepository.setVerifyPopupTemplate(template)
+        }
+    }
 }
 
 // ---------------- Dashboard ----------------
@@ -662,7 +670,8 @@ data class DashboardUiState(
     val hasAnySavingsGoals: Boolean = false,
     val pendingSimReinsertionMerge: FinanceRepository.PendingSimReinsertionMerge? = null,
     val allPreservedMoney: List<com.keneni.finance.data.local.entity.PreservedMoneyEntity> = emptyList(),
-    val preservationSummary: com.keneni.finance.ui.util.PreservationSummary = com.keneni.finance.ui.util.PreservationSummary()
+    val preservationSummary: com.keneni.finance.ui.util.PreservationSummary = com.keneni.finance.ui.util.PreservationSummary(),
+    val verifyPopupTemplate: com.keneni.finance.security.PopupTemplate = com.keneni.finance.security.PopupTemplate.DEFAULT
 ) {
     fun isAccountHidden(sender: SmsBankSender): Boolean =
         UserPreferences.accountVisibilityKey(sender, activeSimProfileId) in hiddenAccountIds
@@ -925,7 +934,8 @@ class DashboardViewModel(
             hasAnySavingsGoals = simGoals.isNotEmpty(),
             pendingSimReinsertionMerge = reinsertionMerge,
             allPreservedMoney = allPreservedMoney,
-            preservationSummary = preservationSummary
+            preservationSummary = preservationSummary,
+            verifyPopupTemplate = prefs.verifyPopupTemplate
         )
     }
         .conflate()

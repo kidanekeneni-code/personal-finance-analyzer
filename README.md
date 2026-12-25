@@ -1,4 +1,4 @@
-# PocketNest (v1.2.1)
+# PocketNest (v1.2.2)
 
 *(formerly Personal Finance Analyzer)*
 
@@ -12,11 +12,27 @@
 
 **PocketNest** is designed to deliver crystal-clear visibility into your personal cashflow without complexity, account logins, subscriptions, or cloud tracking. All financial records and settings reside exclusively on your physical device.
 
-- **Application ID**: `com.keneni.finance` *(kept unchanged so v1.2.1 updates seamlessly over v1.2.0 with all local data preserved)*
-- **Version**: `1.2.1` (versionCode `22`)
+- **Application ID**: `com.keneni.finance` *(kept unchanged so v1.2.2 updates seamlessly over v1.2.1 with all local data preserved)*
+- **Version**: `1.2.2` (versionCode `23`)
 - **Target OS**: Android 8.0+ (API level 26+)
 - **Primary Currency**: Ethiopian Birr (ETB)
 - **Demo Asset**: [`docs/demo/intro-video.mp4`](docs/demo/intro-video.mp4) *(Demo animation preview; trim to 4–5s if converting to GIF)*
+
+---
+
+## What's New in v1.2.2
+
+1. **5 Selectable Top-Anchored Popup Templates (Design Only — Zero Logic Changes)**:
+   - Open **Settings → Popup → Template** to pick any of 5 distinct designs, preview it live (strictly non-saving), and tap **Test** on any row (or **Test popup now**) to launch the real top-anchored popup in that template. Your choice is saved in existing DataStore preferences (no Room schema change), persists across restarts, and applies automatically to the live SMS popup, Test popup, and in-app Home reason dialog (including the locked/redacted view).
+   - **Shared Layout Rules**: All 5 templates use a transparent window with a light dim scrim, stay anchored at the **top** below the status bar (`~86%` width, max `380.dp`, wrap height), handle small screens and open keyboards (`imePadding` + `verticalScroll`) so **Confirm** stays reachable, and render the exact same content through one parameterized composable.
+   - **1. Glass Morphism (Default)**: Always dark frosted translucent glass matching the reference photo (blurred orange top-left & electric-blue bottom-right orbs, thin 3D gold rings, `28.dp` corners, light border, lime/orange-red accents, solid lime Confirm pill, ghost Later pill, safe API 31+ blur behind).
+   - **2. Holo-Grid** *(design suggestion by Gemini; ChatGPT was unreachable)*: Crisp neo-HUD telemetry card with `3.dp` left accent bar, `12.dp` corners, 8% diagonal accent wash, uppercase letterspaced monospace labels, tabular numerals, hairline chips, and light/dark adaptation.
+   - **3. Aurora Ribbon** *(design suggestion by Gemini)*: Matte `28.dp` squircle card with `1.5.dp` emerald→teal (income) / vermilion→rose (expense) luminous gradient border, colored ambient shadow, recessed borderless input, tonal chips, and gradient Confirm pill.
+   - **4. Daylight Frost** *(design suggestion by Gemini)*: Minimal ceramic/white frosted glass with vertical gradient border, top inner sheen, soft `8.dp` neutral shadow, calm mint-jade/terracotta accents, white-text Confirm pill, filled neutral Later pill, and safe API 31+ blur behind.
+   - **5. Cyber Wire** *(design suggestion by Gemini)*: Neon-outline terminal with `2.dp` chamfered `CutCornerShape(10.dp)` outer border, outer neon bloom, `0.5.dp` inset hairline, underline-only input, chamfered chips & Confirm CTA, and monospace uppercase labels with contrast-checked hyper-lime / laser magenta-red accents.
+   - **Unchanged**: All SMS detection, queueing, permissions, overlay/full-screen-intent delivery, notifications, saving, learning rules, App Lock/redaction, SIM handling, preserved-money maths, Room schema, package ID (`com.keneni.finance`), signing, and `.github/workflows` are completely unchanged. Version stays `1.2.2` (`versionCode 23`).
+2. **Honest Phone Test Steps**:
+   - Real-phone SMS delivery, window blur behind, and overlay positioning cannot be verified in this environment. On your phone: (1) Open **Settings → Popup → Template** and tap each of the 5 options to inspect the live preview (tapping Confirm/Later inside preview must never save anything); (2) Tap **Test** on each row (**Glass Morphism**, **Holo-Grid**, **Aurora Ribbon**, **Daylight Frost**, **Cyber Wire**) to verify each opens at the **top** below the status bar with transparent/dimmed screen below it; (3) Open the keyboard in any template to confirm **Confirm** remains reachable via scroll; (4) Switch app light/dark theme to confirm Glass Morphism stays dark glass while Holo-Grid, Aurora Ribbon, Daylight Frost, and Cyber Wire adapt cleanly; (5) Receive a real bank or Telebirr SMS with your chosen template selected to confirm the live popup uses it.
 
 ---
 

@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.keneni.finance.security.LockTimeout
+import com.keneni.finance.security.PopupTemplate
 import com.keneni.finance.security.SecurityMethod
 import com.keneni.finance.security.VerifyPopupMode
 import com.keneni.finance.sms.DetectedAccountBalance
@@ -58,6 +59,7 @@ data class UserPreferences(
     val verifyPopupEnabled: Boolean = true,
     val verifyPopupMode: VerifyPopupMode = VerifyPopupMode.EVERY_TRANSACTION,
     val verifyPopupOverlayEnabled: Boolean = true,
+    val verifyPopupTemplate: PopupTemplate = PopupTemplate.DEFAULT,
     val hasMigratedPopupDefaultsV120: Boolean = false,
     // v1.2.0 Live SMS Popup Diagnostics
     val lastLiveSmsEpochMillis: Long = 0L,
@@ -148,6 +150,7 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
         val VERIFY_POPUP_ENABLED = booleanPreferencesKey("verify_popup_enabled")
         val VERIFY_POPUP_MODE = stringPreferencesKey("verify_popup_mode")
         val VERIFY_POPUP_OVERLAY_ENABLED = booleanPreferencesKey("verify_popup_overlay_enabled")
+        val VERIFY_POPUP_TEMPLATE = stringPreferencesKey("verify_popup_template")
         val HAS_MIGRATED_POPUP_DEFAULTS_V120 = booleanPreferencesKey("has_migrated_popup_defaults_v120")
         val LAST_LIVE_SMS_EPOCH_MILLIS = longPreferencesKey("last_live_sms_epoch_millis")
         val LAST_LIVE_SMS_SENDER = stringPreferencesKey("last_live_sms_sender")
@@ -178,6 +181,7 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
         val parsedPopupMode = prefs[Keys.VERIFY_POPUP_MODE]
             ?.let { raw -> VerifyPopupMode.entries.firstOrNull { it.name == raw } }
             ?: VerifyPopupMode.EVERY_TRANSACTION
+        val parsedPopupTemplate = PopupTemplate.fromStorageKey(prefs[Keys.VERIFY_POPUP_TEMPLATE])
 
         UserPreferences(
             currencyCode = prefs[Keys.CURRENCY_CODE] ?: UserPreferences.DEFAULT_CURRENCY,
@@ -213,6 +217,7 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
             verifyPopupEnabled = prefs[Keys.VERIFY_POPUP_ENABLED] ?: true,
             verifyPopupMode = parsedPopupMode,
             verifyPopupOverlayEnabled = prefs[Keys.VERIFY_POPUP_OVERLAY_ENABLED] ?: true,
+            verifyPopupTemplate = parsedPopupTemplate,
             hasMigratedPopupDefaultsV120 = prefs[Keys.HAS_MIGRATED_POPUP_DEFAULTS_V120] ?: false,
             lastLiveSmsEpochMillis = prefs[Keys.LAST_LIVE_SMS_EPOCH_MILLIS] ?: 0L,
             lastLiveSmsSender = prefs[Keys.LAST_LIVE_SMS_SENDER] ?: "",
@@ -496,6 +501,12 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
     suspend fun setVerifyPopupOverlayEnabled(enabled: Boolean) {
         dataStore.edit { prefs ->
             prefs[Keys.VERIFY_POPUP_OVERLAY_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setVerifyPopupTemplate(template: PopupTemplate) {
+        dataStore.edit { prefs ->
+            prefs[Keys.VERIFY_POPUP_TEMPLATE] = template.storageKey
         }
     }
 

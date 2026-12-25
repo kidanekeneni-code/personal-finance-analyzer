@@ -6,10 +6,15 @@ import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.core.view.WindowCompat
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,7 +36,9 @@ import com.keneni.finance.data.preferences.UserPreferences
 import com.keneni.finance.data.preferences.UserPreferencesRepository
 import com.keneni.finance.data.repository.FinanceRepository
 import com.keneni.finance.security.AppLockSession
+import com.keneni.finance.security.PopupTemplate
 import com.keneni.finance.ui.components.VerifyReasonCardContent
+import com.keneni.finance.ui.components.resolvePopupTemplateStyle
 import com.keneni.finance.ui.theme.PersonalFinanceTheme
 import com.keneni.finance.ui.util.LocalStrings
 import com.keneni.finance.ui.util.LocalV114Strings
@@ -53,10 +60,12 @@ class VerifyReasonPopupActivity : FragmentActivity() {
 
     private var isTestPopupState = mutableStateOf(false)
     private var balanceExtraState = mutableStateOf<Double?>(null)
+    private var templateOverrideState = mutableStateOf<PopupTemplate?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applyLockScreenWindowFlags()
+        applyGlassWindowEffectsIfSupported()
         syncFromIntent(intent)
 
         val app = application as? FinanceApplication
@@ -69,8 +78,16 @@ class VerifyReasonPopupActivity : FragmentActivity() {
             val prefs by prefsRepo.userPreferences.collectAsStateWithLifecycle(initialValue = UserPreferences())
             val isTestPopup by isTestPopupState
             val balanceExtra by balanceExtraState
+            val templateOverride by templateOverrideState
             val isAppLocked by AppLockSession.isLocked.collectAsStateWithLifecycle()
             val scope = rememberCoroutineScope()
+            val effectiveTemplate = templateOverride ?: prefs.verifyPopupTemplate
+            val previewStyle = remember(effectiveTemplate, prefs.isDarkTheme) {
+                resolvePopupTemplateStyle(effectiveTemplate, prefs.isDarkTheme, isIncoming = false)
+            }
+            LaunchedEffect(previewStyle.enableWindowBlurBehind) {
+                applyBlurBehindIfSupported(previewStyle.enableWindowBlurBehind)
+            }
 
             PersonalFinanceTheme(darkTheme = prefs.isDarkTheme) {
                 CompositionLocalProvider(
@@ -82,8 +99,11 @@ class VerifyReasonPopupActivity : FragmentActivity() {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 18.dp, vertical = 24.dp),
-                        contentAlignment = Alignment.Center
+                            .background(previewStyle.scrimColor)
+                            .statusBarsPadding()
+                            .imePadding()
+                            .padding(top = 12.dp, bottom = 12.dp),
+                        contentAlignment = Alignment.TopCenter
                     ) {
                         if (isTestPopup) {
                             val sampleItem = remember { buildSampleTestItem() }
@@ -96,10 +116,13 @@ class VerifyReasonPopupActivity : FragmentActivity() {
                                 isLockedRedacted = false,
                                 accountBalance = SAMPLE_TEST_BALANCE,
                                 isTestPreview = true,
+                                template = effectiveTemplate,
                                 onConfirmReason = { _, _ -> finish() },
                                 onLater = { finish() },
                                 onUnlockToVerify = { finish() },
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth(0.86f)
+                                    .widthIn(max = 380.dp)
                             )
                         } else {
                             val pendingQueue: List<VerifyReasonQueueEntity>? by repository.pendingVerifyReasonQueue.collectAsStateWithLifecycle(initialValue = null)
@@ -170,6 +193,7 @@ class VerifyReasonPopupActivity : FragmentActivity() {
                                 accountBalance = resolvedBalance,
                                 isTestPreview = false,
                                 preservationWarning = preservationWarning,
+                                template = effectiveTemplate,
                                 onConfirmReason = { reason, applyAlways ->
                                     scope.launch {
                                         runCatching {
@@ -209,7 +233,9 @@ class VerifyReasonPopupActivity : FragmentActivity() {
                                     runCatching { startActivity(openMain) }
                                     finish()
                                 },
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth(0.86f)
+                                    .widthIn(max = 380.dp)
                             )
                         }
                     }
@@ -228,6 +254,9 @@ class VerifyReasonPopupActivity : FragmentActivity() {
     private fun syncFromIntent(intent: Intent?) {
         val isTest = intent?.getBooleanExtra(EXTRA_IS_TEST_POPUP, false) == true
         isTestPopupState.value = isTest
+        templateOverrideState.value = intent?.getStringExtra(EXTRA_TEMPLATE_OVERRIDE)
+            ?.takeIf { it.isNotBlank() }
+            ?.let { PopupTemplate.fromStorageKey(it) }
         balanceExtraState.value = if (intent?.hasExtra(EXTRA_BALANCE_VALUE) == true) {
             intent.getDoubleExtra(EXTRA_BALANCE_VALUE, Double.NaN).takeIf { it.isFinite() }
         } else {
@@ -251,9 +280,35 @@ class VerifyReasonPopupActivity : FragmentActivity() {
         }
     }
 
+    private fun applyGlassWindowEffectsIfSupported() {
+        runCatching {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            applyBlurBehindIfSupported(enabled = true)
+        }
+    }
+
+    private fun applyBlurBehindIfSupported(enabled: Boolean) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (enabled) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    window.attributes = window.attributes.apply {
+                        blurBehindRadius = 24
+                    }
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    window.attributes = window.attributes.apply {
+                        blurBehindRadius = 0
+                    }
+                }
+            }
+        }
+    }
+
     companion object {
         const val EXTRA_IS_TEST_POPUP = "extra_is_test_popup"
         const val EXTRA_BALANCE_VALUE = "extra_balance_value"
+        const val EXTRA_TEMPLATE_OVERRIDE = "extra_template_override"
         const val SAMPLE_TEST_BALANCE = 2_450.00
         const val SAMPLE_TEST_AMOUNT = 125.00
 
@@ -266,11 +321,14 @@ class VerifyReasonPopupActivity : FragmentActivity() {
                 }
             }
 
-        fun createTestIntent(context: Context): Intent =
+        fun createTestIntent(context: Context, template: PopupTemplate? = null): Intent =
             Intent(context, VerifyReasonPopupActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(EXTRA_IS_TEST_POPUP, true)
                 putExtra(EXTRA_BALANCE_VALUE, SAMPLE_TEST_BALANCE)
+                if (template != null) {
+                    putExtra(EXTRA_TEMPLATE_OVERRIDE, template.storageKey)
+                }
             }
 
         fun buildSampleTestItem(nowMillis: Long = System.currentTimeMillis()): VerifyReasonQueueEntity =

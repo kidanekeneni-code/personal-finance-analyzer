@@ -484,9 +484,9 @@ class V121PreservationTest {
         assertTrue(en.predictionWithPreserved(5, "May 20", "Laundry", "300 ETB", "May 25").contains("Laundry"))
 
         assertEquals("com.keneni.finance", BuildConfig.APPLICATION_ID)
-        assertEquals("1.2.1", BuildConfig.VERSION_NAME)
-        assertEquals(22, BuildConfig.VERSION_CODE)
-        assertEquals(22, FinanceApplication.CURRENT_APP_VERSION_CODE)
+        assertEquals("1.2.2", BuildConfig.VERSION_NAME)
+        assertEquals(23, BuildConfig.VERSION_CODE)
+        assertEquals(23, FinanceApplication.CURRENT_APP_VERSION_CODE)
     }
 
     @Test

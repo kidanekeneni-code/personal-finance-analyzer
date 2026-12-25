@@ -1,8 +1,11 @@
 package com.keneni.finance.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
@@ -23,19 +27,25 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.keneni.finance.security.PopupTemplate
 import com.keneni.finance.security.VerifyPopupMode
+import com.keneni.finance.sms.VerifyReasonPopupActivity
 import com.keneni.finance.ui.theme.LocalFinanceColors
 import com.keneni.finance.ui.util.LocalV117Strings
 import java.text.DateFormat
@@ -69,7 +79,12 @@ fun VerifyPopupSettingsSection(
     lastLiveSmsSender: String = "",
     lastLiveSmsClassification: String = "",
     lastLiveSmsPopupShown: Boolean = false,
-    lastLiveSmsPopupReason: String = ""
+    lastLiveSmsPopupReason: String = "",
+    selectedTemplate: PopupTemplate = PopupTemplate.DEFAULT,
+    onSelectTemplate: (PopupTemplate) -> Unit = {},
+    onTestTemplate: (PopupTemplate) -> Unit = {},
+    isDarkTheme: Boolean = true,
+    currencyCode: String = "ETB"
 ) {
     val v117 = LocalV117Strings.current
     val financeColors = LocalFinanceColors.current
@@ -170,6 +185,17 @@ fun VerifyPopupSettingsSection(
                     }
                 }
             }
+
+            HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.6f))
+
+            // v1.2.2 Popup Template Selector + Live Mini Preview + Per-Template Test
+            PopupTemplateSelectorBlock(
+                selectedTemplate = selectedTemplate,
+                onSelectTemplate = onSelectTemplate,
+                onTestTemplate = onTestTemplate,
+                isDarkTheme = isDarkTheme,
+                currencyCode = currencyCode
+            )
 
             HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.6f))
 
@@ -377,4 +403,151 @@ private fun PopupPermissionStatusRow(
         }
     }
 }
+
+@Composable
+private fun PopupTemplateSelectorBlock(
+    selectedTemplate: PopupTemplate,
+    onSelectTemplate: (PopupTemplate) -> Unit,
+    onTestTemplate: (PopupTemplate) -> Unit,
+    isDarkTheme: Boolean,
+    currencyCode: String
+) {
+    val v117 = LocalV117Strings.current
+    val financeColors = LocalFinanceColors.current
+    val sampleItem = remember { VerifyReasonPopupActivity.buildSampleTestItem() }
+    val previewStyle = remember(selectedTemplate, isDarkTheme) {
+        resolvePopupTemplateStyle(selectedTemplate, isDarkTheme, isIncoming = sampleItem.isIncoming)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = v117.popupTemplateSectionTitle,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = v117.popupTemplateSectionDesc,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            PopupTemplate.entries.forEach { template ->
+                val isSelected = template == selectedTemplate
+                val swatchStyle = remember(template, isDarkTheme) {
+                    resolvePopupTemplateStyle(template, isDarkTheme, isIncoming = true)
+                }
+                val displayLabel = if (template == PopupTemplate.DEFAULT) {
+                    "${template.displayName} ${v117.popupTemplateDefaultSuffix}"
+                } else {
+                    template.displayName
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                    } else {
+                        Color.Transparent
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        if (isSelected) MaterialTheme.colorScheme.primary else financeColors.cardBorder.copy(alpha = 0.7f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSelectTemplate(template) }
+                        .testTag("popup_template_option_${template.name.lowercase()}")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = isSelected,
+                            onClick = { onSelectTemplate(template) }
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(swatchStyle.accent)
+                                .border(1.dp, financeColors.cardBorder, CircleShape)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = displayLabel,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = { onTestTemplate(template) },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("popup_template_test_${template.name.lowercase()}")
+                        ) {
+                            Text(
+                                text = v117.popupTemplateTestShortButton,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Live mini preview of the selected template (strictly non-saving)
+        val previewBackdrop = when (selectedTemplate) {
+            PopupTemplate.GLASS_MORPHISM -> Color(0xFF0A0B14)
+            PopupTemplate.CYBER_WIRE -> if (isDarkTheme) Color(0xFF07080D) else Color(0xFFE5E7EB)
+            PopupTemplate.HOLO_GRID -> if (isDarkTheme) Color(0xFF0C1219) else Color(0xFFE2E8F0)
+            PopupTemplate.AURORA_RIBBON -> if (isDarkTheme) Color(0xFF101018) else Color(0xFFEEF2FF)
+            PopupTemplate.DAYLIGHT_FROST -> if (isDarkTheme) Color(0xFF111827) else Color(0xFFE2E8F0)
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(previewBackdrop)
+                .border(1.dp, financeColors.cardBorder.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                .padding(horizontal = 14.dp, vertical = 14.dp)
+                .testTag("popup_template_live_preview"),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = v117.popupTemplatePreviewLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selectedTemplate == PopupTemplate.GLASS_MORPHISM || isDarkTheme) {
+                    Color(0xFFB8C0D6)
+                } else {
+                    previewStyle.balanceTextColor
+                }
+            )
+            VerifyReasonCardContent(
+                item = sampleItem,
+                queueIndex = 1,
+                queueTotal = 1,
+                currencyCode = currencyCode,
+                isDarkTheme = isDarkTheme,
+                isLockedRedacted = false,
+                accountBalance = VerifyReasonPopupActivity.SAMPLE_TEST_BALANCE,
+                isTestPreview = true,
+                template = selectedTemplate,
+                isInlinePreview = true,
+                onConfirmReason = { _, _ -> },
+                onLater = {},
+                onUnlockToVerify = {},
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
 

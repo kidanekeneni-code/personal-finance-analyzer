@@ -632,7 +632,8 @@ fun DashboardScreen(
                     onMarkVerifyReasonLater(head.id, head.transactionId)
                 }
                 showAllActiveVerifyQueue = false
-            }
+            },
+            template = uiState.verifyPopupTemplate
         )
     }
 

@@ -32,3 +32,24 @@ enum class VerifyPopupMode {
     EVERY_TRANSACTION,
     UNSURE_ONLY
 }
+
+enum class PopupTemplate(val storageKey: String, val displayName: String) {
+    GLASS_MORPHISM("GLASS_MORPHISM", "Glass Morphism"),
+    HOLO_GRID("HOLO_GRID", "Holo-Grid"),
+    AURORA_RIBBON("AURORA_RIBBON", "Aurora Ribbon"),
+    DAYLIGHT_FROST("DAYLIGHT_FROST", "Daylight Frost"),
+    CYBER_WIRE("CYBER_WIRE", "Cyber Wire");
+
+    companion object {
+        val DEFAULT: PopupTemplate = GLASS_MORPHISM
+
+        fun fromStorageKey(raw: String?): PopupTemplate {
+            if (raw.isNullOrBlank()) return DEFAULT
+            val normalized = raw.trim().uppercase()
+            return entries.firstOrNull {
+                it.storageKey == normalized || it.name == normalized
+            } ?: DEFAULT
+        }
+    }
+}
+

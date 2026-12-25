@@ -147,7 +147,14 @@ data class V117Strings(
     val popupLiveDiagSender: (String) -> String,
     val popupLiveDiagClass: (String) -> String,
     val popupLiveDiagShown: (Boolean) -> String,
-    val popupLiveDiagReason: (String) -> String
+    val popupLiveDiagReason: (String) -> String,
+
+    // v1.2.2 Popup Templates
+    val popupTemplateSectionTitle: String,
+    val popupTemplateSectionDesc: String,
+    val popupTemplateDefaultSuffix: String,
+    val popupTemplatePreviewLabel: String,
+    val popupTemplateTestShortButton: String
 )
 
 object V117Localization {
@@ -286,7 +293,12 @@ object V117Localization {
         popupLiveDiagSender = { s -> "Sender / bank: $s" },
         popupLiveDiagClass = { c -> "Classification: $c" },
         popupLiveDiagShown = { shown -> if (shown) "Popup shown: yes" else "Popup shown: no" },
-        popupLiveDiagReason = { r -> "Detail: $r" }
+        popupLiveDiagReason = { r -> "Detail: $r" },
+        popupTemplateSectionTitle = "Popup template",
+        popupTemplateSectionDesc = "Choose how the transaction reason popup looks",
+        popupTemplateDefaultSuffix = "(Default)",
+        popupTemplatePreviewLabel = "Live preview — nothing is saved",
+        popupTemplateTestShortButton = "Test"
     )
 
     val am = V117Strings(
@@ -420,7 +432,12 @@ object V117Localization {
         popupLiveDiagSender = { s -> "ላኪ / ባንክ: $s" },
         popupLiveDiagClass = { c -> "ምድብ: $c" },
         popupLiveDiagShown = { shown -> if (shown) "ብቅ-ባይ ታይቷል: አዎ" else "ብቅ-ባይ ታይቷል: አይ" },
-        popupLiveDiagReason = { r -> "ዝርዝር: $r" }
+        popupLiveDiagReason = { r -> "ዝርዝር: $r" },
+        popupTemplateSectionTitle = "የብቅ-ባይ ንድፍ",
+        popupTemplateSectionDesc = "የግብይት ምክንያት ብቅ-ባይ መልክን ይምረጡ",
+        popupTemplateDefaultSuffix = "(ነባሪ)",
+        popupTemplatePreviewLabel = "ቀጥታ ቅድመ-እይታ — ምንም አይቀመጥም",
+        popupTemplateTestShortButton = "ሞክር"
     )
 
     val om = V117Strings(
@@ -554,7 +571,12 @@ object V117Localization {
         popupLiveDiagSender = { s -> "Ergaa / baankii: $s" },
         popupLiveDiagClass = { c -> "Ramaddii: $c" },
         popupLiveDiagShown = { shown -> if (shown) "Pop-up mul'ateera: eeyyee" else "Pop-up mul'ateera: lakki" },
-        popupLiveDiagReason = { r -> "Bal'ina: $r" }
+        popupLiveDiagReason = { r -> "Bal'ina: $r" },
+        popupTemplateSectionTitle = "Unka pop-up",
+        popupTemplateSectionDesc = "Bifa pop-up sababa galmee filadhaa",
+        popupTemplateDefaultSuffix = "(Duraanii)",
+        popupTemplatePreviewLabel = "Ilaalcha duraa — homaa hin kuusamu",
+        popupTemplateTestShortButton = "Yaali"
     )
 
     fun get(languageCode: String): V117Strings = when (languageCode.lowercase()) {

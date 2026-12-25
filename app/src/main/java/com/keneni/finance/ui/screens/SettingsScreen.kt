@@ -635,7 +635,21 @@ fun SettingsRoute(
         onTestPopupNow = {
             runCatching {
                 context.startActivity(
-                    com.keneni.finance.sms.VerifyReasonPopupActivity.createTestIntent(context)
+                    com.keneni.finance.sms.VerifyReasonPopupActivity.createTestIntent(
+                        context = context,
+                        template = uiState.verifyPopupTemplate
+                    )
+                )
+            }
+        },
+        onSelectVerifyPopupTemplate = viewModel::setVerifyPopupTemplate,
+        onTestPopupTemplate = { template ->
+            runCatching {
+                context.startActivity(
+                    com.keneni.finance.sms.VerifyReasonPopupActivity.createTestIntent(
+                        context = context,
+                        template = template
+                    )
                 )
             }
         },
@@ -748,7 +762,9 @@ fun SettingsScreen(
     canUseFullScreenIntent: Boolean = true,
     onRequestSmsPermissionForPopup: () -> Unit = {},
     onOpenFullScreenIntentSettings: () -> Unit = {},
-    onTestPopupNow: () -> Unit = {}
+    onTestPopupNow: () -> Unit = {},
+    onSelectVerifyPopupTemplate: (com.keneni.finance.security.PopupTemplate) -> Unit = {},
+    onTestPopupTemplate: (com.keneni.finance.security.PopupTemplate) -> Unit = {}
 ) {
     val financeColors = LocalFinanceColors.current
     val tokens = LocalRichPathTokens.current
@@ -1624,7 +1640,12 @@ fun SettingsScreen(
                         lastLiveSmsSender = uiState.lastLiveSmsSender,
                         lastLiveSmsClassification = uiState.lastLiveSmsClassification,
                         lastLiveSmsPopupShown = uiState.lastLiveSmsPopupShown,
-                        lastLiveSmsPopupReason = uiState.lastLiveSmsPopupReason
+                        lastLiveSmsPopupReason = uiState.lastLiveSmsPopupReason,
+                        selectedTemplate = uiState.verifyPopupTemplate,
+                        onSelectTemplate = onSelectVerifyPopupTemplate,
+                        onTestTemplate = onTestPopupTemplate,
+                        isDarkTheme = uiState.isDarkTheme,
+                        currencyCode = uiState.currencyCode
                     )
                 }
 
